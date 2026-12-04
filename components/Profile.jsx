@@ -983,6 +983,33 @@ const Profile = () => {
           {/* Menu Items */}
           <View style={{ marginTop: 24, width: "100%", gap: 8 }}>
             <TouchableOpacity
+              onPress={() =>
+                router.push({ pathname: "/bookings", params: { backTo: BACK_TO_PROFILE } })
+              }
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+                backgroundColor: T.surface,
+                padding: 12,
+                borderRadius: 12,
+                borderWidth: isDark ? 1 : 0,
+                borderColor: T.border,
+              }}
+            >
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
+                <Ionicons name="ticket-outline" size={36} color="#9AEA62" />
+                <View>
+                  <Text style={{ fontWeight: "600", color: T.text }}>My bookings</Text>
+                  <Text style={{ color: T.textMuted, fontSize: 12 }}>
+                    Court tickets & reservations
+                  </Text>
+                </View>
+              </View>
+              <Ionicons name="chevron-forward" size={16} color={T.iconMuted} />
+            </TouchableOpacity>
+
+            <TouchableOpacity
               onPress={() => router.push({ pathname: "/parent", params: { backTo: BACK_TO_PROFILE } })}
               style={{
                 flexDirection: "row",

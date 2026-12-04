@@ -51,9 +51,8 @@ const HOME_THEME = {
     border: "#E5E7EB",
     inviteSubtitle: "#6b7280",
     emptyInvite: "#9ca3af",
-    featureTitle: "#1f2937",
-    splitGradient: ["#FFFFFF", "#E9FBF4"],
-    eventsGradient: ["#FFFFFF", "#F1ECFD"],
+    featureTitle: "#1F2937",
+    exploreCardEnd: "#FFFFFF",
     refresh: "#000",
   },
   dark: {
@@ -67,8 +66,7 @@ const HOME_THEME = {
     inviteSubtitle: "#A1A1AA",
     emptyInvite: "#71717A",
     featureTitle: "#F5F5F7",
-    splitGradient: ["#464858", "#0F1A0C"],
-    eventsGradient: ["#464858", "#160E22"],
+    exploreCardEnd: "#1C1C22",
     refresh: "#9AEA62",
   },
 };
@@ -85,7 +83,38 @@ const sportsDark = SPORTS_LIST.map((s) => ({
 const FEATURE_ACTION_ICONS = {
   splitBill: require("../../assets/images/feature-split-bill-3d.png"),
   events: require("../../assets/images/feature-events-3d.png"),
+  courts: require("../../assets/images/feature-courts-3d.png"),
 };
+
+const EXPLORE_ACTIONS = [
+  {
+    key: "splitBill",
+    label: "Split Bill",
+    pathname: "/tricount",
+    icon: FEATURE_ACTION_ICONS.splitBill,
+    hint: "Share expenses with your team",
+    gradientLight: ["#B8F0D4", "#FFFFFF"],
+    gradientDark: ["#1A3A28", "#1C1C22"],
+  },
+  {
+    key: "events",
+    label: "Events",
+    pathname: "/events",
+    icon: FEATURE_ACTION_ICONS.events,
+    hint: "Find and join local sports events",
+    gradientLight: ["#D4C4F7", "#FFFFFF"],
+    gradientDark: ["#2A1B45", "#1C1C22"],
+  },
+  {
+    key: "courts",
+    label: "Courts",
+    pathname: "/courts",
+    icon: FEATURE_ACTION_ICONS.courts,
+    hint: "Find and book nearby sports courts",
+    gradientLight: ["#B7E4FF", "#FFFFFF"],
+    gradientDark: ["#143248", "#1C1C22"],
+  },
+];
 const buildSportColumns = (list) =>
   Array.from({ length: Math.ceil(list.length / 2) }, (_, index) =>
     list.slice(index * 2, index * 2 + 2),
@@ -97,6 +126,13 @@ const HERO_SLIDES = [
     title: "Level Up\nYour Play",
     cta: "Create Your Team",
     image: require("../../assets/images/home-hero-basketball.jpg"),
+  },
+  {
+    key: "courts",
+    title: "Book Your\nCourt",
+    cta: "Book Your Court",
+    image: require("../../assets/images/home-hero-courts.jpg"),
+    imagePosition: "right",
   },
   {
     key: "tournament",
@@ -463,43 +499,50 @@ const S = StyleSheet.create({
   },
   inviteActionText: { color: "#ffffff", fontWeight: "700", fontSize: 12 },
 
-  // Feature cards
+  // Explore category grid (grocery-card style)
   featureSection: { paddingTop: 18, paddingBottom: 4 },
-  featureRow: { flexDirection: "row", gap: 14 },
-  featureCard: {
-    flex: 1,
-    height: 72,
-    borderRadius: 16,
-    backgroundColor: "#ffffff",
-    position: "relative",
-    justifyContent: "center",
-    shadowColor: "#0f172a",
-    shadowOpacity: 0.5,
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 10 },
-    elevation: 10,
-  },
-  featureCardBg: {
-    ...StyleSheet.absoluteFillObject,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: "rgba(15,23,42,0.05)",
-  },
-  featureContent: {
+  exploreRow: {
     flexDirection: "row",
+    gap: 12,
+  },
+  exploreCard: {
+    flex: 1,
+    aspectRatio: 1.12,
+    borderRadius: 16,
+    overflow: "hidden",
+    backgroundColor: "#FFFFFF",
+    shadowColor: "#94A3B8",
+    shadowOpacity: 0.28,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 3,
+  },
+  exploreCardGradient: {
+    ...StyleSheet.absoluteFillObject,
+  },
+  exploreCardInner: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingTop: 8,
+    paddingBottom: 8,
+    paddingHorizontal: 4,
+  },
+  exploreIconWrap: {
+    flex: 1,
+    width: "100%",
     alignItems: "center",
     justifyContent: "center",
-    gap: 10,
-    paddingHorizontal: 12,
   },
-  featureIconImage: {
-    width: 44,
-    height: 44,
+  exploreIconImage: {
+    width: "78%",
+    height: "78%",
   },
-  featureTitle: {
-    color: "#1f2937",
-    fontWeight: "400",
-    fontSize: 15,
+  exploreLabel: {
+    fontSize: 12,
+    fontWeight: "700",
+    textAlign: "center",
+    marginTop: 2,
   },
 });
 
@@ -693,6 +736,8 @@ const Index = () => {
   const handleHeroPress = useCallback(
     (key) => {
       if (key === "team") goToCreateTeam();
+      else if (key === "courts")
+        router.push({ pathname: "/courts", params: { backTo: BACK_TO_HOME } });
       else if (key === "tournament")
         router.push({ pathname: "/tournament", params: { backTo: BACK_TO_HOME } });
       else if (key === "split")
@@ -1001,95 +1046,59 @@ const Index = () => {
 
 
 
-                {/* Quick actions */}
-         <View className="mb-3" style={S.featureSection}>
+          {/* Explore */}
+          <View className="mb-3" style={S.featureSection}>
             <View style={S.sportsHeadingRow}>
               <View style={[S.sportsHeadingLine, { backgroundColor: T.headingLine }]} />
               <Text style={[S.sportsHeadingText, { color: T.textDim }]}>Explore</Text>
               <View style={[S.sportsHeadingLine, { backgroundColor: T.headingLine }]} />
             </View>
 
-            {/* <View className="flex-row items-center gap-3">
-            <Text className="h-[1px] w-[10%] bg-gray-300"/>
-              <Text className="text-[18px] mb-2 text-gray-500 ">Explore</Text>
-              <Text className="h-[1px] w-[60%] bg-gray-300"/>
-            </View> */}
-            <View style={S.featureRow}>
-              <TouchableOpacity
-                onPress={() =>
-                  router.push({ pathname: "/tricount", params: { backTo: BACK_TO_HOME } })
-                }
-                activeOpacity={0.85}
-                style={[
-                  S.featureCard,
-                  isDark && {
-                    backgroundColor: T.surface,
-                    borderWidth: 1,
-                    borderColor: T.border,
-                    shadowOpacity: 0.35,
-                  },
-                ]}
-                accessibilityLabel="Split Bill"
-                accessibilityRole="button"
-                accessibilityHint="Share expenses with your team"
-              >
-                <LinearGradient
-                  // SPLIT BILL tint: 2nd color = green. Make it stronger/darker
-                  // (e.g. "#D6F5E8" or "#C7F0DC") to increase the green intensity.
-                  colors={T.splitGradient}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 1 }}
-                  style={S.featureCardBg}
-                />
-                <View style={S.featureContent}>
-                  <ExpoImage
-                    source={FEATURE_ACTION_ICONS.splitBill}
-                    style={S.featureIconImage}
-                    contentFit="contain"
-                    cachePolicy="memory-disk"
-                    transition={0}
+            <View style={S.exploreRow}>
+              {EXPLORE_ACTIONS.map((action) => (
+                <TouchableOpacity
+                  key={action.key}
+                  onPress={() =>
+                    router.push({
+                      pathname: action.pathname,
+                      params: { backTo: BACK_TO_HOME },
+                    })
+                  }
+                  activeOpacity={0.82}
+                  style={[
+                    S.exploreCard,
+                    isDark && {
+                      backgroundColor: T.exploreCardEnd,
+                      shadowColor: "#000",
+                      shadowOpacity: 0.35,
+                    },
+                  ]}
+                  accessibilityLabel={action.label}
+                  accessibilityRole="button"
+                  accessibilityHint={action.hint}
+                >
+                  <LinearGradient
+                    colors={isDark ? action.gradientDark : action.gradientLight}
+                    start={{ x: 0.5, y: 0 }}
+                    end={{ x: 0.5, y: 1 }}
+                    style={S.exploreCardGradient}
                   />
-                  <Text style={[S.featureTitle, { color: T.featureTitle }]}>Split Bill</Text>
-                </View>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                onPress={() =>
-                  router.push({ pathname: "/events", params: { backTo: BACK_TO_HOME } })
-                }
-                activeOpacity={0.85}
-                style={[
-                  S.featureCard,
-                  isDark && {
-                    backgroundColor: T.surface,
-                    borderWidth: 1,
-                    borderColor: T.border,
-                    shadowOpacity: 0.35,
-                  },
-                ]}
-                accessibilityLabel="Events"
-                accessibilityRole="button"
-                accessibilityHint="Find and join local sports events"
-              >
-                <LinearGradient
-                  // EVENTS tint: 2nd color = violet. Make it stronger/darker
-                  // (e.g. "#E6DCFB" or "#DCCFF7") to increase the violet intensity.
-                  colors={T.eventsGradient}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 1 }}
-                  style={S.featureCardBg}
-                />
-                <View style={S.featureContent}>
-                  <ExpoImage
-                    source={FEATURE_ACTION_ICONS.events}
-                    style={S.featureIconImage}
-                    contentFit="contain"
-                    cachePolicy="memory-disk"
-                    transition={0}
-                  />
-                  <Text style={[S.featureTitle, { color: T.featureTitle }]}>Events</Text>
-                </View>
-              </TouchableOpacity>
+                  <View style={S.exploreCardInner}>
+                    <View style={S.exploreIconWrap}>
+                      <ExpoImage
+                        source={action.icon}
+                        style={S.exploreIconImage}
+                        contentFit="contain"
+                        cachePolicy="memory-disk"
+                        transition={0}
+                      />
+                    </View>
+                    <Text style={[S.exploreLabel, { color: T.featureTitle }]} numberOfLines={1}>
+                      {action.label}
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+              ))}
             </View>
           </View>
 

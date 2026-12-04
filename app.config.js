@@ -122,6 +122,11 @@ module.exports = () => {
     extra: {
       ...appJson.expo.extra,
       appEnv: profile,
+      courtsApiUrl:
+        process.env.EXPO_PUBLIC_COURTS_API_URL ||
+        process.env.EXPO_PUBLIC_VYBE_PLAY_API_URL ||
+        "",
+      courtsBookingApiUrl: process.env.EXPO_PUBLIC_COURTS_BOOKING_API_URL || "",
       buildApiHosts: {
         team: process.env.EXPO_PUBLIC_TEAM_API_URL || "",
         event: process.env.EXPO_PUBLIC_EVENT_API_URL || "",
