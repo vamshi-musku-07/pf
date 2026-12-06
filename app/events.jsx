@@ -31,7 +31,7 @@ import GooglePlacesInput from "@/components/GooglePlacesInput";
 import KeyboardBottomSheet, { scrollSheetToField } from "@/components/KeyboardBottomSheet";
 import { formatLocationFromGeocode } from "@/lib/formatLocation";
 import { goBackTo, getBackToParam, BACK_TO_HOME } from "@/lib/navigationBack";
-import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   addEventCommentAPI,
   addPollAPI,
@@ -72,6 +72,16 @@ import {
   deleteAnnouncementAPI,
   postRecapAPI,
 } from "@/services/EventApi";
+import EventsHome, {
+  LUMA,
+  buildGroupsFromEvents,
+  groupEventsByDay,
+} from "@/components/events/EventsHome";
+import EventsExplore from "@/components/events/EventsExplore";
+import EventsNotifications, {
+  buildEventNotifications,
+} from "@/components/events/EventsNotifications";
+import EventsMessages from "@/components/events/EventsMessages";
 
 const GOOGLE_MAPS_API_KEY = process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY;
 
@@ -321,13 +331,14 @@ const getEventsTheme = (isDark) => {
   return {
     ...base,
     isDark,
-    accent: isDark ? "#9AEA62" : "#111827",
-    onAccent: isDark ? "#0B1324" : "#FFFFFF",
+    // Luma-style purple accent to match Events Home UI
+    accent: isDark ? LUMA.accent : "#6D28D9",
+    onAccent: "#FFFFFF",
     textFaint: base.textMuted,
     controlBg: isDark ? "rgba(255,255,255,0.08)" : "#FFFFFF",
     headerGlow: isDark
-      ? ["rgba(139,92,246,0.5)", "rgba(139,92,246,0.2)", "rgba(139,92,246,0)"]
-      : ["rgba(139,92,246,0.13)", "rgba(139,92,246,0.05)", "rgba(139,92,246,0)"],
+      ? ["rgba(124,92,255,0.45)", "rgba(124,92,255,0.18)", "rgba(124,92,255,0)"]
+      : ["rgba(124,92,255,0.13)", "rgba(124,92,255,0.05)", "rgba(124,92,255,0)"],
   };
 };
 
@@ -1428,6 +1439,13 @@ export default function EventsPage() {
   // Category filter
   const [categoryFilter, setCategoryFilter] = useState("all");
 
+  // Luma-style home: filter chips + bottom nav + saved hearts
+  // "Groups" = hosts of events you've joined (events-only, not teams)
+  const [eventFilter, setEventFilter] = useState("groups");
+  const [eventsNavTab, setEventsNavTab] = useState("home");
+  const [savedEventIds, setSavedEventIds] = useState({});
+  const [selectedGroupId, setSelectedGroupId] = useState(null);
+
   // Cancellation
   const [cancellingEvent, setCancellingEvent] = useState(false);
 
@@ -1521,7 +1539,6 @@ export default function EventsPage() {
         const city = formatLocationFromGeocode(geo);
         setUserLocation({ latitude: loc.coords.latitude, longitude: loc.coords.longitude, city });
         setLocationStatus("granted");
-        setTab("nearby");
       } catch {
         setLocationStatus("denied");
       }
@@ -2377,6 +2394,90 @@ export default function EventsPage() {
       locationStatus === "granted" &&
       nearbyLoading &&
       nearbyEvents.length === 0);
+
+  // ── Luma Home data ──────────────────────────────────────────────
+  const uniqueById = (list) => {
+    const seen = new Set();
+    const out = [];
+    for (const ev of list || []) {
+      const id = ev?._id || `${ev?.title}-${ev?.date}`;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      out.push(ev);
+    }
+    return out;
+  };
+
+  // Groups = unique hosts of events the user has joined (events-only)
+  const homeGroups = buildGroupsFromEvents(joinedEvents);
+
+  const getEventGroupId = (ev) => {
+    const createdBy = ev?.createdBy;
+    if (!createdBy) return `event:${ev?._id || ev?.title || "unknown"}`;
+    if (typeof createdBy === "object") {
+      return String(
+        createdBy._id || createdBy.id || createdBy.userId || createdBy.username || createdBy.name || "Host",
+      );
+    }
+    return String(createdBy);
+  };
+
+  const homeSourceEvents = (() => {
+    if (eventFilter === "going") {
+      return joinedEvents.filter((ev) => !isEventPastOrInactive(ev));
+    }
+    if (eventFilter === "saved") {
+      return uniqueById([...events, ...myEvents, ...joinedEvents]).filter(
+        (ev) => !!savedEventIds[ev._id],
+      );
+    }
+    if (eventFilter === "past") {
+      return joinedEvents.filter((ev) => isEventPastOrInactive(ev));
+    }
+    // Your groups — upcoming joined events (optionally narrowed to a selected host/group)
+    const upcomingJoined = joinedEvents.filter((ev) => !isEventPastOrInactive(ev));
+    if (selectedGroupId) {
+      return upcomingJoined.filter((ev) => getEventGroupId(ev) === selectedGroupId);
+    }
+    return upcomingJoined;
+  })();
+
+  const homeEventSections = groupEventsByDay(sortEventsForDisplay(homeSourceEvents));
+
+  const handleHomeShare = async (ev) => {
+    if (!ev) return;
+    try {
+      if (ev.shareId) {
+        await shareEventInvite({
+          title: ev.title,
+          eventTitle: ev.title,
+          shareId: ev.shareId,
+        });
+      } else {
+        openEventDetails(ev._id);
+      }
+    } catch {
+      /* dismissed */
+    }
+  };
+
+  const handleToggleSave = (ev) => {
+    if (!ev?._id) return;
+    setSavedEventIds((prev) => {
+      const next = { ...prev };
+      if (next[ev._id]) delete next[ev._id];
+      else next[ev._id] = true;
+      return next;
+    });
+  };
+
+  const handleEventsNav = (key) => {
+    setEventsNavTab(key);
+    if (key === "explore") {
+      setSelectedGroupId(null);
+      setTab(userLocation ? "nearby" : "all");
+    }
+  };
   const isOwner = selectedEvent && isEventOwner(selectedEvent, userId);
   const isJoinedSelected =
     selectedEvent && isUserJoinedEvent(selectedEvent, userId) && !isOwner;
@@ -2432,300 +2533,117 @@ export default function EventsPage() {
     elevation: 24,
   };
 
+  const explorePane = (
+    <EventsExplore
+      events={uniqueById([...events, ...nearbyEvents, ...myEvents, ...joinedEvents])}
+      userProfiles={userProfiles}
+      savedEventIds={savedEventIds}
+      searchInput={searchInput}
+      onSearchChange={handleSearchChange}
+      locationLabel={userLocation?.city || ""}
+      loading={isListLoading}
+      refreshing={refreshing}
+      onRefresh={onRefresh}
+      onOpenEvent={(ev) => openEventDetails(typeof ev === "string" ? ev : ev?._id)}
+      onShareEvent={handleHomeShare}
+      onToggleSave={handleToggleSave}
+      userLocation={userLocation}
+      onSeeMap={() => {
+        if (userLocation) setTab("nearby");
+      }}
+      onSearchMapArea={(region) => {
+        if (region?.latitude && region?.longitude) {
+          fetchNearbyEvents({
+            latitude: region.latitude,
+            longitude: region.longitude,
+          });
+          setTab("nearby");
+        }
+      }}
+      onBrowseGroups={() => {
+        setEventFilter("groups");
+        setEventsNavTab("home");
+      }}
+    />
+  );
+
+  const eventNotificationItems = buildEventNotifications({
+    joinedEvents,
+    myEvents,
+    userId,
+  });
+
+  const notificationsPane = (
+    <EventsNotifications
+      items={eventNotificationItems}
+      refreshing={refreshing}
+      onRefresh={onRefresh}
+      onOpenEvent={(id) => openEventDetails(id)}
+    />
+  );
+
+  const messagesPane = (
+    <EventsMessages
+      conversations={[]}
+      refreshing={refreshing}
+      loading={loading}
+      onRefresh={onRefresh}
+      onCompose={() => {
+        Alert.alert("New message", "Direct messaging is coming soon.");
+      }}
+      onOpenInbox={() => {
+        Alert.alert("Inbox", "Archived conversations will appear here.");
+      }}
+    />
+  );
+
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: T.bg }}>
-      <StatusBar backgroundColor={T.bg} barStyle={T.statusBar} />
-      <LinearGradient
-        pointerEvents="none"
-        colors={T.headerGlow}
-        locations={[0, 0.55, 1]}
-        style={{ position: "absolute", top: 0, left: 0, right: 0, height: 180 }}
+    <View style={{ flex: 1, backgroundColor: LUMA.bg }}>
+      <StatusBar backgroundColor={LUMA.bg} barStyle="light-content" />
+
+      <EventsHome
+        userName={userName}
+        profilePicture={backendUser?.profilePicture}
+        groups={homeGroups}
+        filter={eventFilter}
+        onFilterChange={setEventFilter}
+        sections={homeEventSections}
+        userProfiles={userProfiles}
+        savedEventIds={savedEventIds}
+        loading={loading}
+        refreshing={refreshing}
+        onRefresh={onRefresh}
+        onOpenProfile={() => router.push("/profile")}
+        onOpenEvent={(ev) => openEventDetails(typeof ev === "string" ? ev : ev?._id)}
+        onShareEvent={handleHomeShare}
+        onToggleSave={handleToggleSave}
+        onStartGroup={() => setShowCreate(true)}
+        onOpenGroup={(g) => {
+          setSelectedGroupId(g?.id || null);
+          setEventFilter("groups");
+          setEventsNavTab("home");
+        }}
+        onMoreGroups={() => {
+          setSelectedGroupId(null);
+          setEventFilter("groups");
+          setEventsNavTab("home");
+        }}
+        onDiscoverGroups={() => {
+          setSelectedGroupId(null);
+          setTab(userLocation ? "nearby" : "all");
+          setEventsNavTab("explore");
+        }}
+        onDiscoverEvents={() => {
+          setSelectedGroupId(null);
+          setTab(userLocation ? "nearby" : "all");
+          setEventsNavTab("explore");
+        }}
+        activeTab={eventsNavTab}
+        onTabChange={handleEventsNav}
+        exploreContent={explorePane}
+        notificationsContent={notificationsPane}
+        messagesContent={messagesPane}
       />
-      <View
-        style={{
-          backgroundColor: "transparent",
-          paddingHorizontal: 16,
-          paddingVertical: 14,
-          borderBottomWidth: 1,
-          borderBottomColor: T.border,
-        }}
-      >
-        <View style={{ flexDirection: "row", alignItems: "center" }}>
-          <TouchableOpacity
-            onPress={() => goBackTo(router, backTo, BACK_TO_HOME)}
-            style={{
-              marginRight: 12,
-              width: 36,
-              height: 36,
-              borderRadius: 18,
-              backgroundColor: T.controlBg,
-              borderWidth: 1,
-              borderColor: T.border,
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <Ionicons name="arrow-back" size={20} color={T.text} />
-          </TouchableOpacity>
-          <View style={{ flex: 1 }}>
-            <Text style={{ color: T.text, fontWeight: "900", fontSize: 19 }}>Events</Text>
-            <Text style={{ color: T.textDim, fontSize: 12 }}>Polls, slots, comments and signups</Text>
-          </View>
-          <TouchableOpacity
-            onPress={() => { setJoinEventTab("scan"); setEventScanned(false); setJoinEventUrl(""); setShowJoinEvent(true); }}
-            accessibilityRole="button"
-            accessibilityLabel="Scan event QR"
-            style={{
-              width: 40,
-              height: 40,
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <Ionicons name="scan-outline" size={24} color={T.accent} />
-          </TouchableOpacity>
-        </View>
-
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            backgroundColor: T.controlBg,
-            borderWidth: 1,
-            borderColor: T.border,
-            borderRadius: 12,
-            paddingHorizontal: 12,
-            paddingVertical: 8,
-            marginTop: 12,
-          }}
-        >
-          <Ionicons name="search" size={16} color={T.textDim} />
-          <TextInput
-            value={searchInput}
-            onChangeText={handleSearchChange}
-            placeholder="Search events..."
-            placeholderTextColor={T.textMuted}
-            style={{ flex: 1, marginLeft: 8, color: T.text, fontSize: 14 }}
-          />
-          {searchInput.length > 0 && (
-            <TouchableOpacity onPress={() => handleSearchChange("")}>
-              <Ionicons name="close-circle" size={16} color={T.textDim} />
-            </TouchableOpacity>
-          )}
-        </View>
-
-        <View style={{ flexDirection: "row", marginTop: 12, gap: 8 }}>
-          {(userLocation ? ["all", "nearby", "joined", "mine"] : ["all", "joined", "mine"]).map((t) => (
-            <TouchableOpacity
-              key={t}
-              onPress={() => setTab(t)}
-              style={{
-                paddingHorizontal: 14,
-                paddingVertical: 7,
-                borderRadius: 20,
-                backgroundColor: tab === t ? T.accent : T.controlBg,
-                borderWidth: 1,
-                borderColor: tab === t ? T.accent : T.border,
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 4,
-              }}
-            >
-              {t === "nearby" && (
-                <Ionicons name="location" size={12} color={tab === t ? T.onAccent : T.textDim} />
-              )}
-              <Text
-                style={{
-                  color: tab === t ? T.onAccent : T.textDim,
-                  fontWeight: "700",
-                  fontSize: 13,
-                }}
-              >
-                {t === "all" ? "All" : t === "nearby" ? "Near You" : t === "joined" ? "Joined" : "Mine"}
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-
-        {/* Category filter chips */}
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 10 }}>
-          <View style={{ flexDirection: "row", gap: 8 }}>
-            {[{ value: "all", label: "All", icon: "apps" }, ...CATEGORIES].map((c) => {
-              const active = categoryFilter === c.value;
-              return (
-                <TouchableOpacity
-                  key={c.value}
-                  onPress={() => setCategoryFilter(c.value)}
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 6,
-                    paddingHorizontal: 14,
-                    paddingVertical: 8,
-                    borderRadius: 999,
-                    backgroundColor: active ? T.accent : "transparent",
-                    borderWidth: 1,
-                    borderColor: active ? T.accent : T.border,
-                  }}
-                >
-                  <Ionicons
-                    name={c.icon || getCategoryIcon(c.value)}
-                    size={13}
-                    color={active ? T.onAccent : T.textDim}
-                  />
-                  <Text style={{ color: active ? T.onAccent : T.textDim, fontWeight: "700", fontSize: 12 }}>{c.label}</Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-        </ScrollView>
-
-        {/* Location status row — below tabs */}
-        {locationStatus === "loading" ? (
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 10 }}>
-            <ActivityIndicator size="small" color={T.textDim} />
-            <Text style={{ color: T.textDim, fontSize: 12 }}>Detecting your location...</Text>
-          </View>
-        ) : locationStatus === "granted" && userLocation ? (
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 10 }}>
-            <Ionicons name="location" size={14} color={T.accent} />
-            <Text style={{ color: T.textDim, fontSize: 12, fontWeight: "600" }}>
-              {userLocation.city ? `Your location: ${userLocation.city}` : "Location detected"}
-            </Text>
-          </View>
-        ) : null}
-      </View>
-
-      {isListLoading ? (
-        <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: T.bg }}>
-          <LottieView
-            source={require("@/app/animations/event.json")}
-            autoPlay
-            loop
-            style={{ width: 100, height: 100 }}
-          />
-        </View>
-      ) : (
-        <SectionList
-          style={{ backgroundColor: T.bg }}
-          sections={eventSections}
-          keyExtractor={(row) => row.map((e) => e._id || `${e.title}-${e.date}`).join("|")}
-          renderItem={({ item: row }) => (
-            <View style={{ flexDirection: "row", gap: 12, marginBottom: 12 }}>
-              {row.map((ev) => (
-                <EventGridCard
-                  key={ev._id}
-                  ev={ev}
-                  userId={userId}
-                  joiningId={joiningId}
-                  leavingId={leavingId}
-                  isMyTab={tab === "mine"}
-                  onJoin={(id) => handleJoin(id, ev)}
-                  onLeave={handleLeave}
-                  onDelete={handleDelete}
-                  onOpen={openEventDetails}
-                  theme={T}
-                />
-              ))}
-              {row.length === 1 && <View style={{ flex: 1 }} />}
-            </View>
-          )}
-          renderSectionHeader={({ section: { title } }) => (
-            <View style={{ paddingTop: title === "Explore" ? 4 : 16, paddingBottom: 10 }}>
-              <Text
-                style={{
-                  fontSize: 12,
-                  fontWeight: "800",
-                  color: T.textDim,
-                  letterSpacing: 0.6,
-                  textTransform: "uppercase",
-                }}
-              >
-                {title}
-              </Text>
-            </View>
-          )}
-          stickySectionHeadersEnabled={false}
-          contentContainerStyle={{ padding: 16, paddingBottom: 48 }}
-          showsVerticalScrollIndicator={false}
-          ListHeaderComponent={
-            (tab === "all" || tab === "nearby") && suggestedEvents.length > 0 ? (
-              <SuggestedCarousel
-                events={suggestedEvents}
-                userId={userId}
-                userProfiles={userProfiles}
-                joiningId={joiningId}
-                leavingId={leavingId}
-                onJoin={(id) => {
-                  const ev = suggestedEvents.find((e) => e._id === id);
-                  handleJoin(id, ev);
-                }}
-                onOpen={openEventDetails}
-                theme={T}
-              />
-            ) : null
-          }
-          refreshControl={
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={onRefresh}
-              colors={[T.accent]}
-              tintColor={T.accent}
-            />
-          }
-          ListEmptyComponent={
-            <View style={{ alignItems: "center", paddingVertical: 60 }}>
-              <MaterialIcons name="event-note" size={58} color={T.border} />
-              <Text
-                style={{
-                  color: T.textDim,
-                  fontSize: 16,
-                  fontWeight: "700",
-                  marginTop: 12,
-                  textAlign: "center",
-                }}
-              >
-                {tab === "mine"
-                  ? "You haven't created any events yet"
-                  : tab === "joined"
-                  ? "You haven't joined any events yet"
-                  : tab === "nearby"
-                  ? `No events found near ${userLocation?.city || "you"}`
-                  : search
-                  ? `No events found for "${search}"`
-                  : "No events available"}
-              </Text>
-            </View>
-          }
-        />
-      )}
-
-      {/* Floating create button */}
-      <TouchableOpacity
-        onPress={() => setShowCreate(true)}
-        accessibilityRole="button"
-        accessibilityLabel="Create event"
-        activeOpacity={0.9}
-        style={{
-          position: "absolute",
-          right: 20,
-          bottom: Math.max(insets.bottom, 16) + 16,
-          width: 58,
-          height: 58,
-          borderRadius: 29,
-          backgroundColor: T.accent,
-          alignItems: "center",
-          justifyContent: "center",
-          zIndex: 100,
-          shadowColor: "#000",
-          shadowOffset: { width: 0, height: 8 },
-          shadowOpacity: 0.3,
-          shadowRadius: 12,
-          elevation: 10,
-        }}
-      >
-        <Ionicons name="add" size={30} color={T.onAccent} />
-      </TouchableOpacity>
 
       <KeyboardBottomSheet
         visible={showCreate}
@@ -4096,7 +4014,7 @@ export default function EventsPage() {
         </View>
       </Modal>
 
-    </SafeAreaView>
+    </View>
   );
 }
 

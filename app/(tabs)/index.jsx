@@ -37,8 +37,19 @@ import HomeUpcomingGamesSection from "@/components/HomeUpcomingGamesSection";
 import HomeTournamentsSection from "@/components/HomeTournamentsSection";
 import { BACK_TO_HOME } from "@/lib/navigationBack";
 import { useAppearance } from "@/context/AppearanceContext";
+import { fonts } from "@/constants/typography";
 
 const { width } = Dimensions.get("window");
+
+/** Oswald for Home section headings; Manrope for body/UI. */
+const FONT = {
+  heading: fonts.oswaldBold,
+  headingSemi: fonts.oswaldSemiBold,
+  body: fonts.regular,
+  bodyMedium: fonts.medium,
+  bodySemi: fonts.semiBold,
+  bodyBold: fonts.bold,
+};
 
 const HOME_THEME = {
   light: {
@@ -56,8 +67,8 @@ const HOME_THEME = {
     refresh: "#000",
   },
   dark: {
-    bg: "#0A0A0C",
-    surface: "#16161A",
+    bg: "#121214",
+    surface: "#1C1C1E",
     text: "#F5F5F7",
     textDim: "#A1A1AA",
     textMuted: "#71717A",
@@ -66,7 +77,7 @@ const HOME_THEME = {
     inviteSubtitle: "#A1A1AA",
     emptyInvite: "#71717A",
     featureTitle: "#F5F5F7",
-    exploreCardEnd: "#1C1C22",
+    exploreCardEnd: "#1C1C1E",
     refresh: "#9AEA62",
   },
 };
@@ -94,7 +105,7 @@ const EXPLORE_ACTIONS = [
     icon: FEATURE_ACTION_ICONS.splitBill,
     hint: "Share expenses with your team",
     gradientLight: ["#B8F0D4", "#FFFFFF"],
-    gradientDark: ["#1A3A28", "#1C1C22"],
+    gradientDark: ["#1A3A28", "#1C1C1E"],
   },
   {
     key: "events",
@@ -103,7 +114,7 @@ const EXPLORE_ACTIONS = [
     icon: FEATURE_ACTION_ICONS.events,
     hint: "Find and join local sports events",
     gradientLight: ["#D4C4F7", "#FFFFFF"],
-    gradientDark: ["#2A1B45", "#1C1C22"],
+    gradientDark: ["#2A1B45", "#1C1C1E"],
   },
   {
     key: "courts",
@@ -112,7 +123,7 @@ const EXPLORE_ACTIONS = [
     icon: FEATURE_ACTION_ICONS.courts,
     hint: "Find and book nearby sports courts",
     gradientLight: ["#B7E4FF", "#FFFFFF"],
-    gradientDark: ["#143248", "#1C1C22"],
+    gradientDark: ["#143248", "#1C1C1E"],
   },
 ];
 const buildSportColumns = (list) =>
@@ -278,7 +289,7 @@ const S = StyleSheet.create({
   heroTitle: {
     color: "#f3f4f6",
     textTransform: "uppercase",
-    fontWeight: "700",
+    fontFamily: FONT.heading,
     fontSize: 30,
   },
   heroCtaRow: {
@@ -296,7 +307,7 @@ const S = StyleSheet.create({
     shadowOffset: { width: 0, height: 8 },
     elevation: 7,
   },
-  heroCtaText: { color: "#1f2937", fontWeight: "700", fontSize: 15 },
+  heroCtaText: { color: "#1f2937", fontFamily: FONT.bodyBold, fontSize: 15 },
   heroCtaBtn: {
     width: 40,
     height: 40,
@@ -327,7 +338,7 @@ const S = StyleSheet.create({
   },
   sportsHeadingText: {
     fontSize: 12,
-    fontWeight: "700",
+    fontFamily: FONT.heading,
     letterSpacing: 1.4,
     color: "#64748B",
     textTransform: "uppercase",
@@ -367,7 +378,7 @@ const S = StyleSheet.create({
   sportCardLabel: {
     fontSize: 12,
     color: "#111827",
-    fontWeight: "700",
+    fontFamily: FONT.bodyBold,
     textAlign: "center",
     letterSpacing: 0.2,
   },
@@ -395,8 +406,8 @@ const S = StyleSheet.create({
     alignItems: "center",
     marginBottom: 20,
   },
-  inviteTitle: { fontSize: 20, fontWeight: "700", color: "#111827" },
-  inviteSubtitle: { fontSize: 12, color: "#6b7280", marginTop: 4 },
+  inviteTitle: { fontSize: 20, fontFamily: FONT.heading, color: "#111827" },
+  inviteSubtitle: { fontSize: 12, fontFamily: FONT.body, color: "#6b7280", marginTop: 4 },
   viewAllBtn: {
     paddingHorizontal: 20,
     paddingVertical: 8,
@@ -407,9 +418,9 @@ const S = StyleSheet.create({
     justifyContent: "center",
     backgroundColor: "#ffffff",
   },
-  viewAllText: { color: "#374151", fontWeight: "600", fontSize: 12 },
+  viewAllText: { color: "#374151", fontFamily: FONT.bodySemi, fontSize: 12 },
   emptyInvite: { alignItems: "center", paddingVertical: 24 },
-  emptyInviteText: { color: "#9ca3af", fontSize: 20, fontWeight: "600" },
+  emptyInviteText: { color: "#9ca3af", fontSize: 20, fontFamily: FONT.bodySemi },
 
   // Invitation card
   inviteCard: {
@@ -460,8 +471,8 @@ const S = StyleSheet.create({
     justifyContent: "space-between",
     gap: 12,
   },
-  inviteTeamName: { fontWeight: "700", fontSize: 20, color: "#111827" },
-  inviteSportText: { fontSize: 11, color: "#171818" },
+  inviteTeamName: { fontFamily: FONT.bodyBold, fontSize: 20, color: "#111827" },
+  inviteSportText: { fontSize: 11, fontFamily: FONT.body, color: "#171818" },
   inviteCoachMeta: {
     maxWidth: 120,
     marginLeft: 8,
@@ -470,7 +481,7 @@ const S = StyleSheet.create({
   },
   inviteCoachLabel: {
     fontSize: 10,
-    fontWeight: "700",
+    fontFamily: FONT.bodyBold,
     textTransform: "uppercase",
     color: "#475569",
     letterSpacing: 0.6,
@@ -478,7 +489,7 @@ const S = StyleSheet.create({
   inviteCoachName: {
     marginTop: 2,
     fontSize: 12,
-    fontWeight: "700",
+    fontFamily: FONT.bodyBold,
     color: "#0f172a",
   },
   inviteActionBtn: {
@@ -497,7 +508,7 @@ const S = StyleSheet.create({
     shadowOffset: { width: 0, height: 8 },
     elevation: 6,
   },
-  inviteActionText: { color: "#ffffff", fontWeight: "700", fontSize: 12 },
+  inviteActionText: { color: "#ffffff", fontFamily: FONT.bodyBold, fontSize: 12 },
 
   // Explore category grid (grocery-card style)
   featureSection: { paddingTop: 18, paddingBottom: 4 },
@@ -540,7 +551,7 @@ const S = StyleSheet.create({
   },
   exploreLabel: {
     fontSize: 12,
-    fontWeight: "700",
+    fontFamily: FONT.bodyBold,
     textAlign: "center",
     marginTop: 2,
   },
@@ -1153,7 +1164,7 @@ const Index = () => {
           <View style={S.inviteSection}>
             <View style={S.inviteHeader}>
               <View>
-                <Text style={{ color: T.text, fontWeight: "600", fontSize: 20 }}>Invitations</Text>
+                <Text style={{ color: T.text, fontFamily: FONT.heading, fontSize: 20 }}>Invitations</Text>
                 <Text style={[S.inviteSubtitle, { color: T.inviteSubtitle }]}>
                   {invitationCards.filter((i) => !i.isAccepted).length > 0
                     ? `You have ${invitationCards.filter((i) => !i.isAccepted).length} pending invitation${invitationCards.filter((i) => !i.isAccepted).length === 1 ? "" : "s"}`
@@ -1172,7 +1183,7 @@ const Index = () => {
                   borderRadius: 999,
                 }}
               >
-                <Text style={{ color: T.text }}>View all</Text>
+                <Text style={{ color: T.text, fontFamily: FONT.bodySemi }}>View all</Text>
               </TouchableOpacity>
             </View>
 

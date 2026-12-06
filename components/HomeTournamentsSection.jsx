@@ -9,6 +9,13 @@ import {
   tournamentListSubtitle,
   resolveTournamentRoute,
 } from "@/features/tournament/publicConfig";
+import { fonts } from "@/constants/typography";
+
+const FONT = {
+  heading: fonts.oswaldBold,
+  body: fonts.regular,
+  bodyBold: fonts.bold,
+};
 
 function FeedCard({ item, onPress, live }) {
   return (
@@ -28,13 +35,13 @@ function FeedCard({ item, onPress, live }) {
       {live ? (
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 8 }}>
           <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: "#DC2626" }} />
-          <Text style={{ color: "#DC2626", fontSize: 11, fontWeight: "800" }}>LIVE</Text>
+          <Text style={{ color: "#DC2626", fontSize: 11, fontFamily: FONT.bodyBold }}>LIVE</Text>
         </View>
       ) : null}
-      <Text style={{ fontSize: 15, fontWeight: "800", color: "#0B1324" }} numberOfLines={2}>
+      <Text style={{ fontSize: 15, fontFamily: FONT.bodyBold, color: "#0B1324" }} numberOfLines={2}>
         {item.name || describeLiveMatch(item)}
       </Text>
-      <Text style={{ fontSize: 11, color: "#6B7280", marginTop: 6, lineHeight: 16 }} numberOfLines={2}>
+      <Text style={{ fontSize: 11, fontFamily: FONT.body, color: "#6B7280", marginTop: 6, lineHeight: 16 }} numberOfLines={2}>
         {item.subtitle || tournamentListSubtitle(item)}
       </Text>
     </TouchableOpacity>
@@ -79,21 +86,21 @@ export default function HomeTournamentsSection() {
     <View style={{ marginBottom: 24 }}>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
         <View>
-          <Text style={{ fontSize: 20, fontWeight: "800", color: "#0B1324" }}>Tournaments</Text>
-          <Text style={{ fontSize: 12, color: "#6B7280", marginTop: 2 }}>Live leagues and public standings</Text>
+          <Text style={{ fontSize: 20, fontFamily: FONT.heading, color: "#0B1324" }}>Tournaments</Text>
+          <Text style={{ fontSize: 12, fontFamily: FONT.body, color: "#6B7280", marginTop: 2 }}>Live leagues and public standings</Text>
         </View>
         <TouchableOpacity
           onPress={() => router.push({ pathname: "/tournament", params: { backTo: "/(tabs)", tab: "browse" } })}
           style={{ flexDirection: "row", alignItems: "center", gap: 4 }}
         >
-          <Text style={{ color: "#2563EB", fontWeight: "700", fontSize: 13 }}>Browse</Text>
+          <Text style={{ color: "#2563EB", fontFamily: FONT.bodyBold, fontSize: 13 }}>Browse</Text>
           <Ionicons name="chevron-forward" size={14} color="#2563EB" />
         </TouchableOpacity>
       </View>
 
       {liveMatches.length > 0 ? (
         <>
-          <Text style={{ fontSize: 13, fontWeight: "700", color: "#374151", marginBottom: 8 }}>Live now</Text>
+          <Text style={{ fontSize: 13, fontFamily: FONT.bodyBold, color: "#374151", marginBottom: 8 }}>Live now</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 14 }}>
             {liveMatches.map((match) => (
               <FeedCard

@@ -17,7 +17,7 @@ import {
 } from "react-native";
 import { Image } from "expo-image";
 import { useVideoPlayer, VideoView } from "expo-video";
-import { useRouter, useLocalSearchParams, useFocusEffect } from "expo-router";
+import { useRouter, useLocalSearchParams, useFocusEffect, useSegments } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
@@ -742,7 +742,7 @@ function FeedPostCard({
               if (hit?.userId) {
                 router.push({
                   pathname: `/user/${hit.userId}`,
-                  params: { backTo: "/posts", name: hit.username || username },
+                  params: { backTo: "/(tabs)/posts", name: hit.username || username },
                 });
               }
             }}
@@ -769,14 +769,14 @@ function FeedPostCard({
           }}
           onPressTeam={(t) => {
             if (t?.teamId) {
-              router.push({ pathname: `/team/${t.teamId}`, params: { backTo: "/posts" } });
+              router.push({ pathname: `/team/${t.teamId}`, params: { backTo: "/(tabs)/posts" } });
             }
           }}
           onPressTournament={(t) => {
             if (t?.tournamentId) {
               router.push({
                 pathname: `/tournament/${t.tournamentId}`,
-                params: { backTo: "/posts" },
+                params: { backTo: "/(tabs)/posts" },
               });
             }
           }}
@@ -856,9 +856,20 @@ export default function PostsScreen() {
 
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const segments = useSegments();
   const params = useLocalSearchParams();
   const backTo = Array.isArray(params.backTo) ? params.backTo[0] : params.backTo;
+  const inTabs = segments?.[0] === "(tabs)";
+  const tabBarPad = inTabs ? Math.max(insets.bottom, 20) + 68 + 24 : insets.bottom + 24;
+  const postsBackTo = "/(tabs)/posts";
   const { backendUser, isSignedIn } = useBackendAuth();
+
+  // Keep posts inside tabs so the bottom navbar stays visible
+  useEffect(() => {
+    if (!inTabs) {
+      router.replace("/(tabs)/posts");
+    }
+  }, [inTabs, router]);
 
   const [posts, setPosts] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -1409,7 +1420,7 @@ export default function PostsScreen() {
   };
 
   const openCreate = () =>
-    router.push({ pathname: "/create-post", params: { backTo: "/posts" } });
+    router.push({ pathname: "/create-post", params: { backTo: postsBackTo } });
 
   const myAvatar =
     backendUser?.profilePicture ||
@@ -1418,7 +1429,7 @@ export default function PostsScreen() {
     "";
 
   return (
-    <View style={{ flex: 1, backgroundColor: BG, paddingTop: insets.top }}>
+    <View style={{ flex: 1, backgroundColor: BG, paddingTop: inTabs ? 0 : insets.top }}>
       <View
         style={{
           flexDirection: "row",
@@ -1426,20 +1437,27 @@ export default function PostsScreen() {
           justifyContent: "space-between",
           paddingHorizontal: 12,
           paddingVertical: 10,
+          paddingTop: inTabs ? Math.max(insets.top, 10) : 10,
         }}
       >
-        <TouchableOpacity
-          onPress={() => goBackTo(router, backTo, BACK_TO_HOME)}
-          hitSlop={10}
-          style={{ width: 40, height: 40, alignItems: "center", justifyContent: "center" }}
-        >
-          <Ionicons name="chevron-back" size={28} color={TEXT} />
-        </TouchableOpacity>
+        {inTabs ? (
+          <View style={{ width: 40, height: 40, alignItems: "center", justifyContent: "center" }}>
+            <Ionicons name="compass-outline" size={26} color={TEXT} />
+          </View>
+        ) : (
+          <TouchableOpacity
+            onPress={() => goBackTo(router, backTo, BACK_TO_HOME)}
+            hitSlop={10}
+            style={{ width: 40, height: 40, alignItems: "center", justifyContent: "center" }}
+          >
+            <Ionicons name="chevron-back" size={28} color={TEXT} />
+          </TouchableOpacity>
+        )}
 
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
           <TouchableOpacity
             onPress={() =>
-              router.push({ pathname: "/notifications", params: { backTo: "/posts" } })
+              router.push({ pathname: "/notifications", params: { backTo: postsBackTo } })
             }
             activeOpacity={0.7}
             style={{
@@ -1507,7 +1525,7 @@ export default function PostsScreen() {
           }
           contentContainerStyle={{
             paddingTop: 8,
-            paddingBottom: insets.bottom + 96,
+            paddingBottom: tabBarPad + 72,
             flexGrow: 1,
           }}
           ListEmptyComponent={
@@ -1550,7 +1568,7 @@ export default function PostsScreen() {
                 router.push({
                   pathname: `/user/${id}`,
                   params: {
-                    backTo: "/posts",
+                    backTo: "/(tabs)/posts",
                     name: post?.authorName || "",
                     avatar: post?.authorAvatar || "",
                   },
@@ -1568,7 +1586,7 @@ export default function PostsScreen() {
               onOpenComments={(post) =>
                 router.push({
                   pathname: `/post/${String(post._id)}`,
-                  params: { backTo: "/posts" },
+                  params: { backTo: "/(tabs)/posts" },
                 })
               }
             />
@@ -1786,7 +1804,7 @@ export default function PostsScreen() {
           style={{
             position: "absolute",
             right: 18,
-            bottom: Math.max(insets.bottom, 12) + 18,
+            bottom: inTabs ? tabBarPad : Math.max(insets.bottom, 12) + 18,
             width: 58,
             height: 58,
             borderRadius: 29,

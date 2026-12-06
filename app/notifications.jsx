@@ -287,7 +287,7 @@ export default function NotificationsPage() {
         }
         return;
       }
-      router.push({ pathname: "/posts", params: { backTo: "/notifications" } });
+      router.push({ pathname: "/(tabs)/posts", params: { backTo: "/notifications" } });
       return;
     }
     if (item.route) {

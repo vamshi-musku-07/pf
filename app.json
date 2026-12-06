@@ -19,7 +19,9 @@
         "android.permission.ACCESS_FINE_LOCATION",
         "android.permission.ACCESS_COARSE_LOCATION",
         "android.permission.READ_EXTERNAL_STORAGE",
-        "android.permission.MODIFY_AUDIO_SETTINGS"
+        "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.READ_CONTACTS",
+        "android.permission.WRITE_CONTACTS"
       ],
       "adaptiveIcon": {
         "backgroundColor": "#000000",
@@ -88,7 +90,8 @@
         "NSCameraUsageDescription": "PlayFlash needs camera access to scan QR codes and take photos.",
         "NSPhotoLibraryUsageDescription": "PlayFlash needs access to your photos to add player images.",
         "NSLocationWhenInUseUsageDescription": "PlayFlash uses your location to show nearby events.",
-        "NSMicrophoneUsageDescription": "PlayFlash needs microphone access for live streaming."
+        "NSMicrophoneUsageDescription": "PlayFlash needs microphone access for live streaming.",
+        "NSContactsUsageDescription": "PlayFlash needs access to your contacts so you can add friends when creating a split-bill group."
       },
       "associatedDomains": [
         "applinks:playflash.app"
@@ -154,6 +157,12 @@
         "expo-location",
         {
           "locationWhenInUsePermission": "PlayFlash uses your location to show nearby events."
+        }
+      ],
+      [
+        "expo-contacts",
+        {
+          "contactsPermission": "PlayFlash needs access to your contacts so you can add friends when creating a split-bill group."
         }
       ],
       [

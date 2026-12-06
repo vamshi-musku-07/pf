@@ -1,15 +1,17 @@
 import { tabs } from "@/constants/data";
-import { colors, components } from "@/constants/theme";
+import { components } from "@/constants/theme";
 import { useBackendAuth } from "@/context/BackendAuthContext";
 import { useAppearance } from "@/context/AppearanceContext";
 import { Ionicons } from "@expo/vector-icons";
-import clsx from "clsx";
 import { Tabs, useRouter, useSegments, useFocusEffect } from "expo-router";
+import { BottomTabBar } from "@react-navigation/bottom-tabs";
 import {
   Animated,
   Image,
   Modal,
+  Platform,
   Pressable,
+  StyleSheet,
   Text,
   TouchableOpacity,
   View,
@@ -22,9 +24,275 @@ import { BACK_TO_HOME } from "@/lib/navigationBack";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Circle } from "react-native-svg";
 import { LinearGradient } from "expo-linear-gradient";
+import { BlurView } from "expo-blur";
 import AvatarRoleBadge from "@/components/AvatarRoleBadge";
+import { fonts } from "@/constants/typography";
 
 const tabBar = components.tabBar;
+/** Pill taller than the lime circle so ends stay dark (circle never fills the capsule tips). */
+const TAB_PILL_HEIGHT = 68;
+const TAB_PILL_RADIUS = 999;
+const TAB_SELECT_SIZE = 52;
+const TAB_SIDE_INSET = 14;
+const TAB_LIME = "#9AEA62";
+
+function tabBarGlass(isDark) {
+  if (isDark) {
+    return {
+      // SaaS dark charcoal glass — not whitish
+      fill: Platform.OS === "ios" ? "rgba(28,28,32,0.78)" : "rgba(32,32,36,0.94)",
+      border: "rgba(255,255,255,0.12)",
+      blurTint: "dark",
+      blurIntensity: Platform.OS === "ios" ? 48 : 90,
+      highlight: "rgba(255,255,255,0.04)",
+    };
+  }
+  return {
+    fill: Platform.OS === "ios" ? "rgba(22,22,24,0.7)" : "rgba(24,24,26,0.94)",
+    border: "rgba(255,255,255,0.16)",
+    blurTint: "dark",
+    blurIntensity: 50,
+    highlight: "rgba(255,255,255,0.05)",
+  };
+}
+
+function GlassSurface({ style, isDark, children, showBorder = true, elevated = false }) {
+  const base = tabBarGlass(isDark);
+  const glass = elevated
+    ? isDark
+      ? {
+          // Header chips — more opaque so they don't vanish into #121214
+          fill: "rgba(48,48,54,0.92)",
+          border: "rgba(255,255,255,0.28)",
+          blurTint: "dark",
+          blurIntensity: Platform.OS === "ios" ? 36 : 70,
+          highlight: "rgba(255,255,255,0.1)",
+        }
+      : {
+          fill: "rgba(255,255,255,0.78)",
+          border: "rgba(0,0,0,0.1)",
+          blurTint: "light",
+          blurIntensity: 40,
+          highlight: "rgba(255,255,255,0.35)",
+        }
+    : base;
+  const radius = style?.borderRadius ?? TAB_PILL_RADIUS;
+  return (
+    <View style={[{ overflow: "hidden", backgroundColor: glass.fill }, style]}>
+      <BlurView
+        intensity={glass.blurIntensity}
+        tint={glass.blurTint}
+        style={StyleSheet.absoluteFillObject}
+        {...(Platform.OS === "android"
+          ? { experimentalBlurMethod: "dimezisBlurView" }
+          : {})}
+      />
+      <View
+        pointerEvents="none"
+        style={{
+          position: "absolute",
+          top: 0,
+          left: 0,
+          right: 0,
+          height: "45%",
+          backgroundColor: glass.highlight,
+        }}
+      />
+      {children}
+      {showBorder ? (
+        <View
+          pointerEvents="none"
+          style={[
+            StyleSheet.absoluteFillObject,
+            {
+              borderRadius: radius,
+              borderWidth: elevated ? 1 : StyleSheet.hairlineWidth * 2,
+              borderColor: glass.border,
+            },
+          ]}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+/** ~80% violet · 10% purple · 10% pink */
+const CREATE_BORDER = ["#6D28D9", "#7C3AED", "#A855F7", "#EC4899", "#7C3AED", "#6D28D9"];
+const CREATE_BORDER_STOPS = [0, 0.55, 0.78, 0.9, 0.96, 1];
+const CREATE_RING = 2.5;
+
+function RainbowCreateButton({ onPress, active, isDark }) {
+  const spin = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.timing(spin, {
+        toValue: 1,
+        duration: 4200,
+        useNativeDriver: true,
+      }),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [spin]);
+
+  const rotate = spin.interpolate({
+    inputRange: [0, 1],
+    outputRange: ["0deg", "360deg"],
+  });
+
+  const outer = TAB_PILL_HEIGHT;
+  const inner = TAB_PILL_HEIGHT - CREATE_RING * 2;
+
+  return (
+    <TouchableOpacity
+      activeOpacity={0.88}
+      onPress={onPress}
+      style={{
+        width: outer,
+        height: outer,
+        borderRadius: outer / 2,
+        shadowColor: "#7C3AED",
+        shadowOffset: { width: 0, height: 6 },
+        shadowOpacity: 0.3,
+        shadowRadius: 12,
+        elevation: 16,
+      }}
+    >
+      <View
+        style={{
+          width: outer,
+          height: outer,
+          borderRadius: outer / 2,
+          overflow: "hidden",
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        <Animated.View
+          pointerEvents="none"
+          style={{
+            position: "absolute",
+            width: outer * 1.65,
+            height: outer * 1.65,
+            transform: [{ rotate }],
+          }}
+        >
+          <LinearGradient
+            colors={CREATE_BORDER}
+            locations={CREATE_BORDER_STOPS}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={{ width: "100%", height: "100%" }}
+          />
+        </Animated.View>
+
+        <View
+          style={{
+            width: inner,
+            height: inner,
+            borderRadius: inner / 2,
+            overflow: "hidden",
+          }}
+        >
+          <GlassSurface
+            isDark={isDark}
+            showBorder={false}
+            style={{
+              width: inner,
+              height: inner,
+              borderRadius: inner / 2,
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <Ionicons
+              name="add"
+              size={26}
+              color={active ? TAB_LIME : "#F5F5F7"}
+              style={{ transform: [{ rotate: active ? "45deg" : "0deg" }] }}
+            />
+          </GlassSurface>
+        </View>
+      </View>
+    </TouchableOpacity>
+  );
+}
+
+function FloatingPillTabBar({
+  bottomInset = 20,
+  onSidePress,
+  sideActive = false,
+  isDark = true,
+  ...props
+}) {
+  return (
+    <View
+      pointerEvents="box-none"
+      style={{
+        position: "absolute",
+        left: 0,
+        right: 0,
+        bottom: bottomInset,
+        alignItems: "center",
+      }}
+    >
+      <View
+        style={{
+          width: "100%",
+          maxWidth: 480,
+          paddingHorizontal: TAB_SIDE_INSET,
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 12,
+        }}
+      >
+        <View
+          style={{
+            flex: 1,
+            borderRadius: TAB_PILL_RADIUS,
+            shadowColor: "#000",
+            shadowOffset: { width: 0, height: 10 },
+            shadowOpacity: 0.45,
+            shadowRadius: 18,
+            elevation: 18,
+            backgroundColor: "transparent",
+          }}
+        >
+          <GlassSurface
+            isDark={isDark}
+            style={{
+              height: TAB_PILL_HEIGHT,
+              borderRadius: TAB_PILL_RADIUS,
+            }}
+          >
+            <BottomTabBar
+              {...props}
+              style={{
+                position: "relative",
+                backgroundColor: "transparent",
+                borderTopWidth: 0,
+                elevation: 0,
+                height: TAB_PILL_HEIGHT,
+                paddingBottom: 0,
+                paddingTop: 0,
+                paddingHorizontal: 16,
+                margin: 0,
+              }}
+              safeAreaInsets={{ top: 0, right: 0, bottom: 0, left: 0 }}
+            />
+          </GlassSurface>
+        </View>
+
+        <RainbowCreateButton
+          onPress={onSidePress}
+          active={sideActive}
+          isDark={isDark}
+        />
+      </View>
+    </View>
+  );
+}
 
 const PROFILE_RING_COLOR = "#9AEA62";
 
@@ -229,10 +497,10 @@ function HomeHeaderScrollBackdrop({ insets, scrollY, isDark = false }) {
         right: 0,
         zIndex: 45,
         height: insets.top + 84,
-        backgroundColor: isDark ? "#0A0A0C" : "#FFFFFF",
+        backgroundColor: isDark ? "#121214" : "#FFFFFF",
         opacity,
         borderBottomWidth: 1,
-        borderBottomColor: isDark ? "#27272A" : "#E5E7EB",
+        borderBottomColor: isDark ? "#2C2C2E" : "#E5E7EB",
         shadowColor: "#0F172A",
         shadowOffset: { width: 0, height: 3 },
         shadowRadius: 8,
@@ -257,7 +525,7 @@ const TabsLayoutInner = () => {
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
   const [localRoleId, setLocalRoleId] = useState(null);
   const tabBarBottom = Math.max(insets.bottom, tabBar.horizontalInset);
-  const createMenuBottomOffset = tabBarBottom + tabBar.height + 28;
+  const createMenuBottomOffset = tabBarBottom + TAB_PILL_HEIGHT + 18;
 
   useFocusEffect(useCallback(() => {
     refreshNotifCount();
@@ -309,113 +577,128 @@ const TabsLayoutInner = () => {
     [router],
   );
 
-  const TabIcon = ({ focused, Icon }) => {
+  const TabIcon = ({ focused, Icon, forceActive = false }) => {
     const IconLib = Icon.lib;
-    const focusedBg = isDark ? "#3A3A40" : "#FFFFFF";
-    const focusedColor = isDark ? "#FFFFFF" : "#000000";
-    const idleColor = isDark ? "#8E8E93" : "#9CA3AF";
+    const active = focused || forceActive;
     return (
-      <View className="flex items-center justify-center size-12 ">
-        <View
-          className={clsx(
-            "size-12  items-center justify-center rounded-full",
-            !isDark && (focused ? "bg-white" : "bg-transparent"),
-          )}
-          style={
-            isDark
-              ? {
-                  backgroundColor: focused ? focusedBg : "transparent",
-                }
-              : undefined
-          }
-        >
-          <IconLib
-            name={Icon.name}
-            size={24}
-            color={focused ? focusedColor : idleColor}
-          />
-        </View>
+      <View
+        style={{
+          width: TAB_SELECT_SIZE,
+          height: TAB_SELECT_SIZE,
+          borderRadius: TAB_SELECT_SIZE / 2,
+          alignItems: "center",
+          justifyContent: "center",
+          backgroundColor: active ? TAB_LIME : "transparent",
+          // Keep a true circle — never stretch to fill the tab slot
+          flexShrink: 0,
+          alignSelf: "center",
+          overflow: "hidden",
+        }}
+      >
+        <IconLib
+          name={Icon.name}
+          size={24}
+          color={active ? "#111827" : "rgba(255,255,255,0.72)"}
+        />
       </View>
     );
   };
+
   return (
-    <View style={{ flex: 1, backgroundColor: "black" }}>
+    <View style={{ flex: 1, backgroundColor: isDark ? "#121214" : "#000" }}>
       <Tabs
         backBehavior="none"
+        tabBar={(props) => (
+          <FloatingPillTabBar
+            {...props}
+            bottomInset={tabBarBottom}
+            isDark={isDark}
+            sideActive={createMenuOpen}
+            onSidePress={() => setCreateMenuOpen((open) => !open)}
+          />
+        )}
         screenOptions={{
           headerShown: false,
           tabBarShowLabel: false,
+          // Prevent RN from painting the whole tab slot lime — only our icon circle should be lime
+          tabBarActiveBackgroundColor: "transparent",
+          tabBarInactiveBackgroundColor: "transparent",
           tabBarStyle: {
-            position: "absolute",
-            bottom: tabBarBottom,
-            height: tabBar.height,
-            marginHorizontal: tabBar.horizontalInset,
-            borderRadius: tabBar.radius,
-            backgroundColor: isDark ? "#242428" : colors.primary,
-            borderWidth: isDark ? 1 : 0,
-            borderColor: isDark ? "rgba(255,255,255,0.14)" : "transparent",
-            borderTopWidth: isDark ? 1 : 0,
-            elevation: isDark ? 12 : 0,
-            shadowColor: "#000",
-            shadowOffset: { width: 0, height: 8 },
-            shadowOpacity: isDark ? 0.55 : 0,
-            shadowRadius: isDark ? 18 : 0,
+            backgroundColor: "transparent",
+            borderTopWidth: 0,
+            elevation: 0,
+            height: TAB_PILL_HEIGHT,
+            paddingBottom: 0,
+            paddingTop: 0,
+            paddingHorizontal: 0,
           },
-
+          tabBarButton: (props) => {
+            const {
+              children,
+              style,
+              onPress,
+              onLongPress,
+              accessibilityState,
+              accessibilityLabel,
+              testID,
+              ...rest
+            } = props;
+            return (
+              <Pressable
+                {...rest}
+                onPress={onPress}
+                onLongPress={onLongPress}
+                accessibilityState={accessibilityState}
+                accessibilityLabel={accessibilityLabel}
+                testID={testID}
+                style={[
+                  style,
+                  {
+                    flex: 1,
+                    height: TAB_PILL_HEIGHT,
+                    padding: 0,
+                    margin: 0,
+                    justifyContent: "center",
+                    alignItems: "center",
+                    overflow: "visible",
+                    backgroundColor: "transparent",
+                  },
+                ]}
+              >
+                {children}
+              </Pressable>
+            );
+          },
           tabBarItemStyle: {
-            paddingVertical: tabBar.height / 2 - tabBar.iconFrame / 1.6,
-          },
-
-          tabBarIconStyle: {
-            width: tabBar.iconFrame,
-            height: tabBar.iconFrame,
+            height: TAB_PILL_HEIGHT,
+            padding: 0,
+            marginHorizontal: 4,
+            justifyContent: "center",
             alignItems: "center",
+            overflow: "visible",
+            backgroundColor: "transparent",
+          },
+          tabBarIconStyle: {
+            width: TAB_SELECT_SIZE,
+            height: TAB_SELECT_SIZE,
+            margin: 0,
+            alignItems: "center",
+            justifyContent: "center",
           },
         }}
       >
-        {tabs.map((tab, index) => {
-          const isMiddle = index === Math.floor(tabs.length / 2);
+        {tabs.map((tab) => {
+          const hideFromBar = !!tab.hideFromBar;
           return (
             <Tabs.Screen
               key={tab.name}
               name={tab.name}
-              listeners={
-                isMiddle
-                  ? {
-                      tabPress: (e) => {
-                        e.preventDefault();
-                        setCreateMenuOpen((open) => !open);
-                      },
-                    }
-                  : undefined
-              }
               options={{
                 title: tab.title,
+                // CreateTeam stays off the pill — create is the right circle
+                href: hideFromBar ? null : undefined,
                 tabBarIcon: ({ focused }) =>
-                  isMiddle ? (
-                    <View
-                      style={{
-                        width: 56,
-                        height: 56,
-                        borderRadius: 28,
-                        backgroundColor: "#9AEA62",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        marginBottom: 40,
-                        shadowColor: "#9AEA62",
-                        shadowOffset: { width: 0, height: 4 },
-                        shadowOpacity: 0.4,
-                        shadowRadius: 8,
-                        elevation: 8,
-                        transform: [{ rotate: createMenuOpen ? "45deg" : "0deg" }],
-                      }}
-                      className=" border-3 border-gray-100 rounded-full"
-                    >
-                      <Ionicons name="add" size={30} color="black" className=""/>
-                    </View>
-                  ) : (
-                    <TabIcon focused={focused} Icon={tab.icon} />
-                  ),
+                  hideFromBar ? null : <TabIcon focused={focused} Icon={tab.icon} />,
               }}
             />
           );
@@ -494,28 +777,32 @@ const TabsLayoutInner = () => {
                 />
               </View>
 
-              <View >
+              <View>
                 <Text
                   style={{
                     color: homeDark ? "#A1A1AA" : "#9CA3AF",
-                    fontWeight: "700",
+                    fontFamily: fonts.oswaldBold,
                     fontSize: 22,
+                    lineHeight: 26,
+                    marginBottom: -2,
                   }}
                 >
-                Welcome!
-              </Text>
+                  Welcome!
+                </Text>
                 <Text
                   style={{
                     color: homeDark ? "#F5F5F7" : "#4B5563",
-                    fontWeight: "700",
+                    fontFamily: fonts.jakartaBold,
                     fontSize: 15,
+                    lineHeight: 18,
+                    marginTop: 0,
                   }}
                 >
-                {backendUser?.username ||
-                  backendUser?.fullname ||
-                  backendUser?.email ||
-                  "User"}
-              </Text>
+                  {backendUser?.username ||
+                    backendUser?.fullname ||
+                    backendUser?.email ||
+                    "User"}
+                </Text>
               </View>
             </TouchableOpacity>
           </View>
@@ -535,72 +822,58 @@ const TabsLayoutInner = () => {
               onPress={() => {
                 router.push({ pathname: "/team-scan", params: { backTo: BACK_TO_HOME } });
               }}
-              activeOpacity={0.7}
+              activeOpacity={0.75}
               style={{
-                width: 40,
-                height: 40,
-                alignItems: "center",
-                justifyContent: "center",
-                display: "flex",
-                shadowColor: "#000",
-                shadowOffset: { width: 0, height: 2 },
-                shadowOpacity: 0.25,
-                shadowRadius: 3.84,
-                elevation: 6,
-                backgroundColor: homeDark ? "#1E1E24" : "#D1D5DB",
-                borderRadius: 20,
                 marginTop: 8,
+                shadowColor: "#000",
+                shadowOffset: { width: 0, height: 4 },
+                shadowOpacity: homeDark ? 0.5 : 0.2,
+                shadowRadius: 10,
+                elevation: 8,
               }}
             >
-              <Ionicons name="scan-outline" size={20} color={homeDark ? "#F5F5F7" : "black"} />
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={() => {
-                router.push({ pathname: "/posts", params: { backTo: BACK_TO_HOME } });
-              }}
-              activeOpacity={0.7}
-              style={{
-                width: 40,
-                height: 40,
-                alignItems: "center",
-                justifyContent: "center",
-                display: "flex",
-                shadowColor: "#000",
-                shadowOffset: { width: 0, height: 2 },
-                shadowOpacity: 0.25,
-                shadowRadius: 3.84,
-                elevation: 6,
-                backgroundColor: homeDark ? "#1E1E24" : "#D1D5DB",
-                borderRadius: 20,
-                marginTop: 8,
-              }}
-            >
-              <Ionicons name="bulb-outline" size={20} color={homeDark ? "#F5F5F7" : "black"} />
+              <GlassSurface
+                isDark={homeDark}
+                elevated
+                style={{
+                  width: 42,
+                  height: 42,
+                  borderRadius: 21,
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <Ionicons name="scan-outline" size={20} color={homeDark ? "#FFFFFF" : "#111827"} />
+              </GlassSurface>
             </TouchableOpacity>
 
             <TouchableOpacity
               onPress={() => {
                 router.push({ pathname: "/notifications", params: { backTo: BACK_TO_HOME } });
               }}
-              activeOpacity={0.7}
+              activeOpacity={0.75}
               style={{
-                width: 40,
-                height: 40,
-                alignItems: "center",
-                justifyContent: "center",
-                display: "flex",
-                shadowColor: "#000",
-                shadowOffset: { width: 0, height: 2 },
-                shadowOpacity: 0.25,
-                shadowRadius: 3.84,
-                elevation: 6,
-                backgroundColor: homeDark ? "#1E1E24" : "#D1D5DB",
-                borderRadius: 20,
                 marginTop: 8,
+                shadowColor: "#000",
+                shadowOffset: { width: 0, height: 4 },
+                shadowOpacity: homeDark ? 0.5 : 0.2,
+                shadowRadius: 10,
+                elevation: 8,
               }}
             >
-              <Ionicons name="notifications-outline" size={20} color={homeDark ? "#F5F5F7" : "black"} />
+              <GlassSurface
+                isDark={homeDark}
+                elevated
+                style={{
+                  width: 42,
+                  height: 42,
+                  borderRadius: 21,
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <Ionicons name="notifications-outline" size={20} color={homeDark ? "#FFFFFF" : "#111827"} />
+              </GlassSurface>
               {notifCount > 0 && (
                 <View style={{
                   position: "absolute",
@@ -614,7 +887,7 @@ const TabsLayoutInner = () => {
                   justifyContent: "center",
                   paddingHorizontal: 3,
                   borderWidth: 1.5,
-                  borderColor: "#fff",
+                  borderColor: homeDark ? "#121214" : "#fff",
                 }}>
                   <Text style={{ color: "#fff", fontSize: 10, fontWeight: "700" }}>
                     {notifCount > 99 ? "99+" : notifCount}

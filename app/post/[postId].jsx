@@ -832,7 +832,7 @@ export default function PostDetailScreen() {
         }}
       >
         <TouchableOpacity
-          onPress={() => goBackTo(router, backTo, "/posts")}
+          onPress={() => goBackTo(router, backTo, "/(tabs)/posts")}
           hitSlop={10}
           style={{ width: 40, height: 40, alignItems: "center", justifyContent: "center" }}
         >

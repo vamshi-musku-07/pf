@@ -116,9 +116,25 @@ module.exports = () => {
     ]);
   }
 
+  const mapsApiKey = String(process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY || "").trim();
+
   return {
     ...appJson.expo,
     plugins,
+    ios: {
+      ...(appJson.expo.ios || {}),
+      config: {
+        ...((appJson.expo.ios && appJson.expo.ios.config) || {}),
+        ...(mapsApiKey ? { googleMapsApiKey: mapsApiKey } : {}),
+      },
+    },
+    android: {
+      ...(appJson.expo.android || {}),
+      config: {
+        ...((appJson.expo.android && appJson.expo.android.config) || {}),
+        ...(mapsApiKey ? { googleMaps: { apiKey: mapsApiKey } } : {}),
+      },
+    },
     extra: {
       ...appJson.expo.extra,
       appEnv: profile,

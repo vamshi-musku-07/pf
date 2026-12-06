@@ -1,7 +1,8 @@
 /**
  * App typography — locked custom fonts (ignore device system font).
- * - Manrope → default UI / body
+ * - Manrope → default UI / body / side headings
  * - Plus Jakarta Sans → display / headings
+ * - Oswald → Events home main headings
  * Loaded in app/_layout.jsx via @expo-google-fonts/*.
  */
 export const fonts = {
@@ -22,6 +23,12 @@ export const fonts = {
 
   /** Condensed display face for live scoreboards (broadcast / stadium feel). */
   scoreDisplay: "BebasNeue_400Regular",
+
+  // Oswald — Events home display headings
+  oswald: "Oswald_400Regular",
+  oswaldMedium: "Oswald_500Medium",
+  oswaldSemiBold: "Oswald_600SemiBold",
+  oswaldBold: "Oswald_700Bold",
 };
 
 export const fontWeights = {

@@ -400,7 +400,7 @@ export default function CreatePostScreen() {
         // non-blocking — server also records via post-service
       }
       showToast("Post published", "success");
-      router.replace({ pathname: "/posts", params: { backTo: backTo || "/(tabs)" } });
+      router.replace({ pathname: "/(tabs)/posts", params: { backTo: backTo || "/(tabs)" } });
     } catch (error) {
       showToast(error?.response?.data?.message || error?.message || "Failed to publish", "error");
     } finally {
@@ -421,7 +421,7 @@ export default function CreatePostScreen() {
           }}
         >
           <TouchableOpacity
-            onPress={() => goBackTo(router, backTo, "/posts")}
+            onPress={() => goBackTo(router, backTo, "/(tabs)/posts")}
             hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
             accessibilityLabel="Close"
           >

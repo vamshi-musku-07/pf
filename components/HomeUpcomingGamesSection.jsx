@@ -10,8 +10,16 @@ import { Image as ExpoImage } from "expo-image";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter, useFocusEffect } from "expo-router";
 import { useHomeUpcomingGames } from "@/hooks/useHomeUpcomingGames";
+import { fonts } from "@/constants/typography";
 
 const UPCOMING_EMPTY_ICON = require("../assets/images/upcoming-empty-3d.png");
+
+const FONT = {
+  heading: fonts.oswaldBold,
+  body: fonts.regular,
+  bodySemi: fonts.semiBold,
+  bodyBold: fonts.bold,
+};
 
 function TeamLogo({ source, abbrev, size = 56, colors }) {
   return (
@@ -310,7 +318,7 @@ export default function HomeUpcomingGamesSection({ onReady, isSignedIn = true, i
     ? {
         title: "#F5F5F7",
         subtitle: "#A1A1AA",
-        cardBg: "#16161A",
+        cardBg: "#1C1C1E",
         cardBorder: "transparent",
         cardBorderWidth: 0,
         cardShadowOpacity: 0.35,
@@ -320,19 +328,19 @@ export default function HomeUpcomingGamesSection({ onReady, isSignedIn = true, i
         place: "#D4D4D8",
         emptyTitle: "#F5F5F7",
         emptyBody: "#A1A1AA",
-        emptyBox: "#16161A",
-        emptyBorder: "#2A2A2E",
-        refreshBg: "#1E1E24",
-        refreshBorder: "#2A2A2E",
+        emptyBox: "#1C1C1E",
+        emptyBorder: "#2C2C2E",
+        refreshBg: "#2C2C2E",
+        refreshBorder: "#2C2C2E",
         refreshIcon: "#A1A1AA",
-        logoBg: "#1E1E24",
-        logoBorder: "#2A2A2E",
+        logoBg: "#2C2C2E",
+        logoBorder: "#3A3A3C",
         logoBorderWidth: 1,
-        badgeBg: "#1E1E24",
+        badgeBg: "#2C2C2E",
         badgeText: "#F5F5F7",
-        skeletonBone: "#2A2A2E",
-        skeletonCardBg: "#16161A",
-        skeletonCardBorder: "#2A2A2E",
+        skeletonBone: "#2C2C2E",
+        skeletonCardBg: "#1C1C1E",
+        skeletonCardBorder: "#2C2C2E",
       }
     : {
         title: "#111827",
@@ -529,13 +537,13 @@ const S = StyleSheet.create({
   },
   title: {
     fontSize: 22,
-    fontWeight: "900",
+    fontFamily: FONT.heading,
     color: "#111827",
   },
   subtitle: {
     marginTop: 2,
     fontSize: 13,
-    fontWeight: "600",
+    fontFamily: FONT.bodySemi,
     color: "#6B7280",
   },
   refreshBtn: {
@@ -620,7 +628,7 @@ const S = StyleSheet.create({
   joinedMonth: {
     color: "#FFFFFF",
     fontSize: 11,
-    fontWeight: "900",
+    fontFamily: FONT.bodyBold,
     letterSpacing: 0.7,
   },
   joinedDay: {
@@ -628,7 +636,7 @@ const S = StyleSheet.create({
     color: "#111827",
     fontSize: 26,
     lineHeight: 29,
-    fontWeight: "900",
+    fontFamily: FONT.bodyBold,
   },
   joinedEventBody: {
     flex: 1,
@@ -652,7 +660,7 @@ const S = StyleSheet.create({
   joinedCategoryText: {
     flexShrink: 1,
     fontSize: 10,
-    fontWeight: "800",
+    fontFamily: FONT.bodyBold,
   },
   joinedStatusBadge: {
     minHeight: 25,
@@ -666,12 +674,12 @@ const S = StyleSheet.create({
   joinedStatusText: {
     color: "#15803D",
     fontSize: 10,
-    fontWeight: "900",
+    fontFamily: FONT.bodyBold,
   },
   joinedTitle: {
     fontSize: 16,
     lineHeight: 20,
-    fontWeight: "900",
+    fontFamily: FONT.bodyBold,
     letterSpacing: -0.2,
   },
   joinedMetaRow: {
@@ -689,7 +697,7 @@ const S = StyleSheet.create({
   joinedMetaText: {
     flexShrink: 1,
     fontSize: 11,
-    fontWeight: "700",
+    fontFamily: FONT.bodyBold,
   },
   joinedLocationRow: {
     marginTop: 6,
@@ -701,7 +709,7 @@ const S = StyleSheet.create({
   joinedLocation: {
     flex: 1,
     fontSize: 11,
-    fontWeight: "600",
+    fontFamily: FONT.bodySemi,
   },
   eventBadgeWrap: {
     position: "absolute",
@@ -716,7 +724,7 @@ const S = StyleSheet.create({
     backgroundColor: "#E5E7EB",
     color: "#111827",
     fontSize: 12,
-    fontWeight: "700",
+    fontFamily: FONT.bodyBold,
     paddingHorizontal: 16,
     paddingVertical: 6,
     borderBottomLeftRadius: 10,
@@ -728,7 +736,7 @@ const S = StyleSheet.create({
     top: 32,
     alignSelf: "center",
     fontSize: 10,
-    fontWeight: "700",
+    fontFamily: FONT.bodyBold,
     color: "#92400E",
     backgroundColor: "#FEF3C7",
     paddingHorizontal: 8,
@@ -769,31 +777,31 @@ const S = StyleSheet.create({
   },
   eventBadgeChipText: {
     fontSize: 12,
-    fontWeight: "700",
+    fontFamily: FONT.bodyBold,
   },
   logoAbbrev: {
     color: "#111827",
-    fontWeight: "900",
+    fontFamily: FONT.bodyBold,
     fontSize: 13,
   },
   teamName: {
     marginTop: 8,
     fontSize: 11,
-    fontWeight: "700",
+    fontFamily: FONT.bodyBold,
     color: "#111827",
     textAlign: "center",
     lineHeight: 14,
   },
   time: {
     fontSize: 22,
-    fontWeight: "900",
+    fontFamily: FONT.bodyBold,
     color: "#111827",
     textAlign: "center",
   },
   dateText: {
     marginTop: 4,
     fontSize: 12,
-    fontWeight: "700",
+    fontFamily: FONT.bodyBold,
     color: "#4B5563",
     textAlign: "center",
   },
@@ -808,7 +816,7 @@ const S = StyleSheet.create({
   place: {
     flex: 1,
     fontSize: 11,
-    fontWeight: "600",
+    fontFamily: FONT.bodySemi,
     color: "#374151",
     lineHeight: 14,
   },
@@ -822,7 +830,7 @@ const S = StyleSheet.create({
   },
   tbdTopBadgeText: {
     fontSize: 10,
-    fontWeight: "800",
+    fontFamily: FONT.bodyBold,
     color: "#92400E",
   },
   tbdRow: {
@@ -843,7 +851,7 @@ const S = StyleSheet.create({
   tbdVs: {
     marginTop: 6,
     fontSize: 12,
-    fontWeight: "900",
+    fontFamily: FONT.bodyBold,
     color: "#9CA3AF",
   },
   tbdHint: {
@@ -851,7 +859,7 @@ const S = StyleSheet.create({
     fontSize: 11,
     color: "#9CA3AF",
     textAlign: "center",
-    fontWeight: "600",
+    fontFamily: FONT.bodySemi,
   },
   emptyBox: {
     backgroundColor: "#FFFFFF",
@@ -872,12 +880,13 @@ const S = StyleSheet.create({
   emptyTitle: {
     marginTop: 10,
     fontSize: 17,
-    fontWeight: "800",
+    fontFamily: FONT.bodyBold,
     color: "#111827",
   },
   emptyBody: {
     marginTop: 6,
     fontSize: 13,
+    fontFamily: FONT.body,
     color: "#6B7280",
     textAlign: "center",
     lineHeight: 18,
@@ -905,7 +914,7 @@ const S = StyleSheet.create({
   },
   emptyBtnText: {
     fontSize: 13,
-    fontWeight: "800",
+    fontFamily: FONT.bodyBold,
     color: "#111827",
   },
   skeletonLine: {

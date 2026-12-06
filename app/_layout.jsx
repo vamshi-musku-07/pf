@@ -18,6 +18,12 @@ import {
   PlusJakartaSans_800ExtraBold,
 } from "@expo-google-fonts/plus-jakarta-sans";
 import { BebasNeue_400Regular } from "@expo-google-fonts/bebas-neue";
+import {
+  Oswald_400Regular,
+  Oswald_500Medium,
+  Oswald_600SemiBold,
+  Oswald_700Bold,
+} from "@expo-google-fonts/oswald";
 import { configureTypography } from "@/lib/configureTypography";
 import {
   Slot,
@@ -238,6 +244,10 @@ function RootLayout() {
     PlusJakartaSans_700Bold,
     PlusJakartaSans_800ExtraBold,
     BebasNeue_400Regular,
+    Oswald_400Regular,
+    Oswald_500Medium,
+    Oswald_600SemiBold,
+    Oswald_700Bold,
   });
   const [fontTimedOut, setFontTimedOut] = useState(false);
   const persistReady = usePersistorReady(persistor);

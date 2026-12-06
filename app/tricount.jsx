@@ -2,12 +2,14 @@ import { Ionicons } from "@expo/vector-icons";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import QRCode from "react-native-qrcode-svg";
 import { CameraView, useCameraPermissions } from "expo-camera";
+import * as Contacts from "expo-contacts";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
   Animated,
+  AppState,
   BackHandler,
   Dimensions,
   FlatList,
@@ -16,9 +18,12 @@ import {
   KeyboardAvoidingView,
   Modal,
   Platform,
+  Pressable,
   RefreshControl,
   ScrollView,
+  StatusBar,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   TouchableOpacity,
@@ -31,6 +36,7 @@ import { ensurePhotoLibraryAccess } from "@/lib/photoLibraryAccess";
 import * as FileSystem from "expo-file-system/legacy";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { LinearGradient } from "expo-linear-gradient";
+import { BlurView } from "expo-blur";
 import LottieView from "lottie-react-native";
 import {
   getMyGroupsAPI,
@@ -56,6 +62,586 @@ import { getUsersByIdsAPI } from "@/services/AuthApi";
 import { createGroupShareLink, shareTricountGroupInvite } from "@/lib/shareLinks";
 import { goBackTo, getBackToParam, BACK_TO_HOME } from "@/lib/navigationBack";
 import useKeyboardInset from "@/hooks/useKeyboardInset";
+import { fonts } from "@/constants/typography";
+
+/** Oswald for Split Bill home heading + side heading. */
+const FONT = {
+  heading: fonts.oswaldBold,
+  headingSemi: fonts.oswaldSemiBold,
+  body: fonts.regular,
+  bodyMedium: fonts.medium,
+  sideBold: fonts.bold,
+};
+
+const EMPTY_GROUPS_IMG = require("@/assets/images/tricount/split-bill-empty-groups.jpg");
+const EMPTY_GROUP_EXPENSE_IMG = require("@/assets/images/tricount/group-empty-expense-v3.jpg");
+const EMPTY_HISTORY_IMG = require("@/assets/images/tricount/history-empty-transparent.png");
+const ACCENT_BLUE = "#00BAF2";
+const HOT_TOAST_BG = "#FF4D4F";
+
+/** Pairwise debts from expenses + settlements (simplify OFF). */
+function computeDetailedDebtsFromGroup(groupLike = {}) {
+  const members = groupLike.members || [];
+  const nameOf = (userId) => {
+    const m = members.find((x) => String(x.userId || x._id || "") === String(userId));
+    return m?.name || "Member";
+  };
+  const pair = {};
+  const addDebt = (fromUserId, toUserId, amount, fromName, toName) => {
+    const from = String(fromUserId || "");
+    const to = String(toUserId || "");
+    let amt = Math.round((Number(amount) || 0) * 100) / 100;
+    if (!from || !to || from === to || amt < 0.01) return;
+    const revKey = `${to}|${from}`;
+    if (pair[revKey]) {
+      if (pair[revKey].amount + 0.001 >= amt) {
+        pair[revKey].amount = Math.round((pair[revKey].amount - amt) * 100) / 100;
+        if (pair[revKey].amount < 0.01) delete pair[revKey];
+        return;
+      }
+      amt = Math.round((amt - pair[revKey].amount) * 100) / 100;
+      delete pair[revKey];
+      if (amt < 0.01) return;
+    }
+    const key = `${from}|${to}`;
+    if (!pair[key]) {
+      pair[key] = {
+        fromUserId: from,
+        fromName: fromName || nameOf(from),
+        toUserId: to,
+        toName: toName || nameOf(to),
+        amount: 0,
+      };
+    }
+    pair[key].amount = Math.round((pair[key].amount + amt) * 100) / 100;
+  };
+
+  (groupLike.expenses || []).forEach((expense) => {
+    const payerId = String(expense.paidBy?.userId || expense.paidBy || "");
+    const payerName = expense.paidBy?.name || nameOf(payerId);
+    const splits = expense.splits || [];
+    const fallbackShare =
+      splits.length > 0 ? (Number(expense.amount) || 0) / splits.length : 0;
+    splits.forEach((split) => {
+      const splitUserId = String(split.userId || "");
+      if (!splitUserId || splitUserId === payerId) return;
+      const raw = Number(split.amount);
+      const share = Number.isFinite(raw) && raw > 0 ? raw : fallbackShare;
+      addDebt(splitUserId, payerId, share, split.name || nameOf(splitUserId), payerName);
+    });
+  });
+  (groupLike.settlements || []).forEach((s) => {
+    addDebt(s.toUserId, s.fromUserId, s.amount, s.toName || nameOf(s.toUserId), s.fromName || nameOf(s.fromUserId));
+  });
+  return Object.values(pair).filter((d) => d.amount > 0.01);
+}
+
+/** Minimized repayments from net balances (simplify ON). */
+function computeSimplifiedDebtsFromBalances(balanceRows = []) {
+  const balances = (balanceRows || []).map((b) => ({
+    userId: String(b.userId || ""),
+    name: b.name || "Member",
+    balance: Number(b.balance) || 0,
+  }));
+  const debtors = balances.filter((b) => b.balance < -0.01).sort((a, b) => a.balance - b.balance);
+  const creditors = balances.filter((b) => b.balance > 0.01).sort((a, b) => b.balance - a.balance);
+  const debts = [];
+  let i = 0;
+  let j = 0;
+  while (i < debtors.length && j < creditors.length) {
+    const owed = Math.abs(debtors[i].balance);
+    const credit = creditors[j].balance;
+    const amount = Math.round(Math.min(owed, credit) * 100) / 100;
+    if (amount > 0.01) {
+      debts.push({
+        fromUserId: debtors[i].userId,
+        fromName: debtors[i].name,
+        toUserId: creditors[j].userId,
+        toName: creditors[j].name,
+        amount,
+      });
+    }
+    debtors[i].balance = Math.round((debtors[i].balance + amount) * 100) / 100;
+    creditors[j].balance = Math.round((creditors[j].balance - amount) * 100) / 100;
+    if (Math.abs(debtors[i].balance) < 0.01) i += 1;
+    if (Math.abs(creditors[j].balance) < 0.01) j += 1;
+  }
+  return debts;
+}
+
+function HotTopToast({ visible, message, tone = "hot", topInset = 12, onHide }) {
+  const anim = useRef(new Animated.Value(-120)).current;
+  const opacity = useRef(new Animated.Value(0)).current;
+  const hideRef = useRef(onHide);
+  hideRef.current = onHide;
+
+  useEffect(() => {
+    if (!visible || !message) return undefined;
+    anim.setValue(-120);
+    opacity.setValue(0);
+    Animated.parallel([
+      Animated.spring(anim, { toValue: 0, friction: 8, tension: 80, useNativeDriver: true }),
+      Animated.timing(opacity, { toValue: 1, duration: 180, useNativeDriver: true }),
+    ]).start();
+    const t = setTimeout(() => {
+      Animated.parallel([
+        Animated.timing(anim, { toValue: -120, duration: 220, useNativeDriver: true }),
+        Animated.timing(opacity, { toValue: 0, duration: 180, useNativeDriver: true }),
+      ]).start(({ finished }) => {
+        if (finished) hideRef.current?.();
+      });
+    }, 2600);
+    return () => clearTimeout(t);
+  }, [visible, message, anim, opacity]);
+
+  if (!visible || !message) return null;
+
+  const isInfo = tone === "info";
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={{
+        position: "absolute",
+        top: Math.max(topInset, 12) + 8,
+        left: 16,
+        right: 16,
+        zIndex: 9999,
+        elevation: 30,
+        opacity,
+        transform: [{ translateY: anim }],
+      }}
+    >
+      <View
+        style={{
+          backgroundColor: isInfo ? ACCENT_BLUE : HOT_TOAST_BG,
+          borderRadius: 14,
+          paddingHorizontal: 16,
+          paddingVertical: 14,
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 10,
+          shadowColor: "#000",
+          shadowOpacity: 0.35,
+          shadowRadius: 12,
+          shadowOffset: { width: 0, height: 6 },
+        }}
+      >
+        <Ionicons name={isInfo ? "information-circle" : "warning"} size={18} color="#fff" />
+        <Text style={{ color: "#fff", fontSize: 14, fontWeight: "700", flex: 1, lineHeight: 19 }}>
+          {message}
+        </Text>
+      </View>
+    </Animated.View>
+  );
+}
+
+/** Cascading chevrons pointing at the CTA. */
+function AnimatedDownChevrons() {
+  const a0 = useRef(new Animated.Value(0)).current;
+  const a1 = useRef(new Animated.Value(0)).current;
+  const a2 = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const pulse = (v, delay) =>
+      Animated.loop(
+        Animated.sequence([
+          Animated.delay(delay),
+          Animated.timing(v, { toValue: 1, duration: 420, useNativeDriver: true }),
+          Animated.timing(v, { toValue: 0.25, duration: 420, useNativeDriver: true }),
+        ])
+      );
+    const loops = [pulse(a0, 0), pulse(a1, 140), pulse(a2, 280)];
+    loops.forEach((l) => l.start());
+    return () => loops.forEach((l) => l.stop());
+  }, [a0, a1, a2]);
+
+  const chevronStyle = (v) => ({
+    marginTop: -8,
+    opacity: v.interpolate({ inputRange: [0, 1], outputRange: [0.25, 1] }),
+    transform: [
+      {
+        translateY: v.interpolate({ inputRange: [0, 1], outputRange: [0, 5] }),
+      },
+    ],
+  });
+
+  return (
+    <View style={{ alignItems: "center", marginTop: 18, height: 42, justifyContent: "flex-start" }}>
+      <Animated.View style={[{ marginTop: 0 }, chevronStyle(a0)]}>
+        <Ionicons name="chevron-down" size={18} color={ACCENT_BLUE} />
+      </Animated.View>
+      <Animated.View style={chevronStyle(a1)}>
+        <Ionicons name="chevron-down" size={18} color={ACCENT_BLUE} />
+      </Animated.View>
+      <Animated.View style={chevronStyle(a2)}>
+        <Ionicons name="chevron-down" size={18} color={ACCENT_BLUE} />
+      </Animated.View>
+    </View>
+  );
+}
+
+/** Blue CTA with looping shine sweep. */
+function ShinyAddExpenseButton({ onPress, label = "Add Expense" }) {
+  const shine = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(shine, { toValue: 1, duration: 1600, useNativeDriver: true }),
+        Animated.delay(900),
+        Animated.timing(shine, { toValue: 0, duration: 0, useNativeDriver: true }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [shine]);
+
+  const shineX = shine.interpolate({
+    inputRange: [0, 1],
+    outputRange: [-120, 320],
+  });
+
+  return (
+    <TouchableOpacity
+      onPress={onPress}
+      activeOpacity={0.85}
+      style={{
+        backgroundColor: ACCENT_BLUE,
+        borderRadius: 28,
+        paddingVertical: 15,
+        alignItems: "center",
+        flexDirection: "row",
+        justifyContent: "center",
+        gap: 8,
+        overflow: "hidden",
+        shadowColor: ACCENT_BLUE,
+        shadowOpacity: 0.55,
+        shadowRadius: 14,
+        shadowOffset: { width: 0, height: 0 },
+        elevation: 8,
+      }}
+    >
+      <Animated.View
+        pointerEvents="none"
+        style={{
+          position: "absolute",
+          top: 0,
+          bottom: 0,
+          width: 70,
+          transform: [{ translateX: shineX }, { skewX: "-20deg" }],
+          opacity: 0.45,
+        }}
+      >
+        <LinearGradient
+          colors={["transparent", "rgba(255,255,255,0.85)", "transparent"]}
+          start={{ x: 0, y: 0.5 }}
+          end={{ x: 1, y: 0.5 }}
+          style={{ flex: 1 }}
+        />
+      </Animated.View>
+      <Ionicons name="add" size={22} color="#fff" />
+      <Text style={{ color: "#fff", fontFamily: FONT.headingSemi, fontSize: 16 }}>{label}</Text>
+    </TouchableOpacity>
+  );
+}
+
+const SUCCESS_GREEN = "#1FAF4B";
+
+/** Full-screen success burst — expense added / settled. */
+function SplitSuccessOverlay({ visible, mode = "expense", title, subtitle, footer, onDone }) {
+  const opacity = useRef(new Animated.Value(0)).current;
+  const checkScale = useRef(new Animated.Value(0.2)).current;
+  const ring1 = useRef(new Animated.Value(0.4)).current;
+  const ring2 = useRef(new Animated.Value(0.4)).current;
+  const contentY = useRef(new Animated.Value(28)).current;
+  const contentOp = useRef(new Animated.Value(0)).current;
+  const glow = useRef(new Animated.Value(0.35)).current;
+  const doneRef = useRef(onDone);
+  doneRef.current = onDone;
+
+  useEffect(() => {
+    if (!visible) return undefined;
+    opacity.setValue(0);
+    checkScale.setValue(0.2);
+    ring1.setValue(0.45);
+    ring2.setValue(0.35);
+    contentY.setValue(28);
+    contentOp.setValue(0);
+    glow.setValue(0.35);
+
+    const glowLoop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(glow, { toValue: 0.85, duration: 700, useNativeDriver: true }),
+        Animated.timing(glow, { toValue: 0.35, duration: 700, useNativeDriver: true }),
+      ])
+    );
+
+    const enter = Animated.parallel([
+      Animated.timing(opacity, { toValue: 1, duration: 220, useNativeDriver: true }),
+      Animated.stagger(70, [
+        Animated.spring(ring2, { toValue: 1, friction: 6, tension: 70, useNativeDriver: true }),
+        Animated.spring(ring1, { toValue: 1, friction: 6, tension: 80, useNativeDriver: true }),
+        Animated.spring(checkScale, { toValue: 1, friction: 5, tension: 90, useNativeDriver: true }),
+      ]),
+      Animated.sequence([
+        Animated.delay(160),
+        Animated.parallel([
+          Animated.timing(contentOp, { toValue: 1, duration: 320, useNativeDriver: true }),
+          Animated.spring(contentY, { toValue: 0, friction: 8, tension: 70, useNativeDriver: true }),
+        ]),
+      ]),
+    ]);
+
+    glowLoop.start();
+    enter.start();
+
+    const t = setTimeout(() => {
+      Animated.timing(opacity, { toValue: 0, duration: 280, useNativeDriver: true }).start(({ finished }) => {
+        if (finished) doneRef.current?.();
+      });
+    }, 2200);
+
+    return () => {
+      clearTimeout(t);
+      glowLoop.stop();
+    };
+  }, [visible, opacity, checkScale, ring1, ring2, contentY, contentOp, glow]);
+
+  if (!visible) return null;
+
+  const isSettle = mode === "settled";
+
+  return (
+    <Modal visible transparent animationType="none" statusBarTranslucent onRequestClose={() => doneRef.current?.()}>
+      <Animated.View
+        style={{
+          flex: 1,
+          backgroundColor: SUCCESS_GREEN,
+          alignItems: "center",
+          justifyContent: "center",
+          paddingHorizontal: 28,
+          opacity,
+        }}
+      >
+        <StatusBar barStyle="light-content" backgroundColor={SUCCESS_GREEN} translucent />
+        <View style={{ alignItems: "center", marginBottom: 28 }}>
+          <Animated.View
+            style={{
+              position: "absolute",
+              width: 168,
+              height: 168,
+              borderRadius: 84,
+              backgroundColor: "rgba(255,255,255,0.14)",
+              opacity: glow,
+              transform: [{ scale: ring2 }],
+            }}
+          />
+          <Animated.View
+            style={{
+              position: "absolute",
+              width: 124,
+              height: 124,
+              borderRadius: 62,
+              backgroundColor: "rgba(255,255,255,0.2)",
+              transform: [{ scale: ring1 }],
+            }}
+          />
+          <Animated.View
+            style={{
+              width: 78,
+              height: 78,
+              borderRadius: 39,
+              backgroundColor: "rgba(255,255,255,0.28)",
+              alignItems: "center",
+              justifyContent: "center",
+              transform: [{ scale: checkScale }],
+            }}
+          >
+            <Ionicons name="checkmark" size={44} color="#fff" />
+          </Animated.View>
+        </View>
+
+        <Animated.View
+          style={{
+            alignItems: "center",
+            opacity: contentOp,
+            transform: [{ translateY: contentY }],
+          }}
+        >
+          {isSettle ? (
+            <>
+              <Text style={{ color: "#fff", fontFamily: FONT.heading, fontSize: 40, textAlign: "center" }}>
+                {title}
+              </Text>
+              <Text style={{ color: "rgba(255,255,255,0.95)", fontSize: 17, marginTop: 10, textAlign: "center" }}>
+                {subtitle}
+              </Text>
+            </>
+          ) : (
+            <>
+              <Text style={{ color: "#fff", fontFamily: FONT.heading, fontSize: 28, textAlign: "center" }}>
+                {title || "Expense Added !"}
+              </Text>
+              {!!subtitle && (
+                <Text style={{ color: "rgba(255,255,255,0.95)", fontSize: 16, marginTop: 10, textAlign: "center" }}>
+                  {subtitle}
+                </Text>
+              )}
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginTop: 18 }}>
+                <Text style={{ color: "#fff", fontSize: 15, fontWeight: "600" }}>
+                  {footer || "All members notified"}
+                </Text>
+                <Ionicons name="notifications-outline" size={16} color="#fff" />
+              </View>
+            </>
+          )}
+        </Animated.View>
+      </Animated.View>
+    </Modal>
+  );
+}
+
+/** Events violet — bottom-nav New (+) button. */
+const ACCENT_VIOLET = "#7C5CFF";
+const NAV_BAR_BG = "#0D0D0D";
+const NAV_PILL = "#2A2A2A";
+/** ~90% black / 10% gray charcoal (less harsh than pure #000). */
+const CONTACTS_BG = "#121214";
+const CONTACT_AVATAR_COLORS = ["#5B8DEF", "#7C5CFF", "#0EA5E9", "#14B8A6", "#F59E0B", "#EC4899", "#8B5CF6", "#22C55E"];
+
+const contactInitials = (name = "") => {
+  const parts = String(name).trim().split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) return `${parts[0][0] || ""}${parts[1][0] || ""}`.toUpperCase();
+  return (parts[0] || "?").slice(0, 2).toUpperCase();
+};
+
+const contactAvatarColor = (seed = "") => {
+  let hash = 0;
+  for (let i = 0; i < seed.length; i += 1) hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
+  return CONTACT_AVATAR_COLORS[hash % CONTACT_AVATAR_COLORS.length];
+};
+
+const normalizePhoneDigits = (phone = "") => String(phone || "").replace(/\D/g, "");
+
+const phonesMatch = (a = "", b = "") => {
+  const left = normalizePhoneDigits(a);
+  const right = normalizePhoneDigits(b);
+  if (!left || !right) return false;
+  if (left === right) return true;
+  const shortLeft = left.slice(-10);
+  const shortRight = right.slice(-10);
+  return shortLeft.length >= 7 && shortLeft === shortRight;
+};
+
+const findDeviceContact = (person, contacts = []) => {
+  if (!person || !contacts?.length) return null;
+  const contactId = person.contactId || person.contact_id || "";
+  const email = String(person.email || "").trim().toLowerCase();
+  const phone = person.phone || person.phoneNumber || "";
+  const name = String(person.name || "").trim().toLowerCase();
+
+  if (contactId) {
+    const byId = contacts.find((c) => c.id === contactId);
+    if (byId) return byId;
+  }
+  if (email) {
+    const byEmail = contacts.find((c) => c.email && c.email.toLowerCase() === email);
+    if (byEmail) return byEmail;
+  }
+  if (phone) {
+    const byPhone = contacts.find((c) => phonesMatch(c.phone, phone));
+    if (byPhone) return byPhone;
+  }
+  if (name) {
+    const byName = contacts.find((c) => String(c.name || "").trim().toLowerCase() === name);
+    if (byName) return byName;
+  }
+  return null;
+};
+
+const resolvePersonPhotoUri = ({ person, contacts = [], selfId = "", backendUser = null } = {}) => {
+  if (!person) return null;
+  const id = String(person.userId || person._id || person.id || "");
+  if (selfId && id && id === String(selfId) && backendUser?.profilePicture) {
+    return backendUser.profilePicture;
+  }
+  if (person.profilePicture) return person.profilePicture;
+  if (person.imageUri) return person.imageUri;
+  if (person.raw?.profilePicture) return person.raw.profilePicture;
+  if (person.raw?.imageUri) return person.raw.imageUri;
+  return findDeviceContact(person, contacts)?.imageUri || null;
+};
+
+function PersonAvatar({
+  name = "",
+  uri,
+  size = 44,
+  style,
+  textStyle,
+  borderWidth = 0,
+  borderColor = "transparent",
+}) {
+  const label = String(name || "").replace(/\s*\(You\)\s*$/i, "").trim() || "?";
+  return (
+    <View
+      style={[
+        {
+          width: size,
+          height: size,
+          borderRadius: size / 2,
+          backgroundColor: contactAvatarColor(label),
+          alignItems: "center",
+          justifyContent: "center",
+          overflow: "hidden",
+          borderWidth,
+          borderColor,
+        },
+        style,
+      ]}
+    >
+      {uri ? (
+        <Image source={{ uri }} style={{ width: size, height: size }} />
+      ) : (
+        <Text style={[{ color: "#fff", fontWeight: "700", fontSize: Math.max(11, Math.round(size * 0.34)) }, textStyle]}>
+          {contactInitials(label)}
+        </Text>
+      )}
+    </View>
+  );
+}
+
+/** Quick-add expense category chips (Paytm-style). */
+const QUICK_EXPENSE_CATEGORIES = [
+  { key: "food", label: "Food", emoji: "🍔", api: "food" },
+  { key: "groceries", label: "Groceries", emoji: "🥬", api: "food" },
+  { key: "travel", label: "Travel", emoji: "🧳", api: "travel" },
+  { key: "bills", label: "Bills", emoji: "🧾", api: "general" },
+  { key: "shopping", label: "Shopping", emoji: "🛒", api: "shopping" },
+  { key: "fuel", label: "Fuel", emoji: "⛽", api: "travel" },
+  { key: "entertainment", label: "Entertainment", emoji: "🍿", api: "entertainment" },
+];
+
+const HOW_TO_SPLIT_TABS = [
+  { key: "equal", label: "Equally", icon: "reorder-four-outline", glyph: "=" },
+  { key: "exact", label: "By Amounts", icon: "cash-outline", glyph: null },
+  { key: "shares", label: "By Shares", icon: "pie-chart-outline", glyph: null },
+  { key: "percentage", label: "By Percentage", icon: null, glyph: "%" },
+];
+
+const SPLIT_METHOD_LABELS = {
+  equal: "Equally",
+  exact: "By Amounts",
+  shares: "By Shares",
+  percentage: "By Percentage",
+};
+
+const emptySplitDraft = (memberIds = []) => ({
+  method: "equal",
+  selectedIds: [...memberIds],
+  exact: Object.fromEntries(memberIds.map((id) => [id, ""])),
+  shares: Object.fromEntries(memberIds.map((id) => [id, "0"])),
+  percentage: Object.fromEntries(memberIds.map((id) => [id, ""])),
+});
 
 const CATEGORIES = [
   { value: "travel", label: "Travel", icon: "airplane-outline" },
@@ -87,6 +673,10 @@ const defaultExpenseCategoryForGroup = (groupCategory) =>
   normalizeExpenseCategory(groupCategory || "general");
 
 const CURRENCIES = ["USD", "EUR", "GBP", "JPY", "INR"];
+const EXPENSE_CURRENCY_OPTIONS = [
+  { code: "INR", symbol: "₹", label: "Rupees" },
+  { code: "USD", symbol: "$", label: "Dollar" },
+];
 const INPUT_PLACEHOLDER_COLOR = "#6B7280";
 const CREATE_GROUP_INPUT_STYLE = {
   backgroundColor: "#F3F4F6",
@@ -125,6 +715,16 @@ const formatCurrency = (amount, currency = "USD") => {
     return new Intl.NumberFormat("en-US", { style: "currency", currency }).format(amount || 0);
   } catch {
     return `${currency} ${(amount || 0).toFixed(2)}`;
+  }
+};
+
+const currencySymbol = (currency = "USD") => {
+  try {
+    const parts = new Intl.NumberFormat("en", { style: "currency", currency, currencyDisplay: "narrowSymbol" }).formatToParts(0);
+    return parts.find((p) => p.type === "currency")?.value || currency;
+  } catch {
+    const map = { USD: "$", EUR: "€", GBP: "£", INR: "₹", JPY: "¥" };
+    return map[currency] || currency;
   }
 };
 
@@ -199,6 +799,18 @@ const formatTrackedTotals = (totalsByCurrency) => {
     return formatCurrency(amount, currency);
   }
   return entries.map(([currency, amount]) => formatCurrency(amount, currency)).join(" · ");
+};
+
+/** Never mix currencies into one number — join as "₹66 · $20". */
+const formatMultiCurrencyAmounts = (rows, amountKey = "amount", fallbackCurrency = "INR") => {
+  const parts = (rows || [])
+    .map((row) => ({
+      currency: row.currency || fallbackCurrency,
+      amount: Math.round((Number(row[amountKey]) || 0) * 100) / 100,
+    }))
+    .filter((row) => row.amount >= 0.01);
+  if (!parts.length) return formatCurrency(0, fallbackCurrency);
+  return parts.map((row) => formatCurrency(row.amount, row.currency)).join(" · ");
 };
 
 const formatDate = (d) => {
@@ -651,7 +1263,7 @@ function ReceiptImages({ exp, groupId, currentUserId, isCreator, onUpdate, idToN
 }
 
 // ============ Group Detail Screen ============
-function GroupDetail({ group: initialGroup, onBack, currentUsername, backendUser }) {
+function GroupDetail({ group: initialGroup, onBack, currentUsername, backendUser, onQuickAddExpense, deviceContacts = [], loadDeviceContacts }) {
   const insets = useSafeAreaInsets();
   const keyboardInset = useKeyboardInset();
   const addExpenseScrollRef = useRef(null);
@@ -661,13 +1273,20 @@ function GroupDetail({ group: initialGroup, onBack, currentUsername, backendUser
   const [group, setGroup] = useState(initialGroup);
   const [balances, setBalances] = useState([]);
   const [debts, setDebts] = useState([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [activeTab, setActiveTab] = useState("expenses");
   const [showAddExpense, setShowAddExpense] = useState(false);
   const [showAddMember, setShowAddMember] = useState(false);
   const [addMemberTargetExpenseId, setAddMemberTargetExpenseId] = useState(null);
+  const [showAddPeopleContacts, setShowAddPeopleContacts] = useState(false);
+  const [addPeopleSearch, setAddPeopleSearch] = useState("");
+  const [selectedAddContacts, setSelectedAddContacts] = useState([]);
+  const [addingPeople, setAddingPeople] = useState(false);
   const [showSettle, setShowSettle] = useState(false);
+  const [showMarkReceived, setShowMarkReceived] = useState(false);
+  const [markReceived, setMarkReceived] = useState({ userId: "", name: "", amount: 0 });
+  const [settleSuccess, setSettleSuccess] = useState(null);
   const [addingExpense, setAddingExpense] = useState(false);
   const [addingMember, setAddingMember] = useState(false);
   const [settling, setSettling] = useState(false);
@@ -727,6 +1346,19 @@ function GroupDetail({ group: initialGroup, onBack, currentUsername, backendUser
   const [showEditGroup, setShowEditGroup] = useState(false);
   const [editGroupForm, setEditGroupForm] = useState({ name: "", description: "", currency: "USD", category: "general" });
   const [savingEditGroup, setSavingEditGroup] = useState(false);
+  const [showGroupSettings, setShowGroupSettings] = useState(false);
+  const [simplifyDebts, setSimplifyDebts] = useState(!!initialGroup?.simplifyDebts);
+  const [leavingGroup, setLeavingGroup] = useState(false);
+  const [deletingGroup, setDeletingGroup] = useState(false);
+  const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [memberActionRow, setMemberActionRow] = useState(null);
+  const [removingMember, setRemovingMember] = useState(false);
+  const [hotToast, setHotToast] = useState({ visible: false, message: "", tone: "hot" });
+
+  const showHotToast = useCallback((message, tone = "hot") => {
+    setHotToast({ visible: true, message, tone });
+  }, []);
 
   // Invite / QR
   const [showInvite, setShowInvite] = useState(false);
@@ -805,6 +1437,8 @@ function GroupDetail({ group: initialGroup, onBack, currentUsername, backendUser
     setShowEditGroup(true);
   };
 
+  const openGroupSettings = () => setShowGroupSettings(true);
+
   const handleEditGroup = async () => {
     if (!editGroupForm.name.trim()) return Alert.alert("Error", "Group name is required");
     setSavingEditGroup(true);
@@ -815,6 +1449,99 @@ function GroupDetail({ group: initialGroup, onBack, currentUsername, backendUser
     } catch (err) {
       Alert.alert("Error", err?.response?.data?.message || "Failed to update group");
     } finally { setSavingEditGroup(false); }
+  };
+
+  const handleToggleSimplifyDebts = async (value) => {
+    setSimplifyDebts(value);
+    setGroup((prev) => ({ ...prev, simplifyDebts: value }));
+    try {
+      const res = await updateGroupAPI(group._id, { simplifyDebts: value });
+      if (res?.balances) setBalances(res.balances);
+      if (res?.debts) setDebts(res.debts);
+      if (res?.group) {
+        setGroup((prev) => ({
+          ...prev,
+          ...res.group,
+          simplifyDebts:
+            typeof res.group.simplifyDebts === "boolean" ? res.group.simplifyDebts : value,
+        }));
+        if (typeof res.group.simplifyDebts === "boolean") {
+          setSimplifyDebts(res.group.simplifyDebts);
+        }
+      }
+      const before = computeDetailedDebtsFromGroup(group).length;
+      const after = value
+        ? computeSimplifiedDebtsFromBalances(balances).length
+        : before;
+      showHotToast(
+        value
+          ? `Simplified: ${before} → ${after} repayment${after === 1 ? "" : "s"}`
+          : `Exact debts: ${before} repayment${before === 1 ? "" : "s"}`,
+        "info"
+      );
+    } catch {
+      const before = computeDetailedDebtsFromGroup(group).length;
+      const after = value
+        ? computeSimplifiedDebtsFromBalances(balances).length
+        : before;
+      showHotToast(
+        value
+          ? `Simplified on device: ${before} → ${after} repayment${after === 1 ? "" : "s"}`
+          : `Exact debts on device: ${before} repayment${before === 1 ? "" : "s"}`,
+        "info"
+      );
+    }
+  };
+
+  const handleLeaveGroup = () => {
+    if (isCreator) {
+      showHotToast("Group creator cannot leave or be removed");
+      return;
+    }
+    setShowLeaveConfirm(true);
+  };
+
+  const handleDeleteThisGroup = () => {
+    const hasOpenBalances =
+      (balances || []).some((b) => Math.abs(Number(b.balance) || 0) > 0.01) ||
+      (debts || []).some((d) => Number(d.amount) > 0.01);
+    if (hasOpenBalances) {
+      showHotToast("Settle all balances before you can delete this group");
+      return;
+    }
+    setShowDeleteConfirm(true);
+  };
+
+  const confirmLeaveGroup = async () => {
+    if (leavingGroup) return;
+    setLeavingGroup(true);
+    try {
+      const selfId = String(backendUser?._id || backendUser?.id || "");
+      if (!selfId) throw new Error("Missing user");
+      await removeMemberAPI(group._id, selfId);
+      setShowLeaveConfirm(false);
+      setShowGroupSettings(false);
+      onBack?.();
+    } catch (err) {
+      Alert.alert("Error", err?.response?.data?.message || "Failed to leave group");
+    } finally {
+      setLeavingGroup(false);
+    }
+  };
+
+  const confirmDeleteGroup = async () => {
+    if (deletingGroup) return;
+    setDeletingGroup(true);
+    try {
+      await deleteGroupAPI(group._id);
+      setShowDeleteConfirm(false);
+      setShowGroupSettings(false);
+      onBack?.();
+    } catch (err) {
+      Alert.alert("Error", err?.response?.data?.message || "Failed to delete group");
+    } finally {
+      setDeletingGroup(false);
+    }
   };
 
   const openInvite = () => {
@@ -833,26 +1560,45 @@ function GroupDetail({ group: initialGroup, onBack, currentUsername, backendUser
     } catch { /* dismissed */ }
   };
 
-  const handleRemoveMember = (member) => {
+  const handleRemoveMember = (member, { confirm = true } = {}) => {
     const memberId = member.userId || member._id;
     const memberName = member.name;
-    Alert.alert("Remove Member", `Remove ${memberName} from this group?`, [
-      { text: "Cancel", style: "cancel" },
-      { text: "Remove", style: "destructive", onPress: async () => {
+    const doRemove = async () => {
+      if (removingMember) return;
+      setRemovingMember(true);
         try {
           const res = await removeMemberAPI(group._id, memberId);
           if (res.group) setGroup(res.group);
+        setMemberActionRow(null);
         } catch (err) {
           Alert.alert("Error", err?.response?.data?.message || "Failed to remove member");
-        }
-      }},
+      } finally {
+        setRemovingMember(false);
+      }
+    };
+    if (!confirm) {
+      doRemove();
+      return;
+    }
+    Alert.alert("Remove Member", `Remove ${memberName} from this group?`, [
+      { text: "Cancel", style: "cancel" },
+      { text: "Remove", style: "destructive", onPress: doRemove },
     ]);
   };
 
   const applyResponse = (res) => {
-    if (res.group)    setGroup(res.group);
+    if (res.group) {
+      setGroup((prev) => ({
+        ...prev,
+        ...res.group,
+        simplifyDebts:
+          typeof res.group.simplifyDebts === "boolean"
+            ? res.group.simplifyDebts
+            : prev?.simplifyDebts,
+      }));
+    }
     if (res.balances) setBalances(res.balances);
-    if (res.debts)    setDebts(res.debts);
+    if (res.debts) setDebts(res.debts);
   };
 
   const refreshGroup = async (groupId = group?._id || initialGroup?._id) => {
@@ -873,14 +1619,39 @@ function GroupDetail({ group: initialGroup, onBack, currentUsername, backendUser
   };
 
   useEffect(() => {
-    SystemUI.setBackgroundColorAsync("#050a16");
+    SystemUI.setBackgroundColorAsync(CONTACTS_BG);
   }, []);
 
   useEffect(() => {
     if (!initialGroup?._id) return;
     setGroup(initialGroup);
+    setSimplifyDebts(!!initialGroup?.simplifyDebts);
     refreshGroup(initialGroup._id);
   }, [initialGroup?._id]);
+
+  useEffect(() => {
+    if (!showGroupSettings && !showAddPeopleContacts) return undefined;
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (showAddPeopleContacts) {
+        setShowAddPeopleContacts(false);
+        setAddPeopleSearch("");
+        setSelectedAddContacts([]);
+        return true;
+      }
+      setShowGroupSettings(false);
+      return true;
+    });
+    return () => sub.remove();
+  }, [showGroupSettings, showAddPeopleContacts]);
+
+  const openAddPeopleContacts = useCallback(() => {
+    setAddPeopleSearch("");
+    setSelectedAddContacts([]);
+    setShowAddPeopleContacts(true);
+    if (typeof loadDeviceContacts === "function") {
+      loadDeviceContacts({ requestIfNeeded: true }).catch(() => {});
+    }
+  }, [loadDeviceContacts]);
 
   const members = group.members || [];
   const expenses = group.expenses || [];
@@ -1230,6 +2001,65 @@ function GroupDetail({ group: initialGroup, onBack, currentUsername, backendUser
     } finally { setAddingMember(false); }
   };
 
+  const isContactAlreadyInGroup = useCallback((contact) => {
+    return (group.members || []).some((m) => {
+      const mName = String(m.name || "").trim().toLowerCase();
+      const cName = String(contact.name || "").trim().toLowerCase();
+      if (mName && cName && mName === cName) return true;
+      if (contact.phone && (m.phone || m.phoneNumber) && phonesMatch(contact.phone, m.phone || m.phoneNumber)) return true;
+      if (contact.email && m.email && String(m.email).toLowerCase() === String(contact.email).toLowerCase()) return true;
+      return false;
+    });
+  }, [group.members]);
+
+  const addPeopleContactList = useMemo(() => {
+    const q = addPeopleSearch.trim().toLowerCase();
+    const digits = addPeopleSearch.replace(/\D/g, "");
+    return (deviceContacts || []).filter((c) => {
+      if (isContactAlreadyInGroup(c)) return false;
+      if (!q && !digits) return true;
+      const name = String(c.name || "").toLowerCase();
+      const phone = String(c.phone || "");
+      const email = String(c.email || "").toLowerCase();
+      return (
+        name.includes(q) ||
+        email.includes(q) ||
+        (digits && normalizePhoneDigits(phone).includes(digits))
+      );
+    });
+  }, [deviceContacts, addPeopleSearch, isContactAlreadyInGroup]);
+
+  const toggleAddPeopleContact = useCallback((contact) => {
+    setSelectedAddContacts((prev) => {
+      const exists = prev.some((c) => c.id === contact.id);
+      if (exists) return prev.filter((c) => c.id !== contact.id);
+      return [...prev, contact];
+    });
+  }, []);
+
+  const handleAddSelectedPeople = async () => {
+    if (!selectedAddContacts.length || addingPeople) return;
+    setAddingPeople(true);
+    try {
+      let lastRes = null;
+      for (const contact of selectedAddContacts) {
+        lastRes = await addMemberAPI(group._id, {
+          name: contact.name,
+          email: contact.email || undefined,
+          phone: contact.phone || undefined,
+        });
+      }
+      if (lastRes) applyResponse(lastRes);
+      setShowAddPeopleContacts(false);
+      setSelectedAddContacts([]);
+      setAddPeopleSearch("");
+    } catch (err) {
+      Alert.alert("Error", err?.response?.data?.message || "Failed to add people");
+    } finally {
+      setAddingPeople(false);
+    }
+  };
+
   const handleSettle = async () => {
     if (!settleForm.fromUserId || !settleForm.toUserId || !settleForm.amount) {
       Alert.alert("Error", "All settlement fields are required"); return;
@@ -1257,6 +2087,45 @@ function GroupDetail({ group: initialGroup, onBack, currentUsername, backendUser
     } finally { setSettling(false); }
   };
 
+  const openMarkReceived = (row) => {
+    setMarkReceived({
+      userId: row.userId,
+      name: row.name,
+      amount: Number(row.amount) || 0,
+    });
+    setShowMarkReceived(true);
+  };
+
+  const confirmMarkReceived = async () => {
+    if (!markReceived.userId || !(markReceived.amount > 0)) return;
+    setSettling(true);
+    try {
+      const amount = markReceived.amount;
+      const name = markReceived.name;
+      const res = await addSettlementAPI(group._id, {
+        fromUserId: markReceived.userId,
+        toUserId: String(backendUser?._id || backendUser?.id || ""),
+        amount,
+      });
+      applyResponse(res);
+      setShowMarkReceived(false);
+      setMarkReceived({ userId: "", name: "", amount: 0 });
+      setSettleSuccess({
+        title: formatCurrency(amount, group.currency),
+        subtitle: `Settled with ${name}`,
+      });
+      showLocalNotification({
+        title: "Marked as Received",
+        body: `Received ${formatCurrency(amount, group.currency)} from ${name}`,
+        channelId: "groups",
+      }).catch(() => {});
+    } catch (err) {
+      Alert.alert("Error", getErrorMessage(err, "Failed to mark as received"));
+    } finally {
+      setSettling(false);
+    }
+  };
+
   const handleDeleteExpense = (expId) => {
     Alert.alert("Delete Expense", "Delete this expense?", [
       { text: "Cancel", style: "cancel" },
@@ -1271,6 +2140,285 @@ function GroupDetail({ group: initialGroup, onBack, currentUsername, backendUser
 
   const totalExpenses = expenses.reduce((s, e) => s + (e.amount || 0), 0);
   const categoryColor = CATEGORY_COLORS[group.category] || "#6B7280";
+  // Never flash the legacy group chrome while the detail fetch is in flight.
+  const showGroupBootLoader = loading;
+  const isGroupExpenseEmpty = !loading && (group.expenses || []).length === 0;
+  const myMemberId = String(backendUser?._id || backendUser?.id || "");
+
+  const groupHomeSummary = useMemo(() => {
+    const mine = balances.find((b) => String(b.userId) === myMemberId);
+    const bal = Number(mine?.balance) || 0;
+    const willGet = bal > 0.01 ? bal : 0;
+    const needPay = bal < -0.01 ? Math.abs(bal) : 0;
+    return {
+      willGet,
+      needPay,
+      allSettled: willGet < 0.01 && needPay < 0.01 && (expenses.length > 0 || settlements.length > 0),
+      memberCount: members.length,
+    };
+  }, [balances, myMemberId, expenses.length, settlements.length, members.length]);
+
+  const displayDebts = useMemo(() => {
+    if (simplifyDebts) {
+      // Prefer live balances; fall back to balances derived from detailed nets.
+      if (balances?.length) return computeSimplifiedDebtsFromBalances(balances);
+      const detailed = computeDetailedDebtsFromGroup(group);
+      const net = new Map();
+      detailed.forEach((d) => {
+        const from = String(d.fromUserId);
+        const to = String(d.toUserId);
+        const amt = Number(d.amount) || 0;
+        net.set(from, (net.get(from) || 0) - amt);
+        net.set(to, (net.get(to) || 0) + amt);
+      });
+      const derived = [...net.entries()].map(([userId, balance]) => ({
+        userId,
+        name: members.find((m) => String(m.userId || m._id || "") === userId)?.name || "Member",
+        balance: Math.round(balance * 100) / 100,
+      }));
+      return computeSimplifiedDebtsFromBalances(derived);
+    }
+    return computeDetailedDebtsFromGroup(group);
+  }, [simplifyDebts, balances, group, members]);
+
+  const suggestedRepayments = useMemo(() => {
+    return (displayDebts || [])
+      .filter((d) => Number(d.amount) > 0.01)
+      .map((d) => {
+        const fromId = String(d.fromUserId || "");
+        const toId = String(d.toUserId || "");
+        const fromName = fromId === myMemberId ? "You" : (resolveName(fromId, d.fromName) || d.fromName || "Member");
+        const toName = toId === myMemberId ? "You" : (resolveName(toId, d.toName) || d.toName || "Member");
+        return {
+          key: `${fromId}-${toId}-${d.amount}`,
+          text: `${fromName} pays ${toName}`,
+          amount: formatCurrency(d.amount, group.currency),
+        };
+      });
+  }, [displayDebts, myMemberId, realNames, group.currency]);
+
+  const memberDebtRows = useMemo(() => {
+    const debtMap = new Map();
+    displayDebts.forEach((d) => {
+      const fromId = String(d.fromUserId || "");
+      const toId = String(d.toUserId || "");
+      const amount = Number(d.amount) || 0;
+      if (amount < 0.01) return;
+      if (toId === myMemberId && fromId && fromId !== myMemberId) {
+        const prev = debtMap.get(fromId) || { amount: 0, owesYou: true };
+        prev.amount = Math.round((prev.amount + amount) * 100) / 100;
+        prev.owesYou = true;
+        debtMap.set(fromId, prev);
+      } else if (fromId === myMemberId && toId && toId !== myMemberId) {
+        const prev = debtMap.get(toId) || { amount: 0, owesYou: false };
+        prev.amount = Math.round((prev.amount + amount) * 100) / 100;
+        prev.owesYou = false;
+        debtMap.set(toId, prev);
+      }
+    });
+
+    return members
+      .map((m, index) => {
+        const userId = String(m.userId || m._id || "");
+        if (!userId || userId === myMemberId) return null;
+        const name = resolveName(userId, m.name) || m.name || "Member";
+        const debt = debtMap.get(userId);
+        if (debt && debt.amount > 0.01) {
+          return {
+            key: `debt-${userId}`,
+            userId,
+            name,
+            amount: debt.amount,
+            owesYou: debt.owesYou,
+            settled: false,
+          };
+        }
+        return {
+          key: `ok-${userId}-${index}`,
+          userId,
+          name,
+          amount: 0,
+          owesYou: false,
+          settled: true,
+        };
+      })
+      .filter(Boolean);
+  }, [displayDebts, myMemberId, realNames, members]);
+
+  const settingsMemberRows = useMemo(() => {
+    return members
+      .map((m, index) => {
+        const userId = String(m.userId || m._id || `m-${index}`);
+        const isYou = !!myMemberId && userId === myMemberId;
+        if (isYou) return null;
+        const name = resolveName(userId, m.name) || m.name || "Member";
+        const matched = findDeviceContact(
+          { ...m, name, phone: m.phone || m.phoneNumber, email: m.email },
+          deviceContacts
+        );
+        const phone =
+          m.phone ||
+          m.phoneNumber ||
+          matched?.phone ||
+          m.email ||
+          matched?.email ||
+          "";
+        const photoUri = resolvePersonPhotoUri({
+          person: {
+            ...m,
+            name,
+            phone: m.phone || matched?.phone,
+            email: m.email || matched?.email,
+            imageUri: matched?.imageUri,
+          },
+          contacts: deviceContacts,
+          selfId: myMemberId,
+          backendUser,
+        });
+        return {
+          key: `settings-m-${userId}-${index}`,
+          userId,
+          member: m,
+          name,
+          subtitle: phone ? String(phone).replace(/\s+/g, "") : "",
+          isYou: false,
+          photoUri,
+        };
+      })
+      .filter(Boolean);
+  }, [members, deviceContacts, myMemberId, backendUser, realNames]);
+
+  const historySections = useMemo(() => {
+    const emojiFor = (cat = "") => {
+      const key = String(cat || "").toLowerCase();
+      const map = {
+        food: "🍔",
+        groceries: "🥬",
+        travel: "🧳",
+        housing: "🏠",
+        shopping: "🛒",
+        entertainment: "🍿",
+        general: "🧾",
+        other: "🧾",
+      };
+      return map[key] || QUICK_EXPENSE_CATEGORIES.find((c) => c.api === key)?.emoji || "🧾";
+    };
+    const monthTitle = (d) => {
+      try {
+        return new Date(d).toLocaleDateString(undefined, { month: "long", year: "numeric" });
+      } catch {
+        return "History";
+      }
+    };
+    const dayLabel = (d) => {
+      try {
+        return new Date(d).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+      } catch {
+        return "";
+      }
+    };
+    const items = [];
+    expenses.forEach((exp) => {
+      const paidById = String(exp.paidBy?.userId || exp.paidBy || "");
+      const iPaid = paidById === myMemberId;
+      const mySplit = (exp.splits || []).find((s) => String(s.userId) === myMemberId);
+      const myShare = Number(mySplit?.amount);
+      const share =
+        Number.isFinite(myShare)
+          ? myShare
+          : (exp.splits || []).length
+            ? (Number(exp.amount) || 0) / (exp.splits || []).length
+            : 0;
+      const paidAmt = iPaid ? Number(exp.amount) || 0 : 0;
+      const net = Math.round((paidAmt - share) * 100) / 100;
+      const payerName = iPaid ? "You" : (resolvePayer(exp.paidBy) || "Someone");
+      const when = exp.expenseDate || exp.createdAt || exp.date;
+      items.push({
+        id: `exp-${exp._id}`,
+        sort: new Date(when || 0).getTime(),
+        month: monthTitle(when || Date.now()),
+        dateLabel: dayLabel(when || Date.now()),
+        emoji: emojiFor(exp.category),
+        title: `${exp.description || "Expense"} • ${payerName} added ${formatCurrency(exp.amount, group.currency)}`,
+        sideLabel: Math.abs(net) < 0.01 ? "" : net > 0 ? "You will get" : "You need to pay",
+        sideAmount:
+          Math.abs(net) < 0.01 ? "" : formatCurrency(Math.abs(net), group.currency),
+        sideColor: Math.abs(net) < 0.01 ? "#8E8E93" : net > 0 ? "#22C55E" : "#EF4444",
+        kind: "expense",
+      });
+    });
+    settlements.forEach((s, i) => {
+      const fromId = String(s.fromUserId || "");
+      const toId = String(s.toUserId || "");
+      const when = s.createdAt || s.settledAt || s.date;
+      const amount = Number(s.amount) || 0;
+      if (toId === myMemberId && fromId !== myMemberId) {
+        const fromName = resolveName(fromId, s.fromName) || "Member";
+        items.push({
+          id: `set-${s._id || i}`,
+          sort: new Date(when || 0).getTime(),
+          month: monthTitle(when || Date.now()),
+          dateLabel: dayLabel(when || Date.now()),
+          icon: "arrow-down-circle-outline",
+          title: `${fromName} paid you`,
+          sideLabel: "Marked as Received",
+          sideAmount: formatCurrency(amount, group.currency),
+          sideColor: "#22C55E",
+          kind: "settlement",
+        });
+      } else if (fromId === myMemberId && toId !== myMemberId) {
+        const toName = resolveName(toId, s.toName) || "Member";
+        items.push({
+          id: `set-${s._id || i}`,
+          sort: new Date(when || 0).getTime(),
+          month: monthTitle(when || Date.now()),
+          dateLabel: dayLabel(when || Date.now()),
+          icon: "arrow-up-circle-outline",
+          title: `You paid ${toName}`,
+          sideLabel: "Settled",
+          sideAmount: formatCurrency(amount, group.currency),
+          sideColor: "#22C55E",
+          kind: "settlement",
+        });
+      }
+    });
+    if (group.createdAt) {
+      items.push({
+        id: "created",
+        sort: new Date(group.createdAt).getTime(),
+        month: monthTitle(group.createdAt),
+        dateLabel: dayLabel(group.createdAt),
+        icon: "people-outline",
+        title: isCreator ? "You created the group" : "Group created",
+        sideLabel: "",
+        sideAmount: "",
+        sideColor: "#8E8E93",
+        kind: "meta",
+      });
+    }
+    items.sort((a, b) => b.sort - a.sort);
+    const sections = [];
+    const map = new Map();
+    items.forEach((item) => {
+      if (!map.has(item.month)) {
+        const section = { title: item.month, items: [] };
+        map.set(item.month, section);
+        sections.push(section);
+      }
+      map.get(item.month).items.push(item);
+    });
+    return sections;
+  }, [expenses, settlements, myMemberId, group.currency, group.createdAt, isCreator, realNames, members]);
+
+  const openAddExpenseFlow = () => {
+    if (typeof onQuickAddExpense === "function") {
+      onQuickAddExpense(group);
+      return;
+    }
+    resetExpenseForm();
+    setExpCategory(defaultExpenseCategoryForGroup(group.category));
+    setShowAddExpense(true);
+  };
 
   // Shared modal styles
   const modalSheetBottomPad = Math.max(40, insets.bottom + 24);
@@ -1296,493 +2444,760 @@ function GroupDetail({ group: initialGroup, onBack, currentUsername, backendUser
   const modalConfirmBtn = { flex: 1, backgroundColor: "#081126", borderRadius: 14, paddingVertical: 14, alignItems: "center", justifyContent: "center", minHeight: 48, shadowColor: "#081126", shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.3, shadowRadius: 8, elevation: 6 };
   const modalConfirmText = { fontWeight: "700", color: "#9AEA62", fontSize: 15 };
 
+  const settingsRowDivider = { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: "#2C2C2E" };
+
   return (
-    <View style={{ flex: 1, backgroundColor: "#050a16" }}>
-      {/* Header */}
-      <View style={{ backgroundColor: "#050a16", paddingHorizontal: 16, paddingVertical: 14 }}>
-        {/* Top row — same as main page */}
-        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+    <View style={{ flex: 1, backgroundColor: CONTACTS_BG }}>
+      <HotTopToast
+        visible={hotToast.visible}
+        message={hotToast.message}
+        tone={hotToast.tone}
+        topInset={insets.top}
+        onHide={() => setHotToast({ visible: false, message: "", tone: "hot" })}
+      />
+      {showAddPeopleContacts ? (
+        <>
+          <StatusBar barStyle="light-content" backgroundColor="#000" translucent />
+          <View style={{ flex: 1, backgroundColor: "#000", paddingTop: insets.top }}>
+            <View style={{ paddingHorizontal: 16, paddingTop: 6, paddingBottom: 10 }}>
             <TouchableOpacity
-              onPress={onBack}
-              style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: "rgba(255,255,255,0.1)", alignItems: "center", justifyContent: "center" }}
-            >
-              <Ionicons name="arrow-back" size={20} color="#EFC18F" />
-            </TouchableOpacity>
-            <View>
-              <Text style={{ color: "#EFC18F", fontWeight: "600", fontSize: 20 }}>Flash's</Text>
-              <Text style={{ color: "#EFC18F", fontWeight: "800", fontSize: 30, lineHeight: 34 }}>Bill Splitter</Text>
-            </View>
-          </View>
-
-          <View style={{ alignItems: "center", gap: 6 }}>
-            <Image
-              source={{
-                uri: backendUser?.profilePicture ||
-                  `https://api.dicebear.com/9.x/adventurer/png?seed=${encodeURIComponent(backendUser?.username || backendUser?.email || "user")}&size=80&backgroundColor=b6e3f4`,
-              }}
-              style={{ width: 52, height: 52, borderRadius: 26, borderWidth: 2, borderColor: "#EFC18F", backgroundColor: "#1F2937" }}
-            />
-            <Text style={{ color: "white", fontWeight: "600", fontSize: 13 }} numberOfLines={1}>
-              {backendUser?.fullname || backendUser?.username || backendUser?.email?.split("@")[0] || "You"}
-            </Text>
-          </View>
-        </View>
-
-        {/* Group info strip */}
-        <View style={{ marginTop: 12, backgroundColor: "rgba(255,255,255,0.06)", borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10 }}>
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
-            <Text style={{ color: "white", fontWeight: "700", fontSize: 15, flex: 1 }} numberOfLines={1}>{group.name}</Text>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-              <View style={{ backgroundColor: categoryColor + "33", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10 }}>
-                <Text style={{ color: categoryColor, fontWeight: "700", fontSize: 13 }}>{formatCurrency(totalExpenses, group.currency)}</Text>
-              </View>
-              <TouchableOpacity onPress={openInvite} style={{ width: 30, height: 30, borderRadius: 15, backgroundColor: "rgba(154,234,98,0.15)", alignItems: "center", justifyContent: "center" }}>
-                <Ionicons name="qr-code-outline" size={16} color="#9AEA62" />
-              </TouchableOpacity>
-              {isCreator && (
-                <TouchableOpacity onPress={openEditGroup} style={{ width: 30, height: 30, borderRadius: 15, backgroundColor: "rgba(255,255,255,0.1)", alignItems: "center", justifyContent: "center" }}>
-                  <Ionicons name="pencil-outline" size={15} color="#9CA3AF" />
-                </TouchableOpacity>
-              )}
-            </View>
-          </View>
-          {/* Members avatars + add button */}
-          <View style={{ flexDirection: "row", alignItems: "center" }}>
-            {members.slice(0, 5).map((m, index) => (
-              <TouchableOpacity
-                key={m._id || m.name || index}
-                onLongPress={() => isCreator && handleRemoveMember(m)}
-                delayLongPress={400}
-                style={{ marginLeft: index === 0 ? 0 : -10 }}
+                onPress={() => {
+                  setShowAddPeopleContacts(false);
+                  setAddPeopleSearch("");
+                  setSelectedAddContacts([]);
+                }}
+                hitSlop={12}
+                style={{ width: 40, height: 40, alignItems: "center", justifyContent: "center", marginLeft: -6, marginBottom: 2 }}
               >
-                <Image
-                  source={{ uri: `https://api.dicebear.com/9.x/adventurer/png?seed=${encodeURIComponent(m.name || "user")}&size=60&backgroundColor=b6e3f4,c0aede,d1d4f9,ffd5dc,ffdfbf` }}
-                  style={{ width: 32, height: 32, borderRadius: 16, borderWidth: 2, borderColor: "#050a16", backgroundColor: "#1e293b" }}
-                />
-              </TouchableOpacity>
-            ))}
-            {members.length > 5 && (
-              <View style={{
-                width: 32, height: 32, borderRadius: 16,
-                backgroundColor: "#1e293b", alignItems: "center", justifyContent: "center",
-                marginLeft: -10, borderWidth: 2, borderColor: "#050a16",
-              }}>
-                <Text style={{ color: "#9AEA62", fontSize: 10, fontWeight: "700" }}>+{members.length - 5}</Text>
-              </View>
-            )}
-            {/* Add member */}
-            <TouchableOpacity
-              onPress={() => { setAddMemberTargetExpenseId(null); setShowAddMember(true); }}
-              style={{
-                width: 32, height: 32, borderRadius: 16,
-                backgroundColor: "#9AEA62", alignItems: "center", justifyContent: "center",
-                marginLeft: members.length === 0 ? 0 : -10,
-                borderWidth: 2, borderColor: "#050a16",
-              }}
-            >
-              <Ionicons name="add" size={18} color="#081126" />
+                <Ionicons name="arrow-back" size={24} color="#fff" />
             </TouchableOpacity>
-            <Text style={{ color: "#64748b", fontSize: 12, marginLeft: 10 }}>
-              {members.length} member{members.length !== 1 ? "s" : ""}
-            </Text>
-          </View>
-        </View>
-
-        {/* Tabs */}
-        <View style={{ flexDirection: "row", marginTop: 10, gap: 6 }}>
-          {[{ key: "expenses", label: "Expenses" }, { key: "balances", label: "Balances" }, { key: "activity", label: "Activity" }].map((t) => (
-            <TouchableOpacity
-              key={t.key}
-              onPress={() => setActiveTab(t.key)}
-              style={{ flex: 1, paddingVertical: 7, borderRadius: 10, backgroundColor: activeTab === t.key ? "#9AEA62" : "rgba(255,255,255,0.1)", alignItems: "center" }}
-            >
-              <Text style={{ color: activeTab === t.key ? "#081126" : "#9CA3AF", fontWeight: "600", fontSize: 12 }}>
-                {t.label}
+              <Text style={{ color: "#fff", fontFamily: FONT.heading, fontSize: 28, lineHeight: 34, marginBottom: 14 }}>
+                Select contacts to add
               </Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-      </View>
-
-      {/* Content */}
-      <ScrollView style={{ flex: 1, backgroundColor: "#050a16" }} contentContainerStyle={{ padding: 16, paddingBottom: 60 }} showsVerticalScrollIndicator={false} nestedScrollEnabled keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={["#9AEA62"]} tintColor="#9AEA62" />}>
-        {activeTab === "expenses" && (
-          <>
-            <TouchableOpacity
-              onPress={() => {
-                resetExpenseForm();
-                setExpCategory(defaultExpenseCategoryForGroup(group.category));
-                setShowAddExpense(true);
-              }}
-              style={{ backgroundColor: "#9AEA62", borderRadius: 14, paddingVertical: 13, alignItems: "center", marginBottom: 12 }}
-            >
-              <Text style={{ color: "#081126", fontWeight: "700", fontSize: 15 }}>+ Add Expense</Text>
-            </TouchableOpacity>
-
-            {/* Expense search */}
-            <View style={{ flexDirection: "row", alignItems: "center", backgroundColor: "#0f172a", borderRadius: 12, paddingHorizontal: 12, height: 42, borderWidth: 1, borderColor: "#1e293b", marginBottom: 10 }}>
-              <Ionicons name="search-outline" size={16} color="#64748b" style={{ marginRight: 8 }} />
-              <TextInput
-                value={expenseSearch}
-                onChangeText={setExpenseSearch}
-                placeholder="Search expenses..."
-                placeholderTextColor="#475569"
-                style={{ flex: 1, color: "#f1f5f9", fontSize: 13 }}
-                autoCapitalize="none"
-              />
-              {expenseSearch.length > 0 && (
-                <TouchableOpacity onPress={() => setExpenseSearch("")}>
-                  <Ionicons name="close-circle" size={16} color="#475569" />
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  backgroundColor: "#1C1C1E",
+                  borderRadius: 24,
+                  paddingHorizontal: 14,
+                  height: 46,
+                  marginBottom: 12,
+                }}
+              >
+                <Ionicons name="search-outline" size={18} color="#8E8E93" style={{ marginRight: 10 }} />
+                <TextInput
+                  value={addPeopleSearch}
+                  onChangeText={setAddPeopleSearch}
+                  placeholder="Enter Name or Mobile Number"
+                  placeholderTextColor="#636366"
+                  style={{ flex: 1, color: "#fff", fontSize: 15 }}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  returnKeyType="search"
+                />
+                {!!addPeopleSearch && (
+                  <TouchableOpacity onPress={() => setAddPeopleSearch("")} hitSlop={8}>
+                    <Ionicons name="close-circle" size={18} color="#636366" />
                 </TouchableOpacity>
               )}
             </View>
+          </View>
 
-            {/* Category filter chips */}
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} nestedScrollEnabled keyboardShouldPersistTaps="always" style={{ marginBottom: 14 }}>
-              <View style={{ flexDirection: "row", gap: 8, paddingRight: 8 }}>
-                {EXPENSE_FILTER_CATEGORIES.map((c) => (
-                  <TouchableOpacity
-                    key={c.value}
-                    onPress={() => setExpenseCategoryFilter(c.value)}
-                    activeOpacity={0.7}
-                    style={{ paddingHorizontal: 14, paddingVertical: 6, borderRadius: 20, backgroundColor: expenseCategoryFilter === c.value ? "#9AEA62" : "#1e293b" }}
-                  >
-                    <Text style={{ color: expenseCategoryFilter === c.value ? "#081126" : "#9CA3AF", fontWeight: "600", fontSize: 12 }}>{c.label}</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            </ScrollView>
-
-            {loading ? (
-              <View style={{ alignItems: "center", paddingVertical: 40 }}>
-                <LottieView
-                  source={require("@/app/animations/coin.json")}
-                  autoPlay
-                  loop
-                  style={{ width: 120, height: 120 }}
-                />
-              </View>
-            ) : expenses.length === 0 ? (
-              <View style={{ alignItems: "center", paddingVertical: 40 }}>
-                <Ionicons name="receipt-outline" size={48} color="#374151" />
-                <Text style={{ color: "#6B7280", marginTop: 10 }}>No expenses yet</Text>
-              </View>
-            ) : (() => {
-              const visibleExpenses = expenses.filter((exp) => {
-                const matchSearch = matchesExpenseSearch(exp, expenseSearch);
-                const matchCat = matchesExpenseCategoryFilter(exp, expenseCategoryFilter);
-                return matchSearch && matchCat;
-              });
-              if (visibleExpenses.length === 0) {
-                return (
-                  <View style={{ alignItems: "center", paddingVertical: 32 }}>
-                    <Ionicons name="filter-outline" size={40} color="#374151" />
-                    <Text style={{ color: "#9CA3AF", marginTop: 10, textAlign: "center", paddingHorizontal: 16 }}>
-                      No expenses match this filter. Try &quot;All&quot; or another category.
+            <View
+              style={{
+                flex: 1,
+                marginHorizontal: 12,
+                marginBottom: Math.max(insets.bottom, 12) + (selectedAddContacts.length ? 72 : 0),
+                backgroundColor: "#1C1C1E",
+                borderRadius: 16,
+                overflow: "hidden",
+              }}
+            >
+              <FlatList
+                data={addPeopleContactList}
+                keyExtractor={(item) => item.id}
+                keyboardShouldPersistTaps="handled"
+                contentContainerStyle={{ paddingBottom: 12, flexGrow: addPeopleContactList.length ? undefined : 1 }}
+                ListEmptyComponent={
+                  <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 28 }}>
+                    <Text style={{ color: "#8E8E93", fontSize: 14, textAlign: "center" }}>
+                      {deviceContacts.length
+                        ? "No contacts match your search"
+                        : "Allow contacts access to add people from your phone"}
                     </Text>
-                  </View>
-                );
-              }
-              return visibleExpenses.map((exp) => (
-                <View key={exp._id} style={{ backgroundColor: "#EEC08C", borderRadius: 28, borderWidth: 1, overflow: "hidden", marginBottom: 14 }}>
-                  {/* Action buttons row — Edit + Delete */}
-                  {(isCreator || exp.createdBy === (backendUser?._id || backendUser?.id)) && (
-                    <View style={{ position: "absolute", top: 12, right: 12, zIndex: 10, flexDirection: "row", gap: 8 }}>
-                      <TouchableOpacity
-                        onPress={() => openEditExpense(exp)}
-                        style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: "#DBEAFE", alignItems: "center", justifyContent: "center" }}
+                    {!deviceContacts.length && typeof loadDeviceContacts === "function" ? (
+              <TouchableOpacity
+                        onPress={() => loadDeviceContacts({ requestIfNeeded: true })}
+                        style={{
+                          marginTop: 16,
+                          backgroundColor: ACCENT_BLUE,
+                          borderRadius: 22,
+                          paddingHorizontal: 18,
+                          paddingVertical: 10,
+                        }}
                       >
-                        <Ionicons name="pencil-outline" size={15} color="#2563EB" />
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        onPress={() => handleDeleteExpense(exp._id)}
-                        style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: "#FEE2E2", alignItems: "center", justifyContent: "center" }}
+                        <Text style={{ color: "#fff", fontWeight: "700" }}>Allow Contacts</Text>
+              </TouchableOpacity>
+                    ) : null}
+              </View>
+                }
+                renderItem={({ item: contact, index }) => {
+                  const selected = selectedAddContacts.some((c) => c.id === contact.id);
+                  return (
+            <TouchableOpacity
+                      onPress={() => toggleAddPeopleContact(contact)}
+                      activeOpacity={0.7}
+              style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        paddingHorizontal: 14,
+                        paddingVertical: 12,
+                        gap: 14,
+                        borderTopWidth: index === 0 ? 0 : StyleSheet.hairlineWidth,
+                        borderTopColor: "#2C2C2E",
+                      }}
+                    >
+                      <PersonAvatar name={contact.name} uri={contact.imageUri} size={44} />
+                      <View style={{ flex: 1 }}>
+                        <Text style={{ color: "#fff", fontSize: 16, fontWeight: "700" }} numberOfLines={1}>
+                          {contact.name}
+                        </Text>
+                        <Text style={{ color: "#8E8E93", fontSize: 13, marginTop: 2 }} numberOfLines={1}>
+                          {contact.phone || contact.email || "No phone"}
+            </Text>
+          </View>
+                      <View
+                        style={{
+                          width: 24,
+                          height: 24,
+                          borderRadius: 12,
+                          borderWidth: 2,
+                          borderColor: selected ? ACCENT_BLUE : "#5C5C5C",
+                          backgroundColor: selected ? ACCENT_BLUE : "transparent",
+                          alignItems: "center",
+                          justifyContent: "center",
+                        }}
                       >
-                        <Ionicons name="trash-outline" size={15} color="#EF4444" />
-                      </TouchableOpacity>
-                    </View>
+                        {selected ? <Ionicons name="checkmark" size={14} color="#fff" /> : null}
+                      </View>
+                    </TouchableOpacity>
+                  );
+                }}
+              />
+        </View>
+
+            {selectedAddContacts.length > 0 ? (
+              <View
+                style={{
+                  position: "absolute",
+                  left: 16,
+                  right: 16,
+                  bottom: Math.max(insets.bottom, 14),
+                }}
+              >
+            <TouchableOpacity
+                  onPress={handleAddSelectedPeople}
+                  disabled={addingPeople}
+                  activeOpacity={0.85}
+                  style={{
+                    backgroundColor: ACCENT_BLUE,
+                    borderRadius: 28,
+                    paddingVertical: 15,
+                    alignItems: "center",
+                    opacity: addingPeople ? 0.7 : 1,
+                  }}
+                >
+                  {addingPeople ? (
+                    <ActivityIndicator color="#fff" />
+                  ) : (
+                    <Text style={{ color: "#fff", fontFamily: FONT.headingSemi, fontSize: 16 }}>
+                      Add {selectedAddContacts.length} {selectedAddContacts.length === 1 ? "person" : "people"}
+              </Text>
                   )}
+            </TouchableOpacity>
+        </View>
+            ) : null}
+      </View>
+        </>
+      ) : showGroupSettings ? (
+        <>
+          <StatusBar barStyle="light-content" backgroundColor="#000" translucent />
+          <ScrollView
+            style={{ flex: 1, backgroundColor: "#000" }}
+            contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 28) + 24 }}
+            showsVerticalScrollIndicator={false}
+          >
+            <View style={{ paddingHorizontal: 16, paddingTop: insets.top + 6 }}>
+            <TouchableOpacity
+                onPress={() => setShowGroupSettings(false)}
+                hitSlop={12}
+                style={{ width: 40, height: 40, alignItems: "center", justifyContent: "center", marginLeft: -6, marginBottom: 8 }}
+              >
+                <Ionicons name="arrow-back" size={24} color="#fff" />
+            </TouchableOpacity>
 
-                  <View style={{ padding: 16 }}>
-                    {/* Receipt label */}
-                    <Text style={{ backgroundColor: "#1F2937", color: "white", alignSelf: "flex-start", paddingVertical: 6, paddingHorizontal: 14, borderRadius: 8, fontSize: 12, fontWeight: "700", marginBottom: 12 }}>Receipt</Text>
+              <View style={{ alignItems: "center", marginBottom: 28 }}>
+                <View
+                  style={{
+                    width: 88,
+                    height: 88,
+                    borderRadius: 44,
+                    backgroundColor: "#2C2C2E",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    overflow: "hidden",
+                    marginBottom: 14,
+                  }}
+                >
+                  <Image
+                    source={{
+                      uri: `https://api.dicebear.com/9.x/shapes/png?seed=${encodeURIComponent(group.name || group._id || "group")}&size=176`,
+                    }}
+                    style={{ width: 88, height: 88 }}
+                  />
+            </View>
+                  <TouchableOpacity
+                  onPress={openEditGroup}
+                  activeOpacity={0.85}
+                  style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12 }}
+                >
+                  <Text style={{ color: "#fff", fontFamily: FONT.heading, fontSize: 26, textAlign: "center" }} numberOfLines={2}>
+                    {group.name}
+                  </Text>
+                  <Ionicons name="pencil" size={16} color="#fff" />
+                  </TouchableOpacity>
+              </View>
 
-                    {/* Dashed divider with cutouts */}
-                    <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 12 }}>
-                      <View className="rounded-r-full" style={{ width: 14, height: 18 ,backgroundColor: "#050a16", marginLeft: -16 }} />
-                      <View style={{ flex: 1, borderTopWidth: 2, borderColor: "#050a16", borderStyle: "dashed", marginHorizontal: 4 }} />
-                      <View className="rounded-l-full" style={{ width: 14, height: 18, backgroundColor: "#050a16", marginRight: -16 }} />
-                    </View>
+              <Text style={{ color: "#fff", fontFamily: FONT.headingSemi, fontSize: 18, marginBottom: 10 }}>
+                Group Members
+                    </Text>
+              <View style={{ backgroundColor: "#1C1C1E", borderRadius: 16, overflow: "hidden", marginBottom: 26 }}>
+                <TouchableOpacity
+                  onPress={openAddPeopleContacts}
+                  activeOpacity={0.75}
+                  style={{ flexDirection: "row", alignItems: "center", gap: 14, paddingHorizontal: 14, paddingVertical: 14 }}
+                >
+                  <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: "#2C2C2E", alignItems: "center", justifyContent: "center" }}>
+                    <Ionicons name="add" size={22} color="#fff" />
+                  </View>
+                  <Text style={{ color: ACCENT_BLUE, fontSize: 16, fontWeight: "700" }}>Add people to group</Text>
+                </TouchableOpacity>
 
-                    {/* Description */}
-                    <View style={{ marginBottom: 10 }}>
-                      <Text style={{ color: "#475569", fontSize: 10, fontWeight: "600", marginBottom: 2 }}>Description</Text>
-                      <Text style={{ fontWeight: "800", color: "#0F172A", fontSize: 20 }} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.7}>
-                        {exp.description}
+                      <TouchableOpacity
+                  onPress={openInvite}
+                  activeOpacity={0.75}
+                  style={[{ flexDirection: "row", alignItems: "center", gap: 14, paddingHorizontal: 14, paddingVertical: 14 }, settingsRowDivider]}
+                      >
+                  <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: "#2C2C2E", alignItems: "center", justifyContent: "center" }}>
+                    <Ionicons name="link" size={18} color="#fff" />
+                  </View>
+                  <Text style={{ color: ACCENT_BLUE, fontSize: 16, fontWeight: "700" }}>Add people via group link</Text>
+                      </TouchableOpacity>
+
+                {settingsMemberRows.map((row) => (
+                      <TouchableOpacity
+                    key={row.key}
+                    activeOpacity={0.75}
+                    onPress={() => setMemberActionRow(row)}
+                    style={[{ flexDirection: "row", alignItems: "center", gap: 14, paddingHorizontal: 14, paddingVertical: 12 }, settingsRowDivider]}
+                  >
+                    <PersonAvatar name={row.name} uri={row.photoUri} size={44} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ color: "#fff", fontSize: 16, fontWeight: "700" }} numberOfLines={1}>
+                        {row.name}
                       </Text>
+                      {!!row.subtitle && (
+                        <Text style={{ color: "#8E8E93", fontSize: 13, marginTop: 2 }} numberOfLines={1}>
+                          {row.subtitle}
+                        </Text>
+                      )}
+                    </View>
+                    <Ionicons name="chevron-forward" size={18} color="#636366" />
+                      </TouchableOpacity>
+                ))}
                     </View>
 
-                    {/* Amount */}
-                    <View style={{ marginBottom: 10 }}>
-                      <Text style={{ color: "#475569", fontSize: 10, fontWeight: "600", marginBottom: 2 }}>Amount</Text>
-                      <Text style={{ fontWeight: "800", color: "#0F172A", fontSize: 28 }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
-                        {formatCurrency(exp.amount, group.currency)}
+              <Text style={{ color: "#fff", fontFamily: FONT.headingSemi, fontSize: 18, marginBottom: 10 }}>
+                Group Settings
+              </Text>
+              <View style={{ backgroundColor: "#1C1C1E", borderRadius: 16, overflow: "hidden" }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 14, paddingHorizontal: 14, paddingVertical: 14 }}>
+                  <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: "#2C2C2E", alignItems: "center", justifyContent: "center" }}>
+                    <Ionicons name="git-network-outline" size={20} color="#fff" />
+                    </View>
+                  <View style={{ flex: 1, paddingRight: 8 }}>
+                    <Text style={{ color: "#fff", fontSize: 16, fontWeight: "700" }}>Simplify group debts</Text>
+                    <Text style={{ color: "#8E8E93", fontSize: 12, marginTop: 4, lineHeight: 17 }}>
+                      Reduce multiple repayments within group members, without changing the final amount.
                       </Text>
+                  </View>
+                  <Switch
+                    value={simplifyDebts}
+                    onValueChange={handleToggleSimplifyDebts}
+                    trackColor={{ false: "#3A3A3C", true: "#34C759" }}
+                    thumbColor="#fff"
+                    ios_backgroundColor="#3A3A3C"
+                  />
                     </View>
 
-                    {/* Paid by + date */}
-                    <View style={{ backgroundColor: "#1F2937", borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                        <Image
-                          source={{ uri: `https://api.dicebear.com/9.x/adventurer/png?seed=${encodeURIComponent(resolvePayer(exp?.paidBy) || "user")}&size=60&backgroundColor=b6e3f4,c0aede,d1d4f9` }}
-                          style={{ width: 28, height: 28, borderRadius: 14, backgroundColor: "#374151" }}
-                        />
-                        <Text style={{ color: "#9CA3AF", fontSize: 12 }}>Paid by <Text style={{ color: "#9AEA62", fontWeight: "700" }}>{resolvePayer(exp?.paidBy)}</Text></Text>
-                      </View>
-                      <Text style={{ color: "#6B7280", fontSize: 11 }}>{formatDate(exp.expenseDate || exp.createdAt)}</Text>
-                    </View>
-
-                    {/* Notes */}
-                    {!!exp.notes && (
-                      <View style={{ marginTop: 10, backgroundColor: "#f8f0e0", borderRadius: 10, padding: 10, borderLeftWidth: 3, borderLeftColor: "#d4a56a" }}>
-                        <Text style={{ color: "#475569", fontSize: 10, fontWeight: "700", marginBottom: 3 }}>NOTE</Text>
-                        <Text style={{ color: "#374151", fontSize: 13 }}>{exp.notes}</Text>
-                      </View>
+                <TouchableOpacity
+                  onPress={handleLeaveGroup}
+                  disabled={leavingGroup}
+                  activeOpacity={0.75}
+                  style={[{ flexDirection: "row", alignItems: "center", gap: 14, paddingHorizontal: 14, paddingVertical: 16 }, settingsRowDivider]}
+                >
+                  <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: "#2C2C2E", alignItems: "center", justifyContent: "center" }}>
+                    {leavingGroup ? (
+                      <ActivityIndicator size="small" color="#fff" />
+                    ) : (
+                      <Ionicons name="exit-outline" size={20} color="#fff" />
                     )}
+                    </View>
+                  <Text style={{ color: "#fff", fontSize: 16, fontWeight: "700" }}>Leave group</Text>
+                </TouchableOpacity>
 
-                    {(() => {
-                      const splitMembers = exp?.splits?.length > 0
-                        ? exp.splits.map((s) => ({ name: idToName[s.userId] || s.name, userId: s.userId })).filter((m) => m.name)
-                        : (exp?.splitAmong || []).map((name) => ({ name, userId: null }));
-                      if (splitMembers.length === 0) return null;
-                      return (
-                        <View style={{ marginTop: 10 }}>
-                          <Text style={{ color: "#475569", fontSize: 10, fontWeight: "700", marginBottom: 8 }}>SPLIT BETWEEN</Text>
-                          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10, alignItems: "flex-end" }}>
-                            {splitMembers.map((sm, i) => (
+                {isCreator ? (
+                  <TouchableOpacity
+                    onPress={handleDeleteThisGroup}
+                    disabled={deletingGroup}
+                    activeOpacity={0.75}
+                    style={[{ flexDirection: "row", alignItems: "center", gap: 14, paddingHorizontal: 14, paddingVertical: 16 }, settingsRowDivider]}
+                  >
+                    <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: "#2C2C2E", alignItems: "center", justifyContent: "center" }}>
+                      {deletingGroup ? (
+                        <ActivityIndicator size="small" color="#fff" />
+                      ) : (
+                        <Ionicons name="trash-outline" size={20} color="#fff" />
+                      )}
+                    </View>
+                    <Text style={{ color: "#fff", fontSize: 16, fontWeight: "700" }}>Delete group</Text>
+                  </TouchableOpacity>
+                ) : null}
+              </View>
+            </View>
+          </ScrollView>
+        </>
+      ) : showGroupBootLoader ? (
+        <>
+          <LinearGradient
+            pointerEvents="none"
+            colors={["#3A3E28", "#2A2C1E", CONTACTS_BG, CONTACTS_BG]}
+            locations={[0, 0.18, 0.42, 1]}
+            style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
+          />
+          <View style={{ paddingHorizontal: 20, paddingTop: insets.top + 8 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 20 }}>
+              <TouchableOpacity
+                onPress={onBack}
+                hitSlop={12}
+                style={{ width: 40, height: 40, alignItems: "center", justifyContent: "center", marginLeft: -6 }}
+              >
+                <Ionicons name="arrow-back" size={24} color="#fff" />
+              </TouchableOpacity>
+              <View style={{ width: 36, height: 36 }} />
+                      </View>
+            <Text style={{ color: "#fff", fontFamily: FONT.heading, fontSize: 32, lineHeight: 38 }} numberOfLines={2}>
+              {group.name}
+            </Text>
+                    </View>
+          <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
+            <ActivityIndicator size="large" color={ACCENT_BLUE} />
+                      </View>
+        </>
+      ) : isGroupExpenseEmpty ? (
+        <>
+          <View style={{ flex: 1 }}>
+            <LinearGradient
+              pointerEvents="none"
+              colors={["#3A3E28", "#2A2C1E", CONTACTS_BG, CONTACTS_BG]}
+              locations={[0, 0.18, 0.42, 1]}
+              style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
+            />
+
+            <View style={{ paddingHorizontal: 20, paddingTop: insets.top + 8 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 20 }}>
                               <TouchableOpacity
-                                key={i}
-                                onLongPress={() => {
-                                  if (!isCreator) return;
-                                  const member = members.find((m) => (m.userId || m._id) === sm.userId) || { name: sm.name, userId: sm.userId };
-                                  handleRemoveMember(member);
-                                }}
-                                delayLongPress={400}
-                                style={{ alignItems: "center", gap: 4 }}
-                              >
-                                <Image
-                                  source={{ uri: `https://api.dicebear.com/9.x/adventurer/png?seed=${encodeURIComponent(sm.name)}&size=60&backgroundColor=b6e3f4,c0aede,d1d4f9,ffd5dc,ffdfbf` }}
-                                  style={{ width: 36, height: 36, borderRadius: 18, borderWidth: 2, borderColor: "#1F2937", backgroundColor: "#374151" }}
-                                />
-                                <Text style={{ color: "#0F172A", fontSize: 10, fontWeight: "600", maxWidth: 48, textAlign: "center" }} numberOfLines={1}>{sm.name}</Text>
+                  onPress={onBack}
+                  hitSlop={12}
+                  style={{ width: 40, height: 40, alignItems: "center", justifyContent: "center", marginLeft: -6 }}
+                >
+                  <Ionicons name="arrow-back" size={24} color="#fff" />
                               </TouchableOpacity>
-                            ))}
-                            {/* Add member to this expense */}
-                            <View style={{ alignItems: "center", gap: 4 }}>
+
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
                               <TouchableOpacity
-                                onPress={() => {
-                                  setAddMemberTargetExpenseId(exp._id);
-                                  setShowAddMember(true);
-                                }}
-                                style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: "#9AEA62", alignItems: "center", justifyContent: "center", borderWidth: 2, borderColor: "#1F2937" }}
-                              >
-                                <Ionicons name="add" size={20} color="#081126" />
+                    onPress={handleShareLink}
+                    activeOpacity={0.8}
+                    style={{ flexDirection: "row", alignItems: "center", gap: 6 }}
+                  >
+                    <Ionicons name="logo-whatsapp" size={18} color="#25D366" />
+                    <Text style={{ color: "#fff", fontSize: 15, fontFamily: FONT.headingSemi }}>Share</Text>
                               </TouchableOpacity>
-                              <Text style={{ color: "#0F172A", fontSize: 10, fontWeight: "600" }}>Add</Text>
+                  <TouchableOpacity
+                    onPress={openGroupSettings}
+                    hitSlop={10}
+                    style={{ width: 36, height: 36, alignItems: "center", justifyContent: "center" }}
+                  >
+                    <Ionicons name="settings-outline" size={22} color="#fff" />
+                  </TouchableOpacity>
                             </View>
                           </View>
-                        </View>
-                      );
-                    })()}
 
-                    {/* ── Receipt Images ── */}
-                    <ReceiptImages
-                      exp={exp}
-                      groupId={group._id}
-                      currentUserId={backendUser?._id || backendUser?.id}
-                      isCreator={isCreator}
-                      onUpdate={(res) => { if (res.group) setGroup(res.group); if (res.balances) setBalances(res.balances); }}
-                      idToName={idToName}
+              <Text
+                style={{ color: "#fff", fontFamily: FONT.heading, fontSize: 32, lineHeight: 38, marginBottom: 16, letterSpacing: 0.2 }}
+                numberOfLines={2}
+              >
+                {group.name}
+              </Text>
+
+              <View style={{ flexDirection: "row", alignItems: "center" }}>
+                {members.slice(0, 5).map((m, index) => {
+                  const id = String(m.userId || m._id || m.name || `m-${index}`);
+                  const isYou = id && myMemberId && id === myMemberId;
+                  const label = isYou ? (m.name || "You") : (m.name || "Member");
+                  const avatarUri = resolvePersonPhotoUri({
+                    person: m,
+                    contacts: deviceContacts,
+                    selfId: myMemberId,
+                    backendUser,
+                  });
+                  return (
+                    <PersonAvatar
+                      key={`empty-av-${id}-${index}`}
+                      name={label}
+                      uri={avatarUri}
+                      size={44}
+                      style={{
+                        marginLeft: index === 0 ? 0 : -12,
+                        zIndex: 5 - index,
+                      }}
                     />
+                  );
+                })}
+                {members.length > 5 ? (
+                  <View
+                    style={{
+                      width: 44,
+                      height: 44,
+                      borderRadius: 22,
+                      backgroundColor: "#2C2C2E",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      marginLeft: -12,
+                      borderWidth: 2.5,
+                      borderColor: "transparent",
+                    }}
+                  >
+                    <Text style={{ color: "#fff", fontSize: 12, fontWeight: "700" }}>+{members.length - 5}</Text>
+                  </View>
+                ) : null}
+              </View>
+            </View>
+
+            <View style={{ flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 20, paddingBottom: 20 }}>
+              <Image
+                source={EMPTY_GROUP_EXPENSE_IMG}
+                style={{ width: 260, height: 200, marginBottom: 8 }}
+                resizeMode="contain"
+              />
+              <Text style={{ color: "#fff", fontFamily: FONT.heading, fontSize: 26, textAlign: "center", marginTop: 8 }}>
+                Add Your First Expense
+              </Text>
+              <Text style={{ color: "#C7C7CC", fontSize: 14, textAlign: "center", marginTop: 8, lineHeight: 20 }}>
+                and split it with your group members
+              </Text>
+              <AnimatedDownChevrons />
                   </View>
                 </View>
-              ));
-            })()}
-          </>
-        )}
 
-        {activeTab === "balances" && (
-          <>
-            <TouchableOpacity
-              onPress={() => setShowSettle(true)}
-              style={{ backgroundColor: "#9AEA62", borderRadius: 14, paddingVertical: 13, alignItems: "center", marginBottom: 20 }}
+          <View
+            style={{
+              paddingHorizontal: 20,
+              paddingTop: 10,
+              paddingBottom: Math.max(insets.bottom, 16),
+              backgroundColor: CONTACTS_BG,
+            }}
+          >
+            <ShinyAddExpenseButton onPress={openAddExpenseFlow} />
+          </View>
+        </>
+      ) : (
+        <>
+          <View style={{ flex: 1 }}>
+            <LinearGradient
+              pointerEvents="none"
+              colors={["#3A3E28", "#2A2C1E", CONTACTS_BG, CONTACTS_BG]}
+              locations={[0, 0.14, 0.36, 1]}
+              style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
+            />
+
+            <ScrollView
+              style={{ flex: 1 }}
+              contentContainerStyle={{ paddingBottom: 110 + Math.max(insets.bottom, 12) }}
+              showsVerticalScrollIndicator={false}
+              refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[ACCENT_BLUE]} tintColor={ACCENT_BLUE} />}
             >
-              <Text style={{ color: "#081126", fontWeight: "700", fontSize: 15 }}>Record Settlement</Text>
+              <View style={{ paddingHorizontal: 20, paddingTop: insets.top + 8 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 18 }}>
+            <TouchableOpacity
+                    onPress={onBack}
+                    hitSlop={12}
+                    style={{ width: 40, height: 40, alignItems: "center", justifyContent: "center", marginLeft: -6 }}
+            >
+                    <Ionicons name="arrow-back" size={24} color="#fff" />
             </TouchableOpacity>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
+                    <TouchableOpacity onPress={handleShareLink} activeOpacity={0.8} style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                      <Ionicons name="logo-whatsapp" size={18} color="#25D366" />
+                      <Text style={{ color: "#fff", fontSize: 15, fontFamily: FONT.headingSemi }}>Share</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={openGroupSettings}
+                      hitSlop={10}
+                      style={{ width: 36, height: 36, alignItems: "center", justifyContent: "center" }}
+                    >
+                      <Ionicons name="settings-outline" size={22} color="#fff" />
+                    </TouchableOpacity>
+                  </View>
+                </View>
 
-            {balances.length === 0 ? (
-              <View style={{ alignItems: "center", paddingVertical: 40 }}>
-                <Ionicons name="scale-outline" size={48} color="#374151" />
-                <Text style={{ color: "#6B7280", marginTop: 10 }}>No expenses yet</Text>
+                <Text style={{ color: "#fff", fontFamily: FONT.heading, fontSize: 30, lineHeight: 36, marginBottom: 16 }} numberOfLines={2}>
+                  {group.name}
+                </Text>
+
+                {groupHomeSummary.allSettled ? (
+                  <View style={{ backgroundColor: "#1C1C1E", borderRadius: 16, paddingVertical: 22, paddingHorizontal: 18, marginBottom: 22, alignItems: "center" }}>
+                    <Text style={{ color: "#fff", fontFamily: FONT.heading, fontSize: 28, textAlign: "center" }}>
+                      All settled up! 🥳
+                    </Text>
+                    <Text style={{ color: "#8E8E93", fontSize: 14, marginTop: 8 }}>
+                      with {groupHomeSummary.memberCount} {groupHomeSummary.memberCount === 1 ? "member" : "members"}
+                    </Text>
               </View>
             ) : (
-              <>
-                {/* Who owes / is owed */}
-                <Text style={{ color: "#64748b", fontSize: 11, fontWeight: "700", letterSpacing: 1, marginBottom: 10 }}>NET BALANCES</Text>
-                {balances.map((b) => {
-                  const bName = resolveName(b.userId, b.name);
-                  return (
-                  <View key={b.userId} style={{ backgroundColor: "#0f172a", borderRadius: 14, padding: 14, marginBottom: 10, flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderWidth: 1, borderColor: "#1e293b" }}>
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-                      <Image
-                        source={{ uri: `https://api.dicebear.com/9.x/adventurer/png?seed=${encodeURIComponent(bName)}&size=60&backgroundColor=b6e3f4,c0aede,d1d4f9` }}
-                        style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: "#1e293b" }}
-                      />
-                      <View>
-                        <Text style={{ fontWeight: "700", color: "#f1f5f9", fontSize: 15 }}>{bName}</Text>
-                        <Text style={{ fontSize: 12, color: b.balance >= 0 ? "#9AEA62" : "#EF4444", fontWeight: "600", marginTop: 2 }}>
-                          {b.balance > 0.01
-                            ? `gets back ${formatCurrency(b.balance, group.currency)}`
-                            : b.balance < -0.01
-                            ? `owes ${formatCurrency(Math.abs(b.balance), group.currency)}`
-                            : "settled up ✓"}
-                        </Text>
+                  <View style={{ backgroundColor: "#1C1C1E", borderRadius: 16, padding: 16, marginBottom: 22, flexDirection: "row" }}>
+                    <View style={{ flex: 1, paddingRight: 10 }}>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 8 }}>
+                        <View style={{ width: 26, height: 26, borderRadius: 13, backgroundColor: "#22C55E", alignItems: "center", justifyContent: "center" }}>
+                          <Ionicons name="arrow-down" size={14} color="#fff" />
                       </View>
+                        <Text style={{ color: "#A1A1AA", fontSize: 13 }}>You will get</Text>
                     </View>
-                    <View style={{ backgroundColor: b.balance >= 0 ? "rgba(154,234,98,0.15)" : "rgba(239,68,68,0.15)", paddingHorizontal: 10, paddingVertical: 5, borderRadius: 10 }}>
-                      <Text style={{ fontWeight: "800", fontSize: 15, color: b.balance >= 0 ? "#9AEA62" : "#EF4444" }}>
-                        {b.balance >= 0 ? "+" : ""}{formatCurrency(b.balance, group.currency)}
+                      <Text style={{ color: "#22C55E", fontFamily: FONT.heading, fontSize: 28 }}>
+                        {formatCurrency(groupHomeSummary.willGet, group.currency)}
                       </Text>
                     </View>
+                    <View style={{ width: StyleSheet.hairlineWidth, backgroundColor: "#3A3A3C", marginVertical: 2 }} />
+                    <View style={{ flex: 1, paddingLeft: 14 }}>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 8 }}>
+                        <View style={{ width: 26, height: 26, borderRadius: 13, backgroundColor: "#EF4444", alignItems: "center", justifyContent: "center" }}>
+                          <Ionicons name="arrow-up" size={14} color="#fff" />
                   </View>
-                )})}
-
-                {/* Who should pay whom */}
-                {debts.length > 0 && (
-                  <>
-                    <Text style={{ color: "#64748b", fontSize: 11, fontWeight: "700", letterSpacing: 1, marginTop: 12, marginBottom: 10 }}>SETTLE UP</Text>
-                    {debts.map((d, i) => {
-                      const fromName = resolveName(d.fromUserId, d.fromName);
-                      const toName = resolveName(d.toUserId, d.toName);
-                      return (
-                      <View key={i} style={{ backgroundColor: "#0f172a", borderRadius: 14, padding: 14, marginBottom: 10, borderWidth: 1, borderColor: "#1e293b" }}>
-                        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-                          {/* From */}
-                          <View style={{ alignItems: "center", gap: 4 }}>
-                            <Image
-                              source={{ uri: `https://api.dicebear.com/9.x/adventurer/png?seed=${encodeURIComponent(fromName)}&size=60&backgroundColor=ffd5dc,ffdfbf` }}
-                              style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: "#1e293b" }}
-                            />
-                            <Text style={{ color: "#f1f5f9", fontSize: 12, fontWeight: "600" }}>{fromName}</Text>
-                            <Text style={{ color: "#EF4444", fontSize: 10 }}>pays</Text>
+                        <Text style={{ color: "#A1A1AA", fontSize: 13 }}>You need to pay</Text>
                           </View>
-
-                          {/* Arrow + amount */}
-                          <View style={{ flex: 1, alignItems: "center", gap: 4 }}>
-                            <Text style={{ color: "#9AEA62", fontWeight: "800", fontSize: 18 }}>
-                              {formatCurrency(d.amount, group.currency)}
+                      <Text style={{ color: "#EF4444", fontFamily: FONT.heading, fontSize: 28 }}>
+                        {formatCurrency(groupHomeSummary.needPay, group.currency)}
                             </Text>
-                            <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                              <View style={{ flex: 1, height: 1.5, backgroundColor: "#334155" }} />
-                              <Ionicons name="arrow-forward" size={16} color="#9AEA62" />
-                              <View style={{ flex: 1, height: 1.5, backgroundColor: "#334155" }} />
                             </View>
                           </View>
-
-                          {/* To */}
-                          <View style={{ alignItems: "center", gap: 4 }}>
-                            <Image
-                              source={{ uri: `https://api.dicebear.com/9.x/adventurer/png?seed=${encodeURIComponent(toName)}&size=60&backgroundColor=b6e3f4,c0aede` }}
-                              style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: "#1e293b" }}
-                            />
-                            <Text style={{ color: "#f1f5f9", fontSize: 12, fontWeight: "600" }}>{toName}</Text>
-                            <Text style={{ color: "#9AEA62", fontSize: 10 }}>receives</Text>
-                          </View>
-                        </View>
-                      </View>
-                    )})}
-                  </>
                 )}
 
-                {debts.length === 0 && balances.length > 0 && (
-                  <View style={{ backgroundColor: "rgba(154,234,98,0.1)", borderRadius: 14, padding: 16, alignItems: "center", borderWidth: 1, borderColor: "rgba(154,234,98,0.3)" }}>
-                    <Ionicons name="checkmark-circle" size={32} color="#9AEA62" />
-                    <Text style={{ color: "#9AEA62", fontWeight: "700", fontSize: 15, marginTop: 8 }}>All settled up!</Text>
+                {simplifyDebts && suggestedRepayments.length > 0 ? (
+                  <>
+                    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
+                      <Text style={{ color: "#fff", fontFamily: FONT.heading, fontSize: 22 }}>
+                        Simplified repayments
+                      </Text>
+                      <Text style={{ color: "#8E8E93", fontSize: 12, fontWeight: "600" }}>
+                        {suggestedRepayments.length} total
+                      </Text>
+                          </View>
+                    <View style={{ backgroundColor: "#1C1C1E", borderRadius: 16, paddingHorizontal: 14, marginBottom: 22, overflow: "hidden" }}>
+                      {suggestedRepayments.map((row, index) => (
+                        <View
+                          key={row.key}
+                          style={{
+                            flexDirection: "row",
+                            alignItems: "center",
+                            gap: 12,
+                            paddingVertical: 14,
+                            borderTopWidth: index === 0 ? 0 : StyleSheet.hairlineWidth,
+                            borderTopColor: "#2C2C2E",
+                          }}
+                        >
+                          <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: "#2C2C2E", alignItems: "center", justifyContent: "center" }}>
+                            <Ionicons name="swap-horizontal" size={16} color={ACCENT_BLUE} />
+                        </View>
+                          <Text style={{ color: "#fff", fontSize: 15, fontWeight: "600", flex: 1 }} numberOfLines={2}>
+                            {row.text}
+                          </Text>
+                          <Text style={{ color: "#22C55E", fontSize: 14, fontWeight: "800" }}>{row.amount}</Text>
+                      </View>
+                      ))}
+                    </View>
+                  </>
+                ) : null}
+
+                <Text style={{ color: "#fff", fontFamily: FONT.heading, fontSize: 22, marginBottom: 12 }}>Group Members</Text>
+                <View style={{ backgroundColor: "#1C1C1E", borderRadius: 16, paddingHorizontal: 14, marginBottom: 22, overflow: "hidden" }}>
+                  {memberDebtRows.length === 0 ? (
+                    <Text style={{ color: "#8E8E93", paddingVertical: 18, textAlign: "center" }}>No other members yet</Text>
+                  ) : (
+                    memberDebtRows.map((row, index) => (
+                      <View
+                        key={row.key}
+                        style={{
+                          flexDirection: "row",
+                          alignItems: "center",
+                          gap: 12,
+                          paddingVertical: 14,
+                          borderTopWidth: index === 0 ? 0 : StyleSheet.hairlineWidth,
+                          borderTopColor: "#2C2C2E",
+                        }}
+                      >
+                        <PersonAvatar
+                          name={row.name}
+                          uri={resolvePersonPhotoUri({
+                            person: { name: row.name, userId: row.userId, ...(members.find((m) => String(m.userId || m._id || "") === row.userId) || {}) },
+                            contacts: deviceContacts,
+                            selfId: myMemberId,
+                            backendUser,
+                          })}
+                          size={44}
+                        />
+                        <View style={{ flex: 1 }}>
+                          <Text style={{ color: "#fff", fontSize: 16, fontWeight: "700" }} numberOfLines={1}>{row.name}</Text>
+                          {row.settled ? (
+                            <Text style={{ color: "#8E8E93", fontSize: 13, marginTop: 3, fontWeight: "600" }}>All settled up!</Text>
+                          ) : (
+                            <>
+                              <Text style={{ color: row.owesYou ? "#22C55E" : "#EF4444", fontSize: 13, marginTop: 3, fontWeight: "600" }}>
+                                {row.owesYou
+                                  ? `Will pay you ${formatCurrency(row.amount, group.currency)}`
+                                  : `You will pay ${formatCurrency(row.amount, group.currency)}`}
+                              </Text>
+                              {row.owesYou ? (
+                                <View style={{ flexDirection: "row", gap: 16, marginTop: 8 }}>
+                                  <TouchableOpacity onPress={() => openMarkReceived(row)}>
+                                    <Text style={{ color: "#fff", fontSize: 13, fontWeight: "700" }}>Mark as Received</Text>
+                                  </TouchableOpacity>
+                                  <TouchableOpacity
+                                    onPress={() => {
+                                      Alert.alert(
+                                        "Reminder",
+                                        `Remind ${row.name} to pay ${formatCurrency(row.amount, group.currency)}?`,
+                                        [
+                                          { text: "Cancel", style: "cancel" },
+                                          {
+                                            text: "Share",
+                                            onPress: () => {
+                                              shareTricountGroupInvite({
+                                                title: group.name,
+                                                groupName: group.name,
+                                                shareId: group.shareId,
+                                              }).catch(() => {});
+                                            },
+                                          },
+                                        ]
+                                      );
+                                    }}
+                                  >
+                                    <Text style={{ color: "#fff", fontSize: 13, fontWeight: "700" }}>Send Reminder</Text>
+                                  </TouchableOpacity>
                   </View>
+                              ) : (
+                                <TouchableOpacity
+                                  style={{ marginTop: 8 }}
+                                  onPress={() => {
+                                    setSettleForm({
+                                      fromUserId: myMemberId,
+                                      toUserId: row.userId,
+                                      amount: String(row.amount),
+                                    });
+                                    setShowSettle(true);
+                                  }}
+                                >
+                                  <Text style={{ color: "#fff", fontSize: 13, fontWeight: "700" }}>Settle Up</Text>
+                                </TouchableOpacity>
                 )}
               </>
             )}
-          </>
-        )}
-
-        {activeTab === "activity" && (() => {
-          const activityItems = [];
-          expenses.forEach((exp) => {
-            activityItems.push({
-              id: `exp_${exp._id}`,
-              icon: "receipt-outline",
-              iconColor: "#F59E0B",
-              iconBg: "rgba(245,158,11,0.15)",
-              title: exp.description,
-              subtitle: `${formatCurrency(exp.amount, group.currency)} · paid by ${resolvePayer(exp?.paidBy) || "someone"}`,
-              time: exp.expenseDate || exp.createdAt,
-              type: "expense",
-              category: exp.category,
-            });
-          });
-          settlements.forEach((s, i) => {
-            const fromN = resolveName(s.fromUserId, s.fromName || s.from);
-            const toN = resolveName(s.toUserId, s.toName || s.to);
-            activityItems.push({
-              id: `set_${i}_${s.createdAt || i}`,
-              icon: "checkmark-circle-outline",
-              iconColor: "#9AEA62",
-              iconBg: "rgba(154,234,98,0.15)",
-              title: `${fromN} paid ${toN}`,
-              subtitle: formatCurrency(s.amount, group.currency),
-              time: s.createdAt,
-              type: "settlement",
-            });
-          });
-          activityItems.sort((a, b) => {
-            if (!a.time && !b.time) return 0;
-            if (!a.time) return 1;
-            if (!b.time) return -1;
-            return new Date(b.time) - new Date(a.time);
-          });
-
-          if (activityItems.length === 0) {
-            return (
-              <View style={{ alignItems: "center", paddingVertical: 40 }}>
-                <Ionicons name="time-outline" size={48} color="#374151" />
-                <Text style={{ color: "#6B7280", marginTop: 10 }}>No activity yet</Text>
+                        </View>
+                      </View>
+                    ))
+                  )}
               </View>
-            );
-          }
 
-          return activityItems.map((item) => (
-            <View key={item.id} style={{ flexDirection: "row", alignItems: "flex-start", gap: 14, backgroundColor: "#0f172a", borderRadius: 14, padding: 14, marginBottom: 10, borderWidth: 1, borderColor: "#1e293b" }}>
-              <View style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: item.iconBg, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-                <Ionicons name={item.icon} size={20} color={item.iconColor} />
+                <Text style={{ color: "#fff", fontFamily: FONT.heading, fontSize: 22, marginBottom: 12 }}>History</Text>
+                <View style={{ backgroundColor: "#1C1C1E", borderRadius: 16, paddingHorizontal: 14, paddingBottom: 8, overflow: "hidden" }}>
+                  {historySections.map((section) => (
+                    <View key={section.title}>
+                      <Text style={{ color: "#8E8E93", fontSize: 13, fontWeight: "600", paddingTop: 14, paddingBottom: 8 }}>
+                        {section.title}
+                      </Text>
+                      {section.items.map((item) => (
+                        <View
+                          key={item.id}
+                          style={{
+                            flexDirection: "row",
+                            alignItems: "center",
+                            gap: 12,
+                            paddingVertical: 12,
+                            borderTopWidth: StyleSheet.hairlineWidth,
+                            borderTopColor: "#2C2C2E",
+                          }}
+                        >
+                          {item.emoji ? (
+                            <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: "#2C2C2E", alignItems: "center", justifyContent: "center" }}>
+                              <Text style={{ fontSize: 20 }}>{item.emoji}</Text>
               </View>
-              <View style={{ flex: 1 }}>
-                <Text style={{ color: "#f1f5f9", fontWeight: "700", fontSize: 14 }} numberOfLines={1}>{item.title}</Text>
-                <Text style={{ color: "#64748b", fontSize: 12, marginTop: 2 }}>{item.subtitle}</Text>
-                {item.category && item.category !== "other" && (
-                  <View style={{ marginTop: 4, alignSelf: "flex-start", backgroundColor: (CATEGORY_COLORS[item.category] || "#6B7280") + "33", paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8 }}>
-                    <Text style={{ color: CATEGORY_COLORS[item.category] || "#6B7280", fontSize: 10, fontWeight: "700" }}>{item.category}</Text>
+                          ) : (
+                            <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: "#2C2C2E", alignItems: "center", justifyContent: "center" }}>
+                              <Ionicons name={item.icon || "people-outline"} size={18} color="#8E8E93" />
                   </View>
                 )}
+                          <View style={{ flex: 1 }}>
+                            <Text style={{ color: "#fff", fontSize: 14, fontWeight: "700" }} numberOfLines={2}>
+                              {item.title}
+                            </Text>
+                            <Text style={{ color: "#8E8E93", fontSize: 12, marginTop: 3 }}>{item.dateLabel}</Text>
               </View>
-              {item.time && (
-                <Text style={{ color: "#475569", fontSize: 11, flexShrink: 0 }}>{formatDate(item.time)}</Text>
+                          {(item.sideLabel || item.sideAmount) ? (
+                            <View style={{ alignItems: "flex-end", maxWidth: 120 }}>
+                              {!!item.sideLabel && (
+                                <Text style={{ color: item.kind === "settlement" ? "#fff" : item.sideColor, fontSize: 11, fontWeight: "600", textAlign: "right" }}>
+                                  {item.sideLabel}
+                                </Text>
+                              )}
+                              {!!item.sideAmount && (
+                                <Text style={{ color: item.sideColor, fontSize: 13, fontWeight: "800", marginTop: 2, textAlign: "right" }}>
+                                  {item.sideAmount}
+                                </Text>
               )}
             </View>
-          ));
-        })()}
-
+                          ) : null}
+                        </View>
+                      ))}
+                    </View>
+                  ))}
+                </View>
+              </View>
       </ScrollView>
+
+            <View
+              style={{
+                position: "absolute",
+                left: 20,
+                right: 20,
+                bottom: Math.max(insets.bottom, 14),
+              }}
+            >
+              <ShinyAddExpenseButton onPress={openAddExpenseFlow} />
+            </View>
+          </View>
+        </>
+      )}
 
       {/* Add Expense Modal */}
       <ExpenseModalFrame
@@ -2266,6 +3681,100 @@ function GroupDetail({ group: initialGroup, onBack, currentUsername, backendUser
             </View>
       </ExpenseModalFrame>
 
+      <SplitSuccessOverlay
+        visible={!!settleSuccess}
+        mode="settled"
+        title={settleSuccess?.title}
+        subtitle={settleSuccess?.subtitle}
+        onDone={() => setSettleSuccess(null)}
+      />
+
+      {/* Mark as Received confirmation */}
+      <Modal
+        visible={showMarkReceived}
+        transparent
+        animationType="slide"
+        hardwareAccelerated
+        onRequestClose={() => setShowMarkReceived(false)}
+      >
+        <View style={{ flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.55)" }}>
+          <Pressable style={StyleSheet.absoluteFillObject} onPress={() => setShowMarkReceived(false)} />
+          <View
+            style={{
+              backgroundColor: "#1C1C1E",
+              borderTopLeftRadius: 22,
+              borderTopRightRadius: 22,
+              paddingHorizontal: 20,
+              paddingTop: 18,
+              paddingBottom: Math.max(insets.bottom, 16),
+            }}
+          >
+            <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 16 }}>
+              <Text style={{ flex: 1, color: "#fff", fontFamily: FONT.heading, fontSize: 22 }}>Mark as Received</Text>
+              <TouchableOpacity
+                onPress={() => setShowMarkReceived(false)}
+                hitSlop={10}
+                style={{
+                  width: 28,
+                  height: 28,
+                  borderRadius: 14,
+                  backgroundColor: "#2C2C2E",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <Ionicons name="close" size={16} color="#9CA3AF" />
+              </TouchableOpacity>
+            </View>
+
+            <Text style={{ color: "#fff", fontSize: 15, lineHeight: 22, marginBottom: 10 }}>
+              Confirm that you have received{" "}
+              <Text style={{ fontWeight: "800" }}>{formatCurrency(markReceived.amount, group.currency)}</Text>
+              {" "}from{" "}
+              <Text style={{ fontWeight: "800" }}>{markReceived.name}</Text>.
+            </Text>
+            <Text style={{ color: "#8E8E93", fontSize: 13, lineHeight: 18, marginBottom: 22 }}>
+              No money will be transferred. This only updates your split status.
+            </Text>
+
+            <TouchableOpacity
+              onPress={confirmMarkReceived}
+              disabled={settling}
+              activeOpacity={0.85}
+              style={{
+                backgroundColor: ACCENT_BLUE,
+                borderRadius: 28,
+                paddingVertical: 15,
+                alignItems: "center",
+                marginBottom: 12,
+                opacity: settling ? 0.7 : 1,
+              }}
+            >
+              {settling ? (
+                <ActivityIndicator color="#fff" />
+              ) : (
+                <Text style={{ color: "#fff", fontFamily: FONT.headingSemi, fontSize: 16 }}>Confirm Received</Text>
+              )}
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              onPress={() => setShowMarkReceived(false)}
+              activeOpacity={0.85}
+              style={{
+                borderRadius: 28,
+                paddingVertical: 14,
+                alignItems: "center",
+                borderWidth: 1.5,
+                borderColor: ACCENT_BLUE,
+                backgroundColor: "#121214",
+              }}
+            >
+              <Text style={{ color: "#fff", fontFamily: FONT.headingSemi, fontSize: 16 }}>Cancel</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
       {/* Settlement Modal */}
       <Modal visible={showSettle} transparent animationType="slide" hardwareAccelerated onRequestClose={() => setShowSettle(false)}>
         <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)" }}>
@@ -2316,57 +3825,362 @@ function GroupDetail({ group: initialGroup, onBack, currentUsername, backendUser
         </View>
       </Modal>
 
-      {/* ── Edit Group Modal ── */}
-      <Modal visible={showEditGroup} transparent animationType="slide" hardwareAccelerated onRequestClose={() => setShowEditGroup(false)}>
-        <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)" }}>
-          <TouchableOpacity style={{ position: "absolute", inset: 0, flex: 1 }} activeOpacity={1} onPress={() => setShowEditGroup(false)} />
-          <KeyboardAvoidingView style={{ position: "absolute", left: 0, right: 0, bottom: 0 }} behavior={Platform.OS === "ios" ? "padding" : "padding"}>
-          <View style={modalSheet}>
-            <View style={modalHandle} />
-            <Text style={modalTitle}>Edit Group</Text>
-
-            <Text style={modalLabel}>GROUP NAME *</Text>
-            <TextInput value={editGroupForm.name} onChangeText={(v) => setEditGroupForm((p) => ({ ...p, name: v }))}
-              style={modalInput} placeholder="Group name" placeholderTextColor="#9CA3AF" />
-
-            <Text style={modalLabel}>DESCRIPTION</Text>
-            <TextInput value={editGroupForm.description} onChangeText={(v) => setEditGroupForm((p) => ({ ...p, description: v }))}
-              style={[modalInput, { height: 80, textAlignVertical: "top" }]} placeholder="Optional description" placeholderTextColor="#9CA3AF" multiline />
-
-            <Text style={modalLabel}>CURRENCY</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 16 }}>
-              <View style={{ flexDirection: "row", gap: 8 }}>
-                {CURRENCIES.map((c) => (
-                  <TouchableOpacity key={c} onPress={() => setEditGroupForm((p) => ({ ...p, currency: c }))}
-                    style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, backgroundColor: editGroupForm.currency === c ? "#081126" : "#F3F4F6" }}>
-                    <Text style={{ color: editGroupForm.currency === c ? "#9AEA62" : "#374151", fontWeight: "600" }}>{c}</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            </ScrollView>
-
-            <Text style={modalLabel}>CATEGORY</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 20 }}>
-              <View style={{ flexDirection: "row", gap: 8 }}>
-                {CATEGORIES.map((c) => (
-                  <TouchableOpacity key={c.value} onPress={() => setEditGroupForm((p) => ({ ...p, category: c.value }))}
-                    style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, backgroundColor: editGroupForm.category === c.value ? "#081126" : "#F3F4F6" }}>
-                    <Text style={{ color: editGroupForm.category === c.value ? "#9AEA62" : "#374151", fontWeight: "600" }}>{c.label}</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            </ScrollView>
-
-            <View style={modalButtons}>
-              <TouchableOpacity onPress={() => setShowEditGroup(false)} style={modalCancelBtn}>
-                <Text style={modalCancelText}>Cancel</Text>
+      {/* Member action sheet (settings) */}
+      <Modal
+        visible={!!memberActionRow}
+        transparent
+        animationType="fade"
+        hardwareAccelerated
+        onRequestClose={() => setMemberActionRow(null)}
+      >
+        <View style={{ flex: 1, justifyContent: "flex-end" }}>
+          <Pressable style={StyleSheet.absoluteFillObject} onPress={() => setMemberActionRow(null)}>
+            <BlurView
+              intensity={Platform.OS === "ios" ? 55 : 80}
+              tint="dark"
+              experimentalBlurMethod="dimezisBlurView"
+              style={StyleSheet.absoluteFillObject}
+            />
+            <View style={[StyleSheet.absoluteFillObject, { backgroundColor: "rgba(0,0,0,0.72)" }]} />
+          </Pressable>
+          <View style={{ paddingHorizontal: 12, paddingBottom: Math.max(insets.bottom, 12) }}>
+            <View
+              style={{
+                backgroundColor: "#1C1C1E",
+                borderRadius: 16,
+                overflow: "hidden",
+                marginBottom: 10,
+              }}
+            >
+              <TouchableOpacity
+                onPress={() => {
+                  if (!memberActionRow?.member) return;
+                  const targetId = String(memberActionRow.member.userId || memberActionRow.member._id || "");
+                  const creatorId = String(group.createdBy || "");
+                  if (creatorId && targetId && targetId === creatorId) {
+                    setMemberActionRow(null);
+                    showHotToast("Group creator cannot leave or be removed");
+                    return;
+                  }
+                  handleRemoveMember(memberActionRow.member, { confirm: false });
+                }}
+                disabled={removingMember}
+                activeOpacity={0.8}
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 14,
+                  paddingHorizontal: 18,
+                  paddingVertical: 18,
+                  opacity: removingMember ? 0.7 : 1,
+                }}
+              >
+                {removingMember ? (
+                  <ActivityIndicator color="#fff" />
+                ) : (
+                  <Ionicons name="trash-outline" size={22} color="#fff" />
+                )}
+                <Text style={{ color: "#fff", fontSize: 17, fontWeight: "600" }}>Remove from group</Text>
               </TouchableOpacity>
-              <TouchableOpacity onPress={handleEditGroup} disabled={savingEditGroup} style={[modalConfirmBtn, { opacity: savingEditGroup ? 0.6 : 1 }]}>
-                {savingEditGroup ? <ActivityIndicator color="#9AEA62" size="small" /> : <Text style={modalConfirmText}>Save</Text>}
+            </View>
+
+            <TouchableOpacity
+              onPress={() => setMemberActionRow(null)}
+              activeOpacity={0.85}
+              style={{
+                backgroundColor: "#1C1C1E",
+                borderRadius: 16,
+                paddingVertical: 16,
+                alignItems: "center",
+              }}
+            >
+              <Text style={{ color: "#fff", fontSize: 17, fontWeight: "700" }}>Close</Text>
+                  </TouchableOpacity>
+              </View>
+        </View>
+      </Modal>
+
+      {/* Leave group confirm */}
+      <Modal
+        visible={showLeaveConfirm}
+        transparent
+        animationType="fade"
+        hardwareAccelerated
+        onRequestClose={() => setShowLeaveConfirm(false)}
+      >
+        <View style={{ flex: 1, justifyContent: "flex-end" }}>
+          <Pressable style={StyleSheet.absoluteFillObject} onPress={() => setShowLeaveConfirm(false)}>
+            <BlurView
+              intensity={Platform.OS === "ios" ? 55 : 80}
+              tint="dark"
+              experimentalBlurMethod="dimezisBlurView"
+              style={StyleSheet.absoluteFillObject}
+            />
+            <View style={[StyleSheet.absoluteFillObject, { backgroundColor: "rgba(0,0,0,0.72)" }]} />
+          </Pressable>
+          <View
+            style={{
+              backgroundColor: "#1C1C1E",
+              borderTopLeftRadius: 22,
+              borderTopRightRadius: 22,
+              paddingHorizontal: 20,
+              paddingTop: 18,
+              paddingBottom: Math.max(insets.bottom, 16),
+            }}
+          >
+            <View style={{ flexDirection: "row", alignItems: "flex-start", marginBottom: 10 }}>
+              <Text style={{ flex: 1, color: "#fff", fontFamily: FONT.heading, fontSize: 26, paddingRight: 12 }}>
+                Leave this group?
+              </Text>
+              <TouchableOpacity
+                onPress={() => setShowLeaveConfirm(false)}
+                hitSlop={10}
+                style={{
+                  width: 28,
+                  height: 28,
+                  borderRadius: 14,
+                  backgroundColor: "#2C2C2E",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  marginTop: 2,
+                }}
+              >
+                <Ionicons name="close" size={16} color="#9CA3AF" />
+                  </TouchableOpacity>
+              </View>
+            <Text style={{ color: "#fff", fontSize: 14, lineHeight: 20, marginBottom: 22, opacity: 0.92 }}>
+              You won't receive new updates from this group after leaving.
+            </Text>
+            <TouchableOpacity
+              onPress={confirmLeaveGroup}
+              disabled={leavingGroup}
+              activeOpacity={0.85}
+              style={{
+                backgroundColor: ACCENT_BLUE,
+                borderRadius: 28,
+                paddingVertical: 15,
+                alignItems: "center",
+                marginBottom: 12,
+                opacity: leavingGroup ? 0.7 : 1,
+              }}
+            >
+              {leavingGroup ? (
+                <ActivityIndicator color="#fff" />
+              ) : (
+                <Text style={{ color: "#fff", fontFamily: FONT.headingSemi, fontSize: 16 }}>Leave Group</Text>
+              )}
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => setShowLeaveConfirm(false)}
+              activeOpacity={0.85}
+              style={{
+                borderRadius: 28,
+                paddingVertical: 14,
+                alignItems: "center",
+                borderWidth: 1.5,
+                borderColor: ACCENT_BLUE,
+                backgroundColor: "transparent",
+              }}
+            >
+              <Text style={{ color: ACCENT_BLUE, fontFamily: FONT.headingSemi, fontSize: 16 }}>Cancel</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Delete group confirm */}
+      <Modal
+        visible={showDeleteConfirm}
+        transparent
+        animationType="fade"
+        hardwareAccelerated
+        onRequestClose={() => setShowDeleteConfirm(false)}
+      >
+        <View style={{ flex: 1, justifyContent: "flex-end" }}>
+          <Pressable style={StyleSheet.absoluteFillObject} onPress={() => setShowDeleteConfirm(false)}>
+            <BlurView
+              intensity={Platform.OS === "ios" ? 55 : 80}
+              tint="dark"
+              experimentalBlurMethod="dimezisBlurView"
+              style={StyleSheet.absoluteFillObject}
+            />
+            <View style={[StyleSheet.absoluteFillObject, { backgroundColor: "rgba(0,0,0,0.72)" }]} />
+          </Pressable>
+          <View
+            style={{
+              backgroundColor: "#1C1C1E",
+              borderTopLeftRadius: 22,
+              borderTopRightRadius: 22,
+              paddingHorizontal: 20,
+              paddingTop: 18,
+              paddingBottom: Math.max(insets.bottom, 16),
+            }}
+          >
+            <View style={{ flexDirection: "row", alignItems: "flex-start", marginBottom: 10 }}>
+              <Text style={{ flex: 1, color: "#fff", fontFamily: FONT.heading, fontSize: 26, paddingRight: 12 }}>
+                Delete this group?
+              </Text>
+              <TouchableOpacity
+                onPress={() => setShowDeleteConfirm(false)}
+                hitSlop={10}
+                style={{
+                  width: 28,
+                  height: 28,
+                  borderRadius: 14,
+                  backgroundColor: "#2C2C2E",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  marginTop: 2,
+                }}
+              >
+                <Ionicons name="close" size={16} color="#9CA3AF" />
+              </TouchableOpacity>
+            </View>
+            <Text style={{ color: "#fff", fontSize: 14, lineHeight: 20, marginBottom: 22, opacity: 0.92 }}>
+              This will permanently delete the group and its expense history. This action can't be undone.
+            </Text>
+            <TouchableOpacity
+              onPress={confirmDeleteGroup}
+              disabled={deletingGroup}
+              activeOpacity={0.85}
+              style={{
+                backgroundColor: ACCENT_BLUE,
+                borderRadius: 28,
+                paddingVertical: 15,
+                alignItems: "center",
+                marginBottom: 12,
+                opacity: deletingGroup ? 0.7 : 1,
+              }}
+            >
+              {deletingGroup ? (
+                <ActivityIndicator color="#fff" />
+              ) : (
+                <Text style={{ color: "#fff", fontFamily: FONT.headingSemi, fontSize: 16 }}>Delete Group</Text>
+              )}
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => setShowDeleteConfirm(false)}
+              activeOpacity={0.85}
+              style={{
+                borderRadius: 28,
+                paddingVertical: 14,
+                alignItems: "center",
+                borderWidth: 1.5,
+                borderColor: ACCENT_BLUE,
+                backgroundColor: "transparent",
+              }}
+            >
+              <Text style={{ color: ACCENT_BLUE, fontFamily: FONT.headingSemi, fontSize: 16 }}>Cancel</Text>
               </TouchableOpacity>
             </View>
           </View>
-          </KeyboardAvoidingView>
+      </Modal>
+
+      {/* ── Edit Group Modal ── */}
+      <Modal visible={showEditGroup} transparent animationType="slide" hardwareAccelerated onRequestClose={() => setShowEditGroup(false)}>
+        <View style={{ flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.55)" }}>
+          <Pressable style={StyleSheet.absoluteFillObject} onPress={() => { Keyboard.dismiss(); setShowEditGroup(false); }} />
+          <View
+            style={{
+              backgroundColor: "#1C1C1E",
+              borderTopLeftRadius: 22,
+              borderTopRightRadius: 22,
+              paddingHorizontal: 20,
+              paddingTop: 18,
+              paddingBottom: showEditGroup && keyboardInset > 0 ? 12 : Math.max(insets.bottom, 16),
+              marginBottom: showEditGroup ? keyboardInset : 0,
+            }}
+          >
+            <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 22 }}>
+              <Text style={{ flex: 1, color: "#fff", fontFamily: FONT.heading, fontSize: 24 }}>Edit Group</Text>
+              <TouchableOpacity
+                onPress={() => { Keyboard.dismiss(); setShowEditGroup(false); }}
+                hitSlop={10}
+                style={{
+                  width: 28,
+                  height: 28,
+                  borderRadius: 14,
+                  backgroundColor: "#2C2C2E",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <Ionicons name="close" size={16} color="#9CA3AF" />
+              </TouchableOpacity>
+            </View>
+
+            <View style={{ alignItems: "center", marginBottom: 22 }}>
+              <View
+                style={{
+                  width: 96,
+                  height: 96,
+                  borderRadius: 48,
+                  backgroundColor: "#2C2C2E",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  overflow: "hidden",
+                }}
+              >
+                <Image
+                  source={{
+                    uri: `https://api.dicebear.com/9.x/shapes/png?seed=${encodeURIComponent(group.name || group._id || "group")}&size=192`,
+                  }}
+                  style={{ width: 96, height: 96 }}
+                />
+              </View>
+            </View>
+
+            <View style={{ marginBottom: 22, position: "relative" }}>
+              <View
+                pointerEvents="none"
+                style={{
+                  position: "absolute",
+                  top: -8,
+                  left: 12,
+                  zIndex: 2,
+                  backgroundColor: "#1C1C1E",
+                  paddingHorizontal: 6,
+                }}
+              >
+                <Text style={{ color: "#8E8E93", fontSize: 12, fontWeight: "600" }}>Group Name</Text>
+              </View>
+              <TextInput
+                value={editGroupForm.name}
+                onChangeText={(v) => setEditGroupForm((p) => ({ ...p, name: v }))}
+                placeholder="Group name"
+                placeholderTextColor="#636366"
+                style={{
+                  color: "#fff",
+                  fontSize: 16,
+                  fontWeight: "600",
+                  borderWidth: 1.5,
+                  borderColor: "#3A3A3C",
+                  borderRadius: 12,
+                  paddingHorizontal: 14,
+                  paddingVertical: 16,
+                }}
+              />
+            </View>
+
+            <TouchableOpacity
+              onPress={handleEditGroup}
+              disabled={savingEditGroup}
+              activeOpacity={0.85}
+              style={{
+                backgroundColor: ACCENT_BLUE,
+                borderRadius: 28,
+                paddingVertical: 15,
+                alignItems: "center",
+                opacity: savingEditGroup ? 0.7 : 1,
+              }}
+            >
+              {savingEditGroup ? (
+                <ActivityIndicator color="#fff" />
+              ) : (
+                <Text style={{ color: "#fff", fontFamily: FONT.headingSemi, fontSize: 16 }}>Save</Text>
+              )}
+            </TouchableOpacity>
+          </View>
         </View>
       </Modal>
 
@@ -2431,27 +4245,320 @@ export default function TricountPage() {
     sheetMaxHeight: createGroupSheetMaxHeight,
     scrollMaxHeight: createGroupScrollMaxHeight,
   } = getCreateGroupSheetLayout(createModalKeyboardInset, insets.bottom, insets.top);
-  const fabBottomOffset = insets.bottom + 20;
-  const listBottomPadding = insets.bottom + 88;
-
-  const openCreateGroupModal = useCallback(() => {
-    Keyboard.dismiss();
-    setShowCreate(true);
-  }, []);
-
-  const closeCreateGroupModal = useCallback(() => {
-    Keyboard.dismiss();
-    setShowCreate(false);
-  }, []);
-
+  const navBarHeight = 64;
+  const listBottomPadding = insets.bottom + navBarHeight + 28;
+  const [homeTab, setHomeTab] = useState("groups"); // "groups" | "history"
+  const [homeBalanceSheet, setHomeBalanceSheet] = useState(null); // null | "get" | "pay"
+  const [homeBalanceCurrency, setHomeBalanceCurrency] = useState("INR");
+  const [homeSettlingKey, setHomeSettlingKey] = useState("");
   const [creating, setCreating] = useState(false);
   const [selectedGroup, setSelectedGroup] = useState(null);
-  const [newGroup, setNewGroup] = useState({ name: "", description: "", currency: "USD", category: "general", members: [] });
+  const [newGroup, setNewGroup] = useState({ name: "", description: "", currency: "INR", category: "general", members: [] });
   const [memberInput, setMemberInput] = useState("");
   const [memberEmailInput, setMemberEmailInput] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [showArchived, setShowArchived] = useState(false);
+
+  const [deviceContacts, setDeviceContacts] = useState([]);
+  const [contactsLoading, setContactsLoading] = useState(false);
+  const [contactsDenied, setContactsDenied] = useState(false);
+  const [contactsError, setContactsError] = useState("");
+  const [contactSearch, setContactSearch] = useState("");
+  const [createStep, setCreateStep] = useState("contacts"); // "contacts" | "details"
+  const reopenCreateAfterPermissionRef = useRef(false);
+  const [postCreateGroup, setPostCreateGroup] = useState(null);
+  const [quickExp, setQuickExp] = useState({
+    amount: "",
+    description: "",
+    categoryKey: "",
+    categoryEmoji: "",
+    paidByUserId: "",
+    paidByMode: "single",
+    paidByAmounts: {},
+    splitMethod: "equal",
+    splitAmongUserIds: [],
+    exactSplits: {},
+    sharesSplits: {},
+    percentageSplits: {},
+  });
+  const [quickExpDraft, setQuickExpDraft] = useState({ description: "", categoryKey: "" });
+  const [quickExpAdding, setQuickExpAdding] = useState(false);
+  const [expenseSuccess, setExpenseSuccess] = useState(null);
+  const [showQuickPaidBy, setShowQuickPaidBy] = useState(false);
+  const [paidByStep, setPaidByStep] = useState("pick"); // "pick" | "multiple"
+  const [paidByDraft, setPaidByDraft] = useState({
+    mode: "single",
+    selectedId: "",
+    amounts: {},
+  });
+  const [showExpenseForSheet, setShowExpenseForSheet] = useState(false);
+  const [showHowToSplit, setShowHowToSplit] = useState(false);
+  const [splitDraft, setSplitDraft] = useState(emptySplitDraft());
+  const postCreateKeyboardInset =
+    postCreateGroup && !showHowToSplit && !showExpenseForSheet && !showQuickPaidBy ? keyboardInset : 0;
+  const expenseForKeyboardInset = showExpenseForSheet ? keyboardInset : 0;
+  const howToSplitKeyboardInset = showHowToSplit ? keyboardInset : 0;
+  const paidByKeyboardInset = showQuickPaidBy && paidByStep === "multiple" ? keyboardInset : 0;
+
+  const postCreateMembers = useMemo(() => {
+    const members = postCreateGroup?.members || [];
+    const myId = String(backendUser?._id || backendUser?.id || "");
+    const seen = new Set();
+    return members.map((m, index) => {
+      let id = String(m.userId || m._id || m.name || `member-${index}`);
+      if (seen.has(id)) id = `${id}-${index}`;
+      seen.add(id);
+      const isYou = id && myId && String(m.userId || m._id || "") === myId;
+      return {
+        id,
+        name: isYou ? `${m.name || "You"} (You)` : (m.name || "Member"),
+        shortName: isYou ? "You" : (m.name || "Member"),
+        raw: m,
+      };
+    }).filter((m) => m.id);
+  }, [postCreateGroup, backendUser]);
+
+  const fetchContactsList = useCallback(async () => {
+    const { data } = await Contacts.getContactsAsync({
+      fields: [
+        Contacts.Fields.Name,
+        Contacts.Fields.FirstName,
+        Contacts.Fields.LastName,
+        Contacts.Fields.Emails,
+        Contacts.Fields.PhoneNumbers,
+        Contacts.Fields.Image,
+      ],
+      sort: Contacts.SortTypes.FirstName,
+    });
+    return (data || [])
+      .map((c) => {
+        const name = (
+          c.name ||
+          [c.firstName, c.lastName].filter(Boolean).join(" ") ||
+          ""
+        ).trim();
+        const email = c.emails?.[0]?.email?.trim() || "";
+        const phone = c.phoneNumbers?.[0]?.number?.trim() || "";
+        if (!name && !email && !phone) return null;
+        return {
+          id: String(c.id || `${name}-${email}-${phone}`),
+          name: name || email || phone,
+          email,
+          phone,
+          imageUri: c.image?.uri || null,
+        };
+      })
+      .filter(Boolean)
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, []);
+
+  const loadDeviceContacts = useCallback(async ({ requestIfNeeded = true } = {}) => {
+    if (Platform.OS === "web") {
+      setDeviceContacts([]);
+      setContactsDenied(false);
+      setContactsError("Contacts are only available on the mobile app.");
+      setContactsLoading(false);
+      return false;
+    }
+    setContactsLoading(true);
+    setContactsDenied(false);
+    setContactsError("");
+    try {
+      let permission = await Contacts.getPermissionsAsync();
+      if (permission.status !== "granted" && requestIfNeeded) {
+        permission = await Contacts.requestPermissionsAsync();
+      }
+      if (permission.status !== "granted") {
+        setContactsDenied(true);
+        setDeviceContacts([]);
+        return false;
+      }
+      const mapped = await fetchContactsList();
+      setDeviceContacts(mapped);
+      setContactsDenied(false);
+      return true;
+    } catch (err) {
+      setDeviceContacts([]);
+      setContactsError(getErrorMessage(err, "Could not load contacts. Rebuild the app if this keeps happening."));
+      return false;
+    } finally {
+      setContactsLoading(false);
+    }
+  }, [fetchContactsList]);
+
+  /**
+   * Ask for contacts in-app via the system permission dialog (never jump to Settings).
+   * Android often blocks that dialog under an RN Modal, so briefly hide then reopen.
+   */
+  const handleAllowContacts = useCallback(async () => {
+    if (Platform.OS === "web") return;
+
+    setContactsLoading(true);
+    setContactsError("");
+    setContactsDenied(false);
+    try {
+      let permission = await Contacts.getPermissionsAsync();
+      if (permission.status === "granted") {
+        const mapped = await fetchContactsList();
+        setDeviceContacts(mapped);
+        setContactsDenied(false);
+        return;
+      }
+
+      // Hide modal so the OS permission dialog can show on top
+      reopenCreateAfterPermissionRef.current = true;
+      setShowCreate(false);
+      await new Promise((r) => setTimeout(r, Platform.OS === "android" ? 450 : 200));
+
+      permission = await Contacts.requestPermissionsAsync();
+
+      setCreateStep("contacts");
+      setShowCreate(true);
+      reopenCreateAfterPermissionRef.current = false;
+
+      if (permission.status !== "granted") {
+        setContactsDenied(true);
+        setDeviceContacts([]);
+        return;
+      }
+
+      const mapped = await fetchContactsList();
+      setDeviceContacts(mapped);
+      setContactsDenied(false);
+    } catch (err) {
+      setCreateStep("contacts");
+      setShowCreate(true);
+      reopenCreateAfterPermissionRef.current = false;
+      setContactsDenied(true);
+      setContactsError(getErrorMessage(err, "Could not request contacts permission."));
+    } finally {
+      setContactsLoading(false);
+    }
+  }, [fetchContactsList]);
+
+  // If app resumes mid-permission flow, reopen the same contacts screen
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", async (nextState) => {
+      if (nextState !== "active" || !reopenCreateAfterPermissionRef.current) return;
+      reopenCreateAfterPermissionRef.current = false;
+      setCreateStep("contacts");
+      setShowCreate(true);
+      await loadDeviceContacts({ requestIfNeeded: false });
+    });
+    return () => sub.remove();
+  }, [loadDeviceContacts]);
+
+  const openCreateGroupModal = useCallback(async () => {
+    Keyboard.dismiss();
+    setContactSearch("");
+    setCreateStep("contacts");
+    setContactsError("");
+    setContactsDenied(false);
+    setContactsLoading(true);
+    setShowCreate(true);
+
+    if (Platform.OS === "web") {
+      setContactsLoading(false);
+      setContactsError("Contacts are only available on the mobile app.");
+      return;
+    }
+
+    try {
+      const existing = await Contacts.getPermissionsAsync();
+      if (existing.status === "granted") {
+        const mapped = await fetchContactsList();
+        setDeviceContacts(mapped);
+        setContactsDenied(false);
+      } else {
+        // Stay on this screen — user taps Allow Contacts for the system prompt
+        setContactsDenied(true);
+        setDeviceContacts([]);
+      }
+    } catch (err) {
+      setContactsDenied(true);
+      setContactsError(getErrorMessage(err, "Could not check contacts permission."));
+    } finally {
+      setContactsLoading(false);
+    }
+  }, [fetchContactsList]);
+
+  const closeCreateGroupModal = useCallback(() => {
+    Keyboard.dismiss();
+    setShowCreate(false);
+    setContactSearch("");
+    setCreateStep("contacts");
+    reopenCreateAfterPermissionRef.current = false;
+  }, []);
+
+  const filteredDeviceContacts = useMemo(() => {
+    const q = contactSearch.trim().toLowerCase();
+    if (!q) return deviceContacts;
+    return deviceContacts.filter(
+      (c) =>
+        c.name.toLowerCase().includes(q) ||
+        c.email.toLowerCase().includes(q) ||
+        c.phone.toLowerCase().includes(q)
+    );
+  }, [deviceContacts, contactSearch]);
+
+  const filteredGroupsForPicker = useMemo(() => {
+    const q = contactSearch.trim().toLowerCase();
+    const active = groups.filter((g) => !g.isArchived);
+    if (!q) return active.slice(0, 8);
+    return active
+      .filter((g) => g.name?.toLowerCase().includes(q) || g.description?.toLowerCase().includes(q))
+      .slice(0, 8);
+  }, [groups, contactSearch]);
+
+  const isContactSelected = useCallback(
+    (contact) =>
+      newGroup.members.some(
+        (m) =>
+          (m.contactId && m.contactId === contact.id) ||
+          (contact.email && m.email && m.email.toLowerCase() === contact.email.toLowerCase()) ||
+          (m.name === contact.name && (m.phone || "") === (contact.phone || ""))
+      ),
+    [newGroup.members]
+  );
+
+  const toggleContactMember = useCallback((contact) => {
+    setNewGroup((prev) => {
+      const selected = prev.members.some(
+        (m) =>
+          (m.contactId && m.contactId === contact.id) ||
+          (contact.email && m.email && m.email.toLowerCase() === contact.email.toLowerCase()) ||
+          (m.name === contact.name && (m.phone || "") === (contact.phone || ""))
+      );
+      if (selected) {
+        return {
+          ...prev,
+          members: prev.members.filter(
+            (m) =>
+              !(
+                (m.contactId && m.contactId === contact.id) ||
+                (contact.email && m.email && m.email.toLowerCase() === contact.email.toLowerCase()) ||
+                (m.name === contact.name && (m.phone || "") === (contact.phone || ""))
+              )
+          ),
+        };
+      }
+      return {
+        ...prev,
+        members: [
+          ...prev.members,
+          {
+            contactId: contact.id,
+            name: contact.name,
+            email: contact.email || "",
+            phone: contact.phone || "",
+            imageUri: contact.imageUri || null,
+          },
+        ],
+      };
+    });
+  }, []);
+
   const searchDebounceRef = useRef(null);
   const handledShareIdRef = useRef("");
   const handledGroupIdRef = useRef("");
@@ -2556,7 +4663,12 @@ export default function TricountPage() {
     } catch {}
   }, [rawPrefill, openCreateGroupModal]);
 
-  useEffect(() => { SystemUI.setBackgroundColorAsync("#050a16"); }, []);
+  useEffect(() => { SystemUI.setBackgroundColorAsync("#000000"); }, []);
+
+  useEffect(() => {
+    if (!selectedGroup) return;
+    loadDeviceContacts({ requestIfNeeded: false }).catch(() => {});
+  }, [selectedGroup, loadDeviceContacts]);
 
   useEffect(() => {
     if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
@@ -2577,6 +4689,437 @@ export default function TricountPage() {
   }, [groups, debouncedQuery, showArchived]);
 
   const archivedCount = useMemo(() => groups.filter((g) => g.isArchived).length, [groups]);
+  const hasActiveGroups = useMemo(
+    () => groups.some((g) => !g.isArchived),
+    [groups]
+  );
+
+  const homeBalanceSummary = useMemo(() => {
+    const active = groups.filter((g) => !g.isArchived);
+    const byCurrency = {};
+    active.forEach((g) => {
+      const cur = g.currency || "INR";
+      if (!byCurrency[cur]) byCurrency[cur] = { get: 0, pay: 0, count: 0 };
+      byCurrency[cur].count += 1;
+      const bal = Number(g.yourBalance) || 0;
+      if (bal > 0.01) byCurrency[cur].get += bal;
+      else if (bal < -0.01) byCurrency[cur].pay += Math.abs(bal);
+    });
+
+    const currencyRank = (code) => {
+      if (code === "INR") return 0;
+      if (code === "USD") return 1;
+      return 2;
+    };
+
+    const rows = Object.entries(byCurrency)
+      .map(([currency, row]) => ({
+        currency,
+        willGet: Math.round(row.get * 100) / 100,
+        needPay: Math.round(row.pay * 100) / 100,
+        count: row.count,
+      }))
+      .sort((a, b) => {
+        const ta = a.willGet + a.needPay;
+        const tb = b.willGet + b.needPay;
+        if (tb !== ta) return tb - ta;
+        if (b.count !== a.count) return b.count - a.count;
+        return currencyRank(a.currency) - currencyRank(b.currency);
+      });
+
+    const getRows = rows.filter((r) => r.willGet >= 0.01);
+    const payRows = rows.filter((r) => r.needPay >= 0.01);
+    const netRows = rows
+      .map((r) => ({
+        currency: r.currency,
+        netGet: Math.max(0, Math.round((r.willGet - r.needPay) * 100) / 100),
+        netPay: Math.max(0, Math.round((r.needPay - r.willGet) * 100) / 100),
+      }))
+      .filter((r) => r.netGet >= 0.01 || r.netPay >= 0.01);
+
+    const primary = rows[0]?.currency || "INR";
+    const willGetTotal = getRows.reduce((s, r) => s + r.willGet, 0);
+    const needPayTotal = payRows.reduce((s, r) => s + r.needPay, 0);
+    const settled = getRows.length === 0 && payRows.length === 0;
+
+    let overallText = "All settled up!";
+    if (!settled) {
+      const getLabel = formatMultiCurrencyAmounts(
+        netRows.filter((r) => r.netGet >= 0.01),
+        "netGet",
+        primary
+      );
+      const payLabel = formatMultiCurrencyAmounts(
+        netRows.filter((r) => r.netPay >= 0.01),
+        "netPay",
+        primary
+      );
+      const hasGet = netRows.some((r) => r.netGet >= 0.01);
+      const hasPay = netRows.some((r) => r.netPay >= 0.01);
+      if (hasGet && hasPay) overallText = `Overall · get ${getLabel} · pay ${payLabel}`;
+      else if (hasGet) overallText = `Overall, you will get ${getLabel}`;
+      else overallText = `Overall, you need to pay ${payLabel}`;
+    }
+
+    return {
+      currency: primary,
+      currencies: rows.map((r) => r.currency),
+      rows,
+      getRows,
+      payRows,
+      willGet: Math.round(willGetTotal * 100) / 100,
+      needPay: Math.round(needPayTotal * 100) / 100,
+      willGetLabel: formatMultiCurrencyAmounts(getRows, "willGet", primary),
+      needPayLabel: formatMultiCurrencyAmounts(payRows, "needPay", primary),
+      multiCurrency: rows.length > 1,
+      settled,
+      overallText,
+    };
+  }, [groups]);
+
+  useEffect(() => {
+    const codes = homeBalanceSummary.currencies || [];
+    if (!codes.length) {
+      if (homeBalanceCurrency !== "INR") setHomeBalanceCurrency("INR");
+      return;
+    }
+    if (!codes.includes(homeBalanceCurrency)) {
+      setHomeBalanceCurrency(homeBalanceSummary.currency || codes[0]);
+    }
+  }, [homeBalanceSummary, homeBalanceCurrency]);
+
+  const homeBalanceView = useMemo(() => {
+    const code = homeBalanceCurrency || homeBalanceSummary.currency || "INR";
+    const row =
+      (homeBalanceSummary.rows || []).find((r) => r.currency === code) || {
+        currency: code,
+        willGet: 0,
+        needPay: 0,
+      };
+    const net = Math.round((row.willGet - row.needPay) * 100) / 100;
+    const settled = row.willGet < 0.01 && row.needPay < 0.01;
+    let overallText = "All settled up!";
+    if (!settled) {
+      overallText =
+        net >= 0
+          ? `Overall, you will get ${formatCurrency(net, code)}`
+          : `Overall, you need to pay ${formatCurrency(Math.abs(net), code)}`;
+    }
+    return {
+      currency: code,
+      willGet: row.willGet,
+      needPay: row.needPay,
+      settled,
+      overallText,
+      willGetLabel: formatCurrency(row.willGet, code),
+      needPayLabel: formatCurrency(row.needPay, code),
+    };
+  }, [homeBalanceSummary, homeBalanceCurrency]);
+
+  const homeGetRows = useMemo(() => {
+    const myId = String(backendUser?._id || backendUser?.id || "");
+    const rows = [];
+    groups
+      .filter((g) => !g.isArchived)
+      .forEach((g) => {
+        const currency = g.currency || "INR";
+        const fromApi = Array.isArray(g.youGetFrom) ? g.youGetFrom : null;
+        if (fromApi) {
+          fromApi.forEach((d, i) => {
+            const amount = Number(d.amount) || 0;
+            if (amount < 0.01) return;
+            rows.push({
+              key: `get-${g._id}-${d.userId || i}`,
+              groupId: g._id,
+              groupName: g.name || "Group",
+              shareId: g.shareId,
+              currency,
+              userId: String(d.userId || ""),
+              name: d.name || "Member",
+              amount,
+            });
+          });
+          return;
+        }
+        // Fallback when list payload has no debt breakdown: show group net only.
+        const bal = Number(g.yourBalance) || 0;
+        if (bal > 0.01) {
+          const other = (g.members || []).find((m) => String(m.userId) !== myId);
+          rows.push({
+            key: `get-fallback-${g._id}`,
+            groupId: g._id,
+            groupName: g.name || "Group",
+            shareId: g.shareId,
+            currency,
+            userId: String(other?.userId || ""),
+            name: other?.name || "Member",
+            amount: bal,
+          });
+        }
+      });
+    return rows.sort((a, b) => b.amount - a.amount);
+  }, [groups, backendUser]);
+
+  const homePayRows = useMemo(() => {
+    const myId = String(backendUser?._id || backendUser?.id || "");
+    const rows = [];
+    groups
+      .filter((g) => !g.isArchived)
+      .forEach((g) => {
+        const currency = g.currency || "INR";
+        const fromApi = Array.isArray(g.youPayTo) ? g.youPayTo : null;
+        if (fromApi) {
+          fromApi.forEach((d, i) => {
+            const amount = Number(d.amount) || 0;
+            if (amount < 0.01) return;
+            rows.push({
+              key: `pay-${g._id}-${d.userId || i}`,
+              groupId: g._id,
+              groupName: g.name || "Group",
+              shareId: g.shareId,
+              currency,
+              userId: String(d.userId || ""),
+              name: d.name || "Member",
+              amount,
+            });
+          });
+          return;
+        }
+        const bal = Number(g.yourBalance) || 0;
+        if (bal < -0.01) {
+          const other = (g.members || []).find((m) => String(m.userId) !== myId);
+          rows.push({
+            key: `pay-fallback-${g._id}`,
+            groupId: g._id,
+            groupName: g.name || "Group",
+            shareId: g.shareId,
+            currency,
+            userId: String(other?.userId || ""),
+            name: other?.name || "Member",
+            amount: Math.abs(bal),
+          });
+        }
+      });
+    return rows.sort((a, b) => b.amount - a.amount);
+  }, [groups, backendUser]);
+
+  const handleHomeMarkReceived = useCallback(async (row) => {
+    if (!row?.groupId || !row?.userId || !(row.amount > 0)) return;
+    const myId = String(backendUser?._id || backendUser?.id || "");
+    if (!myId) return;
+    setHomeSettlingKey(row.key);
+    try {
+      await addSettlementAPI(row.groupId, {
+        fromUserId: row.userId,
+        toUserId: myId,
+        amount: row.amount,
+      });
+      await fetchGroups();
+      showLocalNotification({
+        title: "Marked as Received",
+        body: `Received ${formatCurrency(row.amount, row.currency)} from ${row.name}`,
+        channelId: "groups",
+      }).catch(() => {});
+    } catch (err) {
+      Alert.alert("Error", getErrorMessage(err, "Failed to mark as received"));
+    } finally {
+      setHomeSettlingKey("");
+    }
+  }, [backendUser, fetchGroups]);
+
+  const handleHomeSettlePay = useCallback(async (row) => {
+    if (!row?.groupId || !row?.userId || !(row.amount > 0)) return;
+    const myId = String(backendUser?._id || backendUser?.id || "");
+    if (!myId) return;
+    setHomeSettlingKey(row.key);
+    try {
+      await addSettlementAPI(row.groupId, {
+        fromUserId: myId,
+        toUserId: row.userId,
+        amount: row.amount,
+      });
+      await fetchGroups();
+      showLocalNotification({
+        title: "Settled Up",
+        body: `Marked ${formatCurrency(row.amount, row.currency)} paid to ${row.name}`,
+        channelId: "groups",
+      }).catch(() => {});
+    } catch (err) {
+      Alert.alert("Error", getErrorMessage(err, "Failed to settle up"));
+    } finally {
+      setHomeSettlingKey("");
+    }
+  }, [backendUser, fetchGroups]);
+
+  const handleHomeSendReminder = useCallback((row) => {
+    if (!row?.shareId) {
+      Alert.alert("Reminder", "This group cannot be shared right now.");
+      return;
+    }
+    Alert.alert(
+      "Reminder",
+      `Remind ${row.name} to pay ${formatCurrency(row.amount, row.currency)}?`,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Share",
+          onPress: () => {
+            shareTricountGroupInvite({
+              title: row.groupName,
+              groupName: row.groupName,
+              shareId: row.shareId,
+            }).catch(() => {});
+          },
+        },
+      ]
+    );
+  }, []);
+
+  const groupListSubtitle = useCallback((g) => {
+    const expenseCount = g.expenseCount || (g.expenses || []).length;
+    if (!expenseCount) return "No expenses added yet";
+    const bal = Number(g.yourBalance) || 0;
+    if (bal > 0.01) return `You will get ${formatCurrency(bal, g.currency || "INR")}`;
+    if (bal < -0.01) return `You need to pay ${formatCurrency(Math.abs(bal), g.currency || "INR")}`;
+    return "All settled up!";
+  }, []);
+
+  const homeHistorySections = useMemo(() => {
+    const myId = String(backendUser?._id || backendUser?.id || "");
+    const memberName = (g, userId, fallback = "") => {
+      const id = String(userId || "");
+      if (id && myId && id === myId) return "You";
+      const hit = (g.members || []).find((m) => String(m.userId || m._id || "") === id);
+      return hit?.name || fallback || "Member";
+    };
+    const monthTitle = (d) => {
+      try {
+        return new Date(d).toLocaleDateString(undefined, { month: "long", year: "numeric" });
+      } catch {
+        return "History";
+      }
+    };
+    const stampLabel = (d) => {
+      try {
+        const date = new Date(d);
+        if (Number.isNaN(date.getTime())) return "";
+        const day = date.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+        const time = date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }).toLowerCase();
+        return `${day}, ${time}`;
+      } catch {
+        return "";
+      }
+    };
+
+    const items = [];
+    groups.forEach((g) => {
+      if (g?.isArchived) return;
+      const groupName = g.name || "Group";
+      const currency = g.currency || "INR";
+
+      (g.settlements || []).forEach((s, i) => {
+        const fromId = String(s.fromUserId || "");
+        const toId = String(s.toUserId || "");
+        const amount = Number(s.amount) || 0;
+        const when = s.createdAt || s.settledAt || s.date;
+        if (!(amount > 0)) return;
+        // Include settlements that involve me (either direction).
+        const involvesMe = !!myId && (fromId === myId || toId === myId);
+        if (!involvesMe) return;
+
+        if (toId === myId && fromId !== myId) {
+          const fromName = memberName(g, fromId, s.fromName);
+          items.push({
+            id: `set-${g._id}-${s._id || i}`,
+            sort: new Date(when || 0).getTime() || 0,
+            month: monthTitle(when || Date.now()),
+            avatarName: fromName,
+            title: `${fromName} paid you in '${groupName}'`,
+            status: `Marked as Received ${formatCurrency(amount, currency)}`,
+            statusColor: "#22C55E",
+            timeLabel: stampLabel(when),
+            groupId: g._id,
+          });
+        } else if (fromId === myId && toId !== myId) {
+          const toName = memberName(g, toId, s.toName);
+          items.push({
+            id: `set-${g._id}-${s._id || i}`,
+            sort: new Date(when || 0).getTime() || 0,
+            month: monthTitle(when || Date.now()),
+            avatarName: "You",
+            title: `You paid ${toName} in '${groupName}'`,
+            status: `Settled ${formatCurrency(amount, currency)}`,
+            statusColor: "#22C55E",
+            timeLabel: stampLabel(when),
+            groupId: g._id,
+          });
+        }
+      });
+
+      (g.expenses || []).forEach((exp, i) => {
+        const paidById = String(exp.paidBy?.userId || exp.paidBy || "");
+        const iPaid = !!myId && paidById === myId;
+        const mySplit = (exp.splits || []).find((s) => String(s.userId) === myId);
+        const involved =
+          iPaid ||
+          !!mySplit ||
+          (!(exp.splits || []).length && !!myId); // equal-split fallback if splits omitted
+        if (myId && !involved) return;
+
+        const myShare = Number(mySplit?.amount);
+        const share = Number.isFinite(myShare)
+          ? myShare
+          : (exp.splits || []).length
+            ? (Number(exp.amount) || 0) / (exp.splits || []).length
+            : 0;
+        const paidAmt = iPaid ? Number(exp.amount) || 0 : 0;
+        const net = Math.round((paidAmt - share) * 100) / 100;
+        const when = exp.expenseDate || exp.date || exp.createdAt;
+        const payerName = iPaid ? "You" : memberName(g, paidById, exp.paidBy?.name);
+
+        let status = "";
+        let statusColor = "#22C55E";
+        if (Math.abs(net) < 0.01) {
+          status = "Settled";
+          statusColor = "#8E8E93";
+        } else if (net > 0) {
+          status = `You get back ${formatCurrency(net, currency)}`;
+          statusColor = "#22C55E";
+        } else {
+          status = `You need to pay ${formatCurrency(Math.abs(net), currency)}`;
+          statusColor = "#EF4444";
+        }
+
+        items.push({
+          id: `exp-${g._id}-${exp._id || i}`,
+          sort: new Date(when || 0).getTime() || 0,
+          month: monthTitle(when || Date.now()),
+          avatarName: payerName,
+          title: iPaid
+            ? `You added an expense in '${groupName}'`
+            : `${payerName} added an expense in '${groupName}'`,
+          status,
+          statusColor,
+          timeLabel: stampLabel(when),
+          groupId: g._id,
+        });
+      });
+    });
+
+    items.sort((a, b) => b.sort - a.sort);
+    const capped = items.slice(0, 80);
+    const sections = [];
+    const map = new Map();
+    capped.forEach((item) => {
+      if (!map.has(item.month)) {
+        const section = { title: item.month, data: [] };
+        map.set(item.month, section);
+        sections.push(section);
+      }
+      map.get(item.month).data.push(item);
+    });
+    return sections;
+  }, [groups, backendUser]);
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -2589,6 +5132,7 @@ export default function TricountPage() {
     setCreating(true);
     try {
       const creatorName = backendUser?.username || backendUser?.name || backendUser?.email || "User";
+      const myId = String(backendUser?._id || backendUser?.id || "");
 
       const data = await createGroupAPI({
         ...newGroup,
@@ -2599,17 +5143,472 @@ export default function TricountPage() {
           email: m.email || "",
         })),
       });
-      setGroups((prev) => [data.group || data.data || data, ...prev]);
+      const created = data.group || data.data || data;
+      setGroups((prev) => [created, ...prev]);
       closeCreateGroupModal();
-      setNewGroup({ name: "", description: "", currency: "USD", category: "general", members: [] });
+      setNewGroup({ name: "", description: "", currency: "INR", category: "general", members: [] });
       setMemberInput("");
       setMemberEmailInput("");
+      setCreateStep("contacts");
+      setDeviceContacts([]);
+      setQuickExp({
+        amount: "",
+        description: "",
+        categoryKey: "",
+        categoryEmoji: "",
+        paidByUserId: myId,
+        paidByMode: "single",
+        paidByAmounts: {},
+        splitMethod: "equal",
+        splitAmongUserIds: [],
+        exactSplits: {},
+        sharesSplits: {},
+        percentageSplits: {},
+      });
+      setQuickExpDraft({ description: "", categoryKey: "" });
+      setSplitDraft(emptySplitDraft());
+      setPaidByDraft({ mode: "single", selectedId: myId, amounts: {} });
+      setPaidByStep("pick");
+      setShowQuickPaidBy(false);
+      setShowExpenseForSheet(false);
+      setShowHowToSplit(false);
+      setPostCreateGroup(created);
     } catch (err) {
       Alert.alert("Error", getErrorMessage(err, "Failed to create group"));
     } finally {
       setCreating(false);
     }
   };
+
+  const closePostCreateExpense = useCallback(() => {
+    const g = postCreateGroup;
+    setPostCreateGroup(null);
+    setShowQuickPaidBy(false);
+    setPaidByStep("pick");
+    setShowExpenseForSheet(false);
+    setShowHowToSplit(false);
+    setQuickExpDraft({ description: "", categoryKey: "" });
+    setSplitDraft(emptySplitDraft());
+    setPaidByDraft({ mode: "single", selectedId: "", amounts: {} });
+    setQuickExp({
+      amount: "",
+      description: "",
+      categoryKey: "",
+      categoryEmoji: "",
+      paidByUserId: "",
+      paidByMode: "single",
+      paidByAmounts: {},
+      splitMethod: "equal",
+      splitAmongUserIds: [],
+      exactSplits: {},
+      sharesSplits: {},
+      percentageSplits: {},
+    });
+    if (g) setSelectedGroup(g);
+  }, [postCreateGroup]);
+
+  const setPostCreateCurrency = useCallback(async (code) => {
+    const next = code === "USD" ? "USD" : "INR";
+    setNewGroup((prev) => ({ ...prev, currency: next }));
+    setPostCreateGroup((prev) => (prev ? { ...prev, currency: next } : prev));
+    if (!postCreateGroup?._id) return;
+    try {
+      const res = await updateGroupAPI(postCreateGroup._id, { currency: next });
+      if (res?.group) {
+        setPostCreateGroup((prev) =>
+          prev
+            ? {
+                ...prev,
+                ...res.group,
+                currency: res.group.currency || next,
+              }
+            : prev
+        );
+      }
+    } catch {
+      // Keep local selection even if persist fails.
+    }
+  }, [postCreateGroup?._id]);
+
+  const openExpenseForSheet = useCallback(() => {
+    setQuickExpDraft({
+      description: quickExp.description || "",
+      categoryKey: quickExp.categoryKey || "",
+    });
+    setShowExpenseForSheet(true);
+  }, [quickExp.description, quickExp.categoryKey]);
+
+  const openWhoPaidSheet = useCallback(() => {
+    const myId = String(backendUser?._id || backendUser?.id || "");
+    const ids = postCreateMembers.map((m) => m.id);
+    const mode = quickExp.paidByMode === "multiple" ? "multiple" : "single";
+    setPaidByDraft({
+      mode,
+      selectedId: String(quickExp.paidByUserId || myId),
+      amounts: {
+        ...Object.fromEntries(ids.map((id) => [id, ""])),
+        ...(quickExp.paidByAmounts || {}),
+      },
+    });
+    setPaidByStep(mode === "multiple" ? "multiple" : "pick");
+    setShowQuickPaidBy(true);
+  }, [backendUser, postCreateMembers, quickExp.paidByMode, quickExp.paidByUserId, quickExp.paidByAmounts]);
+
+  const confirmWhoPaidSheet = useCallback(() => {
+    if (paidByStep === "multiple" || paidByDraft.mode === "multiple") {
+      const amount = parseFloat(quickExp.amount) || 0;
+      const added = postCreateMembers.reduce(
+        (s, m) => s + (parseFloat(paidByDraft.amounts[m.id]) || 0),
+        0
+      );
+      if (!postCreateMembers.some((m) => parseFloat(paidByDraft.amounts[m.id]) > 0)) {
+        Alert.alert("Enter amounts", "Add how much each person paid.");
+        return;
+      }
+      if (amount > 0 && Math.abs(added - amount) > 0.05) {
+        Alert.alert(
+          "Amounts don't match",
+          `Paid total ${added.toFixed(2)} must equal expense ${amount.toFixed(2)}.`
+        );
+        return;
+      }
+      const firstPayer =
+        postCreateMembers.find((m) => parseFloat(paidByDraft.amounts[m.id]) > 0)?.id ||
+        paidByDraft.selectedId;
+      setQuickExp((p) => ({
+        ...p,
+        paidByMode: "multiple",
+        paidByAmounts: { ...paidByDraft.amounts },
+        paidByUserId: firstPayer,
+      }));
+    } else {
+      if (!paidByDraft.selectedId) {
+        Alert.alert("Who paid?", "Select who paid for this expense.");
+        return;
+      }
+      setQuickExp((p) => ({
+        ...p,
+        paidByMode: "single",
+        paidByUserId: paidByDraft.selectedId,
+        paidByAmounts: {},
+      }));
+    }
+    setShowQuickPaidBy(false);
+    setPaidByStep("pick");
+    Keyboard.dismiss();
+  }, [paidByStep, paidByDraft, quickExp.amount, postCreateMembers]);
+
+  const confirmExpenseForSheet = useCallback(() => {
+    const chip = QUICK_EXPENSE_CATEGORIES.find((c) => c.key === quickExpDraft.categoryKey);
+    const desc = quickExpDraft.description.trim() || chip?.label || "";
+    if (!desc) {
+      Alert.alert("Description required", "Tell us what this expense is for.");
+      return;
+    }
+    setQuickExp((p) => ({
+      ...p,
+      description: desc,
+      categoryKey: quickExpDraft.categoryKey || "",
+      categoryEmoji: chip?.emoji || "",
+    }));
+    setShowExpenseForSheet(false);
+    Keyboard.dismiss();
+  }, [quickExpDraft]);
+
+  const openHowToSplit = useCallback(() => {
+    const ids = postCreateMembers.map((m) => m.id);
+    const prevIds = quickExp.splitAmongUserIds?.length ? quickExp.splitAmongUserIds : ids;
+    setSplitDraft({
+      method: quickExp.splitMethod || "equal",
+      selectedIds: prevIds.filter((id) => ids.includes(id)),
+      exact: {
+        ...Object.fromEntries(ids.map((id) => [id, ""])),
+        ...(quickExp.exactSplits || {}),
+      },
+      shares: {
+        ...Object.fromEntries(ids.map((id) => [id, "0"])),
+        ...(quickExp.sharesSplits || {}),
+      },
+      percentage: {
+        ...Object.fromEntries(ids.map((id) => [id, ""])),
+        ...(quickExp.percentageSplits || {}),
+      },
+    });
+    setShowHowToSplit(true);
+  }, [postCreateMembers, quickExp]);
+
+  const confirmHowToSplit = useCallback(() => {
+    const method = splitDraft.method || "equal";
+    if (method === "equal") {
+      if (!splitDraft.selectedIds.length) {
+        Alert.alert("Select people", "Pick at least one person to split with.");
+        return;
+      }
+    }
+    if (method === "exact") {
+      const total = splitDraft.selectedIds.reduce(
+        (s, id) => s + (parseFloat(splitDraft.exact[id]) || 0),
+        0
+      );
+      const amount = parseFloat(quickExp.amount) || 0;
+      if (amount > 0 && Math.abs(total - amount) > 0.05) {
+        Alert.alert("Amounts don't match", `Entered ${total.toFixed(2)} but expense is ${amount.toFixed(2)}.`);
+        return;
+      }
+      if (!splitDraft.selectedIds.some((id) => parseFloat(splitDraft.exact[id]) > 0)) {
+        Alert.alert("Enter amounts", "Add an amount for at least one person.");
+        return;
+      }
+    }
+    if (method === "shares") {
+      const totalShares = splitDraft.selectedIds.reduce(
+        (s, id) => s + (parseFloat(splitDraft.shares[id]) || 0),
+        0
+      );
+      if (totalShares <= 0) {
+        Alert.alert("Add shares", "Give at least one person a share.");
+        return;
+      }
+    }
+    if (method === "percentage") {
+      const totalPct = splitDraft.selectedIds.reduce(
+        (s, id) => s + (parseFloat(splitDraft.percentage[id]) || 0),
+        0
+      );
+      if (Math.abs(totalPct - 100) > 0.5) {
+        Alert.alert("Percentages must total 100%", `Currently ${totalPct.toFixed(1)}%.`);
+        return;
+      }
+    }
+
+    const activeIds =
+      method === "equal"
+        ? splitDraft.selectedIds
+        : splitDraft.selectedIds.length
+          ? splitDraft.selectedIds
+          : postCreateMembers.map((m) => m.id);
+
+    setQuickExp((p) => ({
+      ...p,
+      splitMethod: method,
+      splitAmongUserIds: activeIds,
+      exactSplits: { ...splitDraft.exact },
+      sharesSplits: { ...splitDraft.shares },
+      percentageSplits: { ...splitDraft.percentage },
+    }));
+    setShowHowToSplit(false);
+    Keyboard.dismiss();
+  }, [splitDraft, quickExp.amount, postCreateMembers]);
+
+  const buildQuickSplitsForAmount = useCallback((portionAmount, totalAmount) => {
+    let method = quickExp.splitMethod || "equal";
+    const members = postCreateGroup?.members || [];
+    const myId = String(backendUser?._id || backendUser?.id || "");
+    const paidBy = String(quickExp.paidByUserId || myId);
+    const allIds = members
+      .map((m) => String(m.userId || m._id || m.name || ""))
+      .filter(Boolean);
+    const fallbackIds = allIds.length ? [...new Set(allIds)] : [paidBy];
+    let ids =
+      quickExp.splitAmongUserIds?.length
+        ? quickExp.splitAmongUserIds.filter((id) => fallbackIds.includes(id))
+        : fallbackIds;
+    if (!ids.length) ids = fallbackIds;
+
+    let splits = [];
+    if (method === "equal") {
+      splits = ids.map((userId) => ({ userId }));
+    } else if (method === "exact") {
+      const scale = totalAmount > 0 ? portionAmount / totalAmount : 0;
+      splits = ids.map((userId) => ({
+        userId,
+        amount: Math.round((parseFloat(quickExp.exactSplits?.[userId] || "0") || 0) * scale * 100) / 100,
+      }));
+      const sumExact = splits.reduce((sum, s) => sum + s.amount, 0);
+      const drift = Math.round((portionAmount - sumExact) * 100) / 100;
+      if (splits.length && Math.abs(drift) >= 0.01) {
+        splits[0] = { ...splits[0], amount: Math.round((splits[0].amount + drift) * 100) / 100 };
+      }
+    } else if (method === "percentage") {
+      splits = ids.map((userId) => ({
+        userId,
+        percentage: parseFloat(quickExp.percentageSplits?.[userId] || "0") || 0,
+      }));
+    } else if (method === "shares") {
+      const rawShares = ids.map((userId) => ({
+        userId,
+        shares: parseInt(quickExp.sharesSplits?.[userId] || "0", 10) || 0,
+      }));
+      const totalShares = rawShares.reduce((s, r) => s + r.shares, 0);
+      if (totalShares <= 0) {
+        return { error: "Give at least one person a share." };
+      }
+      splits = rawShares.map((r) => ({
+        userId: r.userId,
+        amount: Math.round((r.shares / totalShares) * portionAmount * 100) / 100,
+      }));
+      method = "exact";
+    }
+    return { method, splits, ids };
+  }, [quickExp, postCreateGroup, backendUser]);
+
+  const handleQuickAddExpense = useCallback(async () => {
+    if (!postCreateGroup?._id) return;
+    const amount = parseFloat(quickExp.amount);
+    if (!quickExp.amount || Number.isNaN(amount) || amount <= 0) {
+      return Alert.alert("Amount required", "Enter an amount to split.");
+    }
+    if (!quickExp.description.trim()) {
+      return Alert.alert("Description required", "What is this expense for?");
+    }
+    const myId = String(backendUser?._id || backendUser?.id || "");
+
+    const multiPayers =
+      quickExp.paidByMode === "multiple"
+        ? postCreateMembers
+            .map((m) => ({ userId: m.id, amount: parseFloat(quickExp.paidByAmounts?.[m.id]) || 0 }))
+            .filter((p) => p.amount > 0)
+        : [];
+
+    if (quickExp.paidByMode === "multiple") {
+      if (!multiPayers.length) {
+        return Alert.alert("Who paid?", "Enter how much each person paid.");
+      }
+      const paidSum = multiPayers.reduce((s, p) => s + p.amount, 0);
+      if (Math.abs(paidSum - amount) > 0.05) {
+        return Alert.alert(
+          "Paid amounts don't match",
+          `Paid total ${paidSum.toFixed(2)} must equal ${amount.toFixed(2)}.`
+        );
+      }
+    } else if (!String(quickExp.paidByUserId || myId)) {
+      return Alert.alert("Who paid?", "Select who paid for this expense.");
+    }
+
+    if (quickExp.splitMethod === "exact") {
+      const sumExact = (quickExp.splitAmongUserIds?.length
+        ? quickExp.splitAmongUserIds
+        : postCreateMembers.map((m) => m.id)
+      ).reduce((s, id) => s + (parseFloat(quickExp.exactSplits?.[id]) || 0), 0);
+      if (Math.abs(sumExact - amount) > 0.05) {
+        return Alert.alert(
+          "Amounts don't match",
+          `Split total ${sumExact.toFixed(2)} must equal ${amount.toFixed(2)}.`
+        );
+      }
+    }
+    if (quickExp.splitMethod === "percentage") {
+      const pctTotal = (quickExp.splitAmongUserIds?.length
+        ? quickExp.splitAmongUserIds
+        : postCreateMembers.map((m) => m.id)
+      ).reduce((s, id) => s + (parseFloat(quickExp.percentageSplits?.[id]) || 0), 0);
+      if (Math.abs(pctTotal - 100) > 0.5) {
+        return Alert.alert("Percentages must total 100%", `Currently ${pctTotal.toFixed(1)}%.`);
+      }
+    }
+    if (quickExp.splitMethod === "shares") {
+      const totalShares = (quickExp.splitAmongUserIds?.length
+        ? quickExp.splitAmongUserIds
+        : postCreateMembers.map((m) => m.id)
+      ).reduce((s, id) => s + (parseInt(quickExp.sharesSplits?.[id] || "0", 10) || 0), 0);
+      if (totalShares <= 0) {
+        return Alert.alert("Add shares", "Give at least one person a share.");
+      }
+    }
+
+    const chip = QUICK_EXPENSE_CATEGORIES.find((c) => c.key === quickExp.categoryKey);
+    const category = normalizeExpenseCategory(
+      chip?.api || inferExpenseCategoryFromText(quickExp.description, "")
+    );
+    const baseDesc = quickExp.description.trim();
+
+    const expenseChunks =
+      multiPayers.length > 0
+        ? multiPayers
+        : [{ userId: String(quickExp.paidByUserId || myId), amount }];
+
+    setQuickExpAdding(true);
+    try {
+      for (const chunk of expenseChunks) {
+        const built = buildQuickSplitsForAmount(chunk.amount, amount);
+        if (built.error) {
+          Alert.alert("Split issue", built.error);
+          return;
+        }
+        const desc =
+          expenseChunks.length > 1
+            ? `${baseDesc} (paid by ${postCreateMembers.find((m) => m.id === chunk.userId)?.shortName || "member"})`
+            : baseDesc;
+        await addExpenseAPI(postCreateGroup._id, {
+          description: desc,
+          amount: chunk.amount,
+          paidByUserId: chunk.userId,
+          splitMethod: built.method,
+          splits: built.splits,
+          category,
+        });
+      }
+      showLocalNotification({
+        title: "Expense Added",
+        body: `${baseDesc} · ${formatCurrency(amount, postCreateGroup.currency || "INR")}`,
+        channelId: "groups",
+      }).catch(() => {});
+      try {
+        const fresh = await getGroupByIdAPI(postCreateGroup._id);
+        const g = fresh?.group || fresh?.data || fresh || postCreateGroup;
+        const peopleCount =
+          (quickExp.splitAmongUserIds?.length
+            ? quickExp.splitAmongUserIds.length
+            : (g.members || postCreateGroup.members || []).length) || 1;
+        const currency = g.currency || postCreateGroup.currency || "INR";
+        setPostCreateGroup(null);
+        setShowQuickPaidBy(false);
+        setPaidByStep("pick");
+        setShowExpenseForSheet(false);
+        setShowHowToSplit(false);
+        setQuickExpDraft({ description: "", categoryKey: "" });
+        setSplitDraft(emptySplitDraft());
+        setPaidByDraft({ mode: "single", selectedId: "", amounts: {} });
+        setQuickExp({
+          amount: "",
+          description: "",
+          categoryKey: "",
+          categoryEmoji: "",
+          paidByUserId: "",
+          paidByMode: "single",
+          paidByAmounts: {},
+          splitMethod: "equal",
+          splitAmongUserIds: [],
+          exactSplits: {},
+          sharesSplits: {},
+          percentageSplits: {},
+        });
+        setSelectedGroup(null);
+        setExpenseSuccess({
+          group: g,
+          title: "Expense Added !",
+          subtitle: `${formatCurrency(amount, currency)} between ${peopleCount} ${peopleCount === 1 ? "person" : "people"}`,
+          footer: "All members notified",
+        });
+        fetchGroups();
+      } catch {
+        closePostCreateExpense();
+        fetchGroups();
+      }
+    } catch (err) {
+      Alert.alert("Could not add expense", getErrorMessage(err, "Something went wrong. Please try again."));
+    } finally {
+      setQuickExpAdding(false);
+    }
+  }, [
+    postCreateGroup,
+    quickExp,
+    backendUser,
+    postCreateMembers,
+    buildQuickSplitsForAmount,
+    closePostCreateExpense,
+    fetchGroups,
+  ]);
 
   const handleToggleFavorite = async (groupId) => {
     try {
@@ -2764,69 +5763,112 @@ export default function TricountPage() {
     })();
   }, [fetchGroups, isSignedIn, shareIdParam]);
 
+  const openQuickExpenseForGroup = useCallback((g) => {
+    if (!g?._id) return;
+    const myId = String(backendUser?._id || backendUser?.id || "");
+    setQuickExp({
+      amount: "",
+      description: "",
+      categoryKey: "",
+      categoryEmoji: "",
+      paidByUserId: myId,
+      paidByMode: "single",
+      paidByAmounts: {},
+      splitMethod: "equal",
+      splitAmongUserIds: [],
+      exactSplits: {},
+      sharesSplits: {},
+      percentageSplits: {},
+    });
+    setQuickExpDraft({ description: "", categoryKey: "" });
+    setSplitDraft(emptySplitDraft());
+    setPaidByDraft({ mode: "single", selectedId: myId, amounts: {} });
+    setPaidByStep("pick");
+    setShowQuickPaidBy(false);
+    setShowExpenseForSheet(false);
+    setShowHowToSplit(false);
+    setSelectedGroup(null);
+    setPostCreateGroup(g);
+  }, [backendUser]);
+
+  if (expenseSuccess) {
+    return (
+      <View style={{ flex: 1, backgroundColor: SUCCESS_GREEN }}>
+        <SplitSuccessOverlay
+          visible
+          mode="expense"
+          title={expenseSuccess.title}
+          subtitle={expenseSuccess.subtitle}
+          footer={expenseSuccess.footer}
+          onDone={() => {
+            const g = expenseSuccess.group;
+            setExpenseSuccess(null);
+            if (g) setSelectedGroup(g);
+          }}
+        />
+      </View>
+    );
+  }
+
   if (selectedGroup) {
     return (
-      <View style={{ flex: 1, backgroundColor: "#050a16" }}>
-      <SafeAreaView style={{ flex: 1 }} edges={["top"]}>
+      <View style={{ flex: 1, backgroundColor: CONTACTS_BG }}>
+        <StatusBar barStyle="light-content" backgroundColor="transparent" translucent />
         <GroupDetail
+          key={String(selectedGroup._id || selectedGroup.id || "group")}
           group={selectedGroup}
           onBack={() => { setSelectedGroup(null); fetchGroups(); }}
           currentUsername={backendUser?.username || backendUser?.email}
           backendUser={backendUser}
+          onQuickAddExpense={openQuickExpenseForGroup}
+          deviceContacts={deviceContacts}
+          loadDeviceContacts={loadDeviceContacts}
         />
-      </SafeAreaView>
       </View>
     );
   }
 
   return (
-    <View style={{ flex: 1, backgroundColor: "#050a16" }}>
-    <SafeAreaView style={{ flex: 1 }} edges={["top"]}>
+    <View style={{ flex: 1, backgroundColor: "#000" }}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: homeTab === "history" ? CONTACTS_BG : "transparent" }} edges={["top"]}>
+      {homeTab !== "history" ? (
       <LinearGradient
         pointerEvents="none"
         colors={[
-          "rgba(139,92,246,0.55)",
-          "rgba(139,92,246,0.22)",
-          "rgba(139,92,246,0)",
+            "rgba(0,186,242,0.55)",
+            "rgba(0,186,242,0.22)",
+            "rgba(0,186,242,0)",
         ]}
         locations={[0, 0.55, 1]}
         style={{ position: "absolute", top: 0, left: 0, right: 0, height: 190 }}
       />
-      {/* Header */}
-      {/* <View style={{ backgroundColor: "#050a16", paddingHorizontal: 16, paddingVertical: 14 }}>
-        <View style={{ flexDirection: "row", alignItems: "center" }}>
-          <TouchableOpacity onPress={() => router.back()} style={{ marginRight: 12, width: 36, height: 36, borderRadius: 18, backgroundColor: "rgba(255,255,255,0.1)", alignItems: "center", justifyContent: "center" }}>
-            <Ionicons name="arrow-back" size={20} color="white" />
-          </TouchableOpacity>
-          <View style={{ flex: 1 }}>
-            <Text style={{ color: "white", fontWeight: "700", fontSize: 18 }}>Split Bill</Text>
-            <Text style={{ color: "#9CA3AF", fontSize: 12 }}>Share expenses with your team</Text>
-          </View>
-          <TouchableOpacity onPress={openCreateGroupModal}
-            style={{ backgroundColor: "#9AEA62", paddingHorizontal: 14, paddingVertical: 8, borderRadius: 12 }}>
-            <Text style={{ color: "#081126", fontWeight: "700", fontSize: 13 }}>+ Group</Text>
-          </TouchableOpacity>
-        </View>
+      ) : null}
 
-        {groups.length > 0 && (
-          <View style={{ flexDirection: "row", gap: 10, marginTop: 12 }}>
-            <View style={{ flex: 1, backgroundColor: "rgba(255,255,255,0.08)", borderRadius: 12, padding: 12 }}>
-              <Text style={{ color: "#9CA3AF", fontSize: 11 }}>GROUPS</Text>
-              <Text className="font-extrabold" style={{ color: "white", fontWeight: "700", fontSize: 26, marginTop: 2 }}>{groups.length}</Text>
-            </View>
-            <View style={{ flex: 1, backgroundColor: "rgba(255,255,255,0.08)", borderRadius: 12, padding: 12 }}>
-              <Text style={{ color: "#9CA3AF", fontSize: 11 }}>TOTAL TRACKED</Text>
-              <Text className="font-extrabold" style={{ color: "#9AEA62", fontWeight: "700", fontSize: 26, marginTop: 2 }}>
-                ${totalSpent.toFixed(2)}
+      {homeTab === "history" ? (
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 8,
+            paddingHorizontal: 16,
+            paddingTop: 8,
+            paddingBottom: 10,
+            backgroundColor: CONTACTS_BG,
+          }}
+        >
+          <TouchableOpacity
+            onPress={() => setHomeTab("groups")}
+            hitSlop={12}
+            style={{ width: 40, height: 40, alignItems: "center", justifyContent: "center", marginLeft: -6 }}
+          >
+            <Ionicons name="arrow-back" size={24} color="#fff" />
+          </TouchableOpacity>
+          <Text style={{ flex: 1, color: "#fff", fontFamily: FONT.heading, fontSize: 28, lineHeight: 34 }} numberOfLines={1}>
+            Recent History
               </Text>
             </View>
-          </View>
-        )}
-      </View> */}
-
-
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16, paddingVertical: 14 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+      ) : (
+        <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingVertical: 14, gap: 12 }}>
           <TouchableOpacity
             onPress={() => goBackTo(router, backTo, BACK_TO_HOME)}
             style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: "rgba(255,255,255,0.1)", alignItems: "center", justifyContent: "center" }}
@@ -2834,103 +5876,15 @@ export default function TricountPage() {
             <Ionicons name="arrow-back" size={20} color="#EFC18F" />
           </TouchableOpacity>
           <View>
-            <Text style={{ color: "#EFC18F", fontWeight: "600", fontSize: 20 }}>Flash's</Text>
-            <Text style={{ color: "#EFC18F", fontWeight: "800", fontSize: 30, lineHeight: 34 }}>Bill Splitter</Text>
-          </View>
-        </View>
-
-        <View style={{ alignItems: "center", gap: 6 }}>
-          <Image
-            source={{
-              uri: backendUser?.profilePicture ||
-                `https://api.dicebear.com/9.x/adventurer/png?seed=${encodeURIComponent(backendUser?.username || backendUser?.email || "user")}&size=80&backgroundColor=b6e3f4`,
-            }}
-            style={{
-              width: 52,
-              height: 52,
-              borderRadius: 26,
-              borderWidth: 2,
-              borderColor: "#EFC18F",
-              backgroundColor: "#1F2937",
-            }}
-          />
-          <Text style={{ color: "white", fontWeight: "600", fontSize: 13 }} numberOfLines={1}>
-            {backendUser?.fullname || backendUser?.username || backendUser?.email?.split("@")[0] || "You"}
-          </Text>
-        </View>
-      </View>
-
-      {/* Join Group Banner */}
-      <View style={{ paddingHorizontal: 16, paddingBottom: 10 }}>
-        <TouchableOpacity
-          onPress={() => { setJoinTab("scan"); resetJoinScanner(); setJoinUrl(""); setShowJoin(true); }}
-          style={{ flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: "rgba(154,234,98,0.1)", borderWidth: 1, borderColor: "rgba(154,234,98,0.3)", borderRadius: 14, paddingHorizontal: 16, paddingVertical: 12 }}
-        >
-          <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: "#9AEA62", alignItems: "center", justifyContent: "center" }}>
-            <Ionicons name="qr-code-outline" size={20} color="#081126" />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={{ color: "#9AEA62", fontWeight: "700", fontSize: 14 }}>Join a Group</Text>
-            <Text style={{ color: "#64748b", fontSize: 12, marginTop: 1 }}>Scan QR code, upload image, or paste link</Text>
-          </View>
-          <Ionicons name="chevron-forward" size={18} color="#9AEA62" />
-        </TouchableOpacity>
-      </View>
-
-      {/* Global balance summary */}
-      {groups.filter((g) => !g.isArchived).length > 0 && (
-        <View style={{ marginHorizontal: 16, marginBottom: 10, flexDirection: "row", gap: 10 }}>
-          <View style={{ flex: 1, backgroundColor: "#0f172a", borderRadius: 14, padding: 14, borderWidth: 1, borderColor: "#1e293b" }}>
-            <Text style={{ color: "#64748b", fontSize: 11, fontWeight: "700" }}>GROUPS</Text>
-            <Text style={{ color: "#f1f5f9", fontWeight: "800", fontSize: 24, marginTop: 2 }}>{groups.filter((g) => !g.isArchived).length}</Text>
-          </View>
-          <View style={{ flex: 1, backgroundColor: "#0f172a", borderRadius: 14, padding: 14, borderWidth: 1, borderColor: "#1e293b" }}>
-            <Text style={{ color: "#64748b", fontSize: 11, fontWeight: "700" }}>TOTAL TRACKED</Text>
-            <Text style={{ color: "#9AEA62", fontWeight: "800", fontSize: 20, marginTop: 2 }} numberOfLines={2}>
-              {trackedTotalsLabel}
-            </Text>
+            <Text style={{ color: "#EFC18F", fontFamily: FONT.headingSemi, fontSize: 20 }}>Flash's</Text>
+            <Text style={{ color: "#EFC18F", fontFamily: FONT.heading, fontSize: 30, lineHeight: 34 }}>Bill Splitter</Text>
           </View>
         </View>
       )}
 
-      {/* Search bar + archive toggle */}
-      <View style={{ paddingHorizontal: 16, paddingBottom: 12 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-          <View style={{ flex: 1, flexDirection: "row", alignItems: "center", backgroundColor: "#0f172a", borderRadius: 14, paddingHorizontal: 14, height: 46, borderWidth: 1, borderColor: "#1e293b" }}>
-            <Ionicons name="search-outline" size={18} color="#64748b" style={{ marginRight: 10 }} />
-            <TextInput
-              value={searchQuery}
-              onChangeText={setSearchQuery}
-              placeholder="Search groups..."
-              placeholderTextColor="#475569"
-              style={{ flex: 1, color: "#f1f5f9", fontSize: 14 }}
-              autoCapitalize="none"
-              autoCorrect={false}
-              returnKeyType="search"
-            />
-            {searchQuery.length > 0 && (
-              <TouchableOpacity onPress={() => setSearchQuery("")}>
-                <Ionicons name="close-circle" size={18} color="#475569" />
-              </TouchableOpacity>
-            )}
-          </View>
-          {archivedCount > 0 && (
-            <TouchableOpacity
-              onPress={() => setShowArchived((v) => !v)}
-              style={{ width: 46, height: 46, borderRadius: 14, backgroundColor: showArchived ? "#9AEA62" : "#0f172a", borderWidth: 1, borderColor: showArchived ? "#9AEA62" : "#1e293b", alignItems: "center", justifyContent: "center" }}
-            >
-              <Ionicons name="archive-outline" size={20} color={showArchived ? "#081126" : "#64748b"} />
-            </TouchableOpacity>
-          )}
-        </View>
-        {showArchived && (
-          <Text style={{ color: "#9AEA62", fontSize: 12, fontWeight: "600", marginTop: 6 }}>Showing archived groups ({archivedCount})</Text>
-        )}
-      </View>
-
-      {/* Groups List */}
+      {/* Mid content */}
       {loading ? (
-        <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
+        <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: CONTACTS_BG }}>
           <LottieView
             source={require("@/app/animations/coin.json")}
             autoPlay
@@ -2938,316 +5892,2136 @@ export default function TricountPage() {
             style={{ width: 140, height: 140 }}
           />
         </View>
+      ) : homeTab === "history" ? (
+        <FlatList
+          data={homeHistorySections}
+          keyExtractor={(section) => section.title}
+          style={{ flex: 1, backgroundColor: CONTACTS_BG }}
+          contentContainerStyle={{
+            paddingHorizontal: 16,
+            paddingTop: 8,
+            paddingBottom: listBottomPadding,
+            flexGrow: homeHistorySections.length ? undefined : 1,
+          }}
+          showsVerticalScrollIndicator={false}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[ACCENT_BLUE]} tintColor={ACCENT_BLUE} />}
+          ListEmptyComponent={
+            <View style={{ flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 32, paddingBottom: 40 }}>
+              <Image source={EMPTY_HISTORY_IMG} style={{ width: 220, height: 200, marginBottom: 22 }} resizeMode="contain" />
+              <Text style={{ color: "#fff", fontFamily: FONT.heading, fontSize: 28, textAlign: "center" }}>No history yet</Text>
+              <Text style={{ color: "#8E8E93", fontFamily: FONT.body, fontSize: 14, textAlign: "center", marginTop: 10, lineHeight: 20 }}>
+                Activity from your groups will show up here
+          </Text>
+        </View>
+          }
+          renderItem={({ item: section }) => (
+            <View
+              style={{
+                backgroundColor: "#1C1C1E",
+                borderRadius: 16,
+                paddingHorizontal: 14,
+                paddingTop: 14,
+                paddingBottom: 4,
+                marginBottom: 14,
+                overflow: "hidden",
+              }}
+            >
+              <Text style={{ color: "#fff", fontSize: 16, fontWeight: "800", marginBottom: 4 }}>{section.title}</Text>
+              {section.data.map((row, index) => {
+                const matched = findDeviceContact({ name: row.avatarName }, deviceContacts);
+                const photoUri =
+                  row.avatarName === "You"
+                    ? backendUser?.profilePicture || null
+                    : matched?.imageUri || null;
+                return (
+        <TouchableOpacity
+                    key={row.id}
+                    activeOpacity={0.75}
+                    onPress={() => {
+                      const g = groups.find((x) => String(x._id) === String(row.groupId));
+                      if (g) setSelectedGroup(g);
+                    }}
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "flex-start",
+                      gap: 12,
+                      paddingVertical: 14,
+                      borderTopWidth: index === 0 ? 0 : StyleSheet.hairlineWidth,
+                      borderTopColor: "#2C2C2E",
+                    }}
+                  >
+                    <PersonAvatar name={row.avatarName} uri={photoUri} size={44} />
+          <View style={{ flex: 1 }}>
+                      <Text style={{ color: "#fff", fontFamily: FONT.heading, fontSize: 15, lineHeight: 20 }} numberOfLines={3}>
+                        {row.title}
+                      </Text>
+                      {!!row.status && (
+                        <Text style={{ color: row.statusColor, fontSize: 13, fontWeight: "700", marginTop: 4 }}>
+                          {row.status}
+                        </Text>
+                      )}
+                      {!!row.timeLabel && (
+                        <Text style={{ color: "#8E8E93", fontSize: 12, marginTop: 4 }}>{row.timeLabel}</Text>
+                      )}
+          </View>
+        </TouchableOpacity>
+                );
+              })}
+      </View>
+          )}
+        />
+      ) : !hasActiveGroups && !showArchived && !debouncedQuery ? (
+        <View style={{ flex: 1, backgroundColor: CONTACTS_BG, alignItems: "center", justifyContent: "center", paddingHorizontal: 28, paddingBottom: listBottomPadding - 40 }}>
+          <View style={{ width: 240, height: 240, borderRadius: 120, backgroundColor: "#fff", alignItems: "center", justifyContent: "center", marginBottom: 28 }}>
+            <Image source={EMPTY_GROUPS_IMG} style={{ width: 200, height: 200 }} resizeMode="contain" />
+          </View>
+          <Text style={{ color: "#fff", fontFamily: FONT.heading, fontSize: 30, textAlign: "center" }}>No groups yet</Text>
+          <Text style={{ color: "#fff", fontFamily: FONT.body, fontSize: 14, textAlign: "center", marginTop: 10, lineHeight: 20, opacity: 0.92 }}>
+            Create a group to start splitting bills with friends
+            </Text>
+          <TouchableOpacity
+            onPress={openCreateGroupModal}
+            activeOpacity={0.85}
+            style={{
+              marginTop: 28,
+              backgroundColor: ACCENT_BLUE,
+              paddingHorizontal: 28,
+              paddingVertical: 14,
+              borderRadius: 28,
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 8,
+            }}
+          >
+            <Ionicons name="add" size={20} color="#fff" />
+            <Text style={{ color: "#fff", fontFamily: FONT.headingSemi, fontSize: 16 }}>Create Group</Text>
+          </TouchableOpacity>
+          </View>
       ) : (
+        <>
+          <View style={{ paddingHorizontal: 16, paddingBottom: 12, backgroundColor: CONTACTS_BG }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+              <View style={{ flex: 1, flexDirection: "row", alignItems: "center", backgroundColor: "#1C1C1E", borderRadius: 14, paddingHorizontal: 14, height: 46, borderWidth: 1, borderColor: "#2C2C2E" }}>
+                <Ionicons name="search-outline" size={18} color="#8E8E93" style={{ marginRight: 10 }} />
+            <TextInput
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              placeholder="Search groups..."
+                  placeholderTextColor="#636366"
+                  style={{ flex: 1, color: "#fff", fontSize: 14 }}
+              autoCapitalize="none"
+              autoCorrect={false}
+              returnKeyType="search"
+            />
+            {searchQuery.length > 0 && (
+              <TouchableOpacity onPress={() => setSearchQuery("")}>
+                    <Ionicons name="close-circle" size={18} color="#636366" />
+              </TouchableOpacity>
+            )}
+          </View>
+          {archivedCount > 0 && (
+            <TouchableOpacity
+              onPress={() => setShowArchived((v) => !v)}
+                  style={{ width: 46, height: 46, borderRadius: 14, backgroundColor: showArchived ? ACCENT_BLUE : "#1C1C1E", borderWidth: 1, borderColor: showArchived ? ACCENT_BLUE : "#2C2C2E", alignItems: "center", justifyContent: "center" }}
+            >
+                  <Ionicons name="archive-outline" size={20} color={showArchived ? "#fff" : "#8E8E93"} />
+            </TouchableOpacity>
+          )}
+        </View>
+        {showArchived && (
+              <Text style={{ color: ACCENT_BLUE, fontSize: 12, fontWeight: "600", marginTop: 6 }}>Showing archived groups ({archivedCount})</Text>
+        )}
+      </View>
+
         <FlatList
           data={filteredGroups}
           keyExtractor={(item) => item._id || item.id}
-          style={{ backgroundColor: "#050a16" }}
-          contentContainerStyle={{ padding: 16, paddingBottom: listBottomPadding }}
+            style={{ backgroundColor: CONTACTS_BG }}
+            contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: listBottomPadding }}
           showsVerticalScrollIndicator={false}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={["#9AEA62"]} tintColor="#9AEA62" />}
+            refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[ACCENT_BLUE]} tintColor={ACCENT_BLUE} />}
+            ListHeaderComponent={
+              !showArchived && !debouncedQuery ? (
+                <View style={{ marginBottom: 8 }}>
+                  <View
+                    style={{
+                      backgroundColor: "#1C1C1E",
+                      borderRadius: 18,
+                      overflow: "hidden",
+                      marginBottom: 22,
+                    }}
+                  >
+                    {homeBalanceSummary.multiCurrency ? (
+                      <View style={{ paddingHorizontal: 14, paddingTop: 12, paddingBottom: 2 }}>
+                        <View
+                          style={{
+                            flexDirection: "row",
+                            alignSelf: "flex-start",
+                            backgroundColor: "#2C2C2E",
+                            borderRadius: 10,
+                            padding: 3,
+                          }}
+                        >
+                          {homeBalanceSummary.currencies.map((code) => {
+                            const active = homeBalanceView.currency === code;
+                            return (
+                              <TouchableOpacity
+                                key={code}
+                                onPress={() => setHomeBalanceCurrency(code)}
+                                activeOpacity={0.85}
+                                style={{
+                                  paddingHorizontal: 12,
+                                  paddingVertical: 6,
+                                  borderRadius: 8,
+                                  backgroundColor: active ? "#3A3A3C" : "transparent",
+                                }}
+                              >
+                                <Text
+                                  style={{
+                                    color: active ? "#fff" : "#8E8E93",
+                                    fontSize: 12,
+                                    fontWeight: "700",
+                                    letterSpacing: 0.3,
+                                  }}
+                                >
+                                  {code}
+                                </Text>
+                              </TouchableOpacity>
+                            );
+                          })}
+                        </View>
+                      </View>
+                    ) : null}
+
+                    <View style={{ flexDirection: "row", paddingHorizontal: 16, paddingTop: homeBalanceSummary.multiCurrency ? 12 : 18, paddingBottom: 16 }}>
+                      <TouchableOpacity
+                        activeOpacity={0.85}
+                        onPress={() => setHomeBalanceSheet("get")}
+                        style={{ flex: 1, paddingRight: 10 }}
+                      >
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 10 }}>
+                          <View style={{ width: 28, height: 28, borderRadius: 14, backgroundColor: "#22C55E", alignItems: "center", justifyContent: "center" }}>
+                            <Ionicons name="arrow-down" size={14} color="#fff" />
+                          </View>
+                          <Text style={{ color: "#A1A1AA", fontSize: 13, fontWeight: "500" }}>You will get</Text>
+                        </View>
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                          <Text style={{ color: "#fff", fontFamily: FONT.heading, fontSize: 28, lineHeight: 32 }} numberOfLines={1}>
+                            {homeBalanceView.willGetLabel}
+                          </Text>
+                          <Ionicons name="chevron-down" size={16} color="#8E8E93" />
+                        </View>
+                      </TouchableOpacity>
+
+                      <View style={{ width: StyleSheet.hairlineWidth, backgroundColor: "#3A3A3C", alignSelf: "stretch", marginVertical: 4 }} />
+
+                      <TouchableOpacity
+                        activeOpacity={0.85}
+                        onPress={() => setHomeBalanceSheet("pay")}
+                        style={{ flex: 1, paddingLeft: 14 }}
+                      >
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 10 }}>
+                          <View style={{ width: 28, height: 28, borderRadius: 14, backgroundColor: "#EF4444", alignItems: "center", justifyContent: "center" }}>
+                            <Ionicons name="arrow-up" size={14} color="#fff" />
+                          </View>
+                          <Text style={{ color: "#A1A1AA", fontSize: 13, fontWeight: "500" }}>You need to pay</Text>
+                        </View>
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                          <Text style={{ color: "#fff", fontFamily: FONT.heading, fontSize: 28, lineHeight: 32 }} numberOfLines={1}>
+                            {homeBalanceView.needPayLabel}
+                          </Text>
+                          <Ionicons name="chevron-down" size={16} color="#8E8E93" />
+                        </View>
+                      </TouchableOpacity>
+                    </View>
+
+                    <View style={{ backgroundColor: "#161618", paddingVertical: 12, paddingHorizontal: 12, alignItems: "center" }}>
+                      <Text style={{ color: "#8E8E93", fontSize: 13, textAlign: "center" }}>
+                        {homeBalanceView.overallText}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <Text style={{ color: "#fff", fontFamily: FONT.heading, fontSize: 26, marginBottom: 14 }}>
+                    Your Groups
+                  </Text>
+                </View>
+              ) : (
+                <Text style={{ color: "#fff", fontFamily: FONT.heading, fontSize: 26, marginBottom: 14, marginTop: 4 }}>
+                  {showArchived ? "Archived" : "Your Groups"}
+                </Text>
+              )
+            }
           ListEmptyComponent={
             <View style={{ alignItems: "center", paddingVertical: 60 }}>
-              <Ionicons name={debouncedQuery ? "search-outline" : "wallet-outline"} size={56} color="#374151" />
-              <Text style={{ color: "#9CA3AF", fontSize: 16, fontWeight: "600", marginTop: 12 }}>
-                {debouncedQuery ? `No results for "${debouncedQuery}"` : "No groups yet"}
+                <Ionicons name="search-outline" size={56} color="#3A3A3C" />
+                <Text style={{ color: "#8E8E93", fontSize: 16, fontFamily: FONT.headingSemi, marginTop: 12 }}>
+                  {debouncedQuery ? `No results for "${debouncedQuery}"` : "No archived groups"}
               </Text>
-              {!debouncedQuery && (
-                <>
-                  <Text style={{ color: "#4B5563", fontSize: 13, marginTop: 6, textAlign: "center" }}>Create a group to start splitting expenses</Text>
-                  <TouchableOpacity onPress={openCreateGroupModal}
-                    style={{ marginTop: 16, backgroundColor: "#9AEA62", paddingHorizontal: 20, paddingVertical: 12, borderRadius: 12 }}>
-                    <Text style={{ color: "#081126", fontWeight: "700" }}>Create First Group</Text>
-                  </TouchableOpacity>
-                </>
-              )}
             </View>
           }
           renderItem={({ item: g }) => {
-            const color = CATEGORY_COLORS[g.category] || "#6B7280";
-            const total = g.totalExpenses || (g.expenses || []).reduce((s, e) => s + (e.amount || 0), 0);
-            const memberCount = g.memberCount || (g.members || []).length;
-            const expenseCount = g.expenseCount || (g.expenses || []).length;
-            const catInfo = CATEGORIES.find((c) => c.value === g.category);
+              const color = CATEGORY_COLORS[g.category] || contactAvatarColor(g.name || g._id);
+              const subtitle = groupListSubtitle(g);
             return (
-              <View className="rounded-2xl overflow-hidden" style={{ marginBottom: 14 }}>
                 <TouchableOpacity
                   onPress={() => setSelectedGroup(g)}
-                  activeOpacity={1}
+                  onLongPress={() => {
+                    if (String(g.createdBy) === String(backendUser?._id || backendUser?.id)) {
+                      Alert.alert(g.name, undefined, [
+                        { text: g.isArchived ? "Unarchive" : "Archive", onPress: () => handleArchiveGroup(g) },
+                        { text: "Delete", style: "destructive", onPress: () => handleDeleteGroup(g._id) },
+                        { text: "Cancel", style: "cancel" },
+                      ]);
+                    }
+                  }}
+                  activeOpacity={0.85}
                   style={{
-                    backgroundColor: "#EEC08C",
-                    borderRadius: 28,
-                    borderWidth: 1,
+                    backgroundColor: "#1C1C1E",
+                    borderRadius: 16,
+                    paddingVertical: 14,
+                    paddingHorizontal: 14,
+                    marginBottom: 12,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 12,
+                  }}
+                >
+                  <View
+                    style={{
+                      width: 48,
+                      height: 48,
+                      borderRadius: 24,
+                      backgroundColor: color,
+                      alignItems: "center",
+                      justifyContent: "center",
                     overflow: "hidden",
                   }}
                 >
-                  {/* Archive + Delete — only group creator */}
-                  {g.createdBy === (backendUser?._id || backendUser?.id) && (
-                    <View style={{ position: "absolute", top: 12, right: 12, zIndex: 10, flexDirection: "row", gap: 8 }}>
+                    <Image
+                      source={{
+                        uri: `https://api.dicebear.com/9.x/shapes/png?seed=${encodeURIComponent(g.name || g._id || "group")}&size=96`,
+                      }}
+                      style={{ width: 48, height: 48 }}
+                    />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ color: "#fff", fontFamily: FONT.headingSemi, fontSize: 16 }} numberOfLines={1}>
+                      {g.name}
+                    </Text>
+                    <Text style={{ color: "#8E8E93", fontSize: 13, marginTop: 3 }} numberOfLines={1}>
+                      {subtitle}
+                    </Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={18} color="#fff" />
+                </TouchableOpacity>
+              );
+            }}
+          />
+        </>
+      )}
+
+      {/* Bottom navbar — Groups / New / History */}
+      {!showCreate && !showJoin ? (
+        <View
+          style={{
+            position: "absolute",
+            left: 0,
+            right: 0,
+            bottom: 0,
+            backgroundColor: NAV_BAR_BG,
+            paddingTop: 10,
+            paddingBottom: Math.max(insets.bottom, 10),
+            paddingHorizontal: 28,
+            flexDirection: "row",
+            alignItems: "flex-end",
+            justifyContent: "space-between",
+            borderTopWidth: StyleSheet.hairlineWidth,
+            borderTopColor: "#1F1F1F",
+            zIndex: 20,
+          }}
+        >
                       <TouchableOpacity
-                        onPress={() => handleArchiveGroup(g)}
-                        style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: g.isArchived ? "#D1FAE5" : "#FEF3C7", alignItems: "center", justifyContent: "center" }}
-                      >
-                        <Ionicons name={g.isArchived ? "archive" : "archive-outline"} size={15} color={g.isArchived ? "#059669" : "#D97706"} />
+            onPress={() => setHomeTab("groups")}
+            style={{ alignItems: "center", width: 72 }}
+            activeOpacity={0.8}
+          >
+            <View
+              style={{
+                width: 56,
+                height: 36,
+                borderRadius: 18,
+                backgroundColor: homeTab === "groups" ? NAV_PILL : "transparent",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <Ionicons name="people-outline" size={22} color="#fff" />
+            </View>
+            <Text style={{ color: "#fff", fontSize: 12, fontFamily: FONT.bodyMedium, marginTop: 4 }}>Groups</Text>
                       </TouchableOpacity>
+
                       <TouchableOpacity
-                        onPress={() => handleDeleteGroup(g._id)}
-                        style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: "#FEE2E2", alignItems: "center", justifyContent: "center" }}
-                      >
-                        <Ionicons name="trash-outline" size={15} color="#EF4444" />
-                      </TouchableOpacity>
+            onPress={() => {
+              setHomeTab("groups");
+              openCreateGroupModal();
+            }}
+            style={{ alignItems: "center", width: 72, marginTop: -28 }}
+            activeOpacity={0.85}
+          >
+            <View
+              style={{
+                width: 58,
+                height: 58,
+                borderRadius: 29,
+                backgroundColor: ACCENT_BLUE,
+                alignItems: "center",
+                justifyContent: "center",
+                shadowColor: ACCENT_BLUE,
+                shadowOffset: { width: 0, height: 4 },
+                shadowOpacity: 0.35,
+                shadowRadius: 8,
+                elevation: 8,
+              }}
+            >
+              <Ionicons name="add" size={30} color="#fff" />
+                    </View>
+            <Text style={{ color: ACCENT_BLUE, fontSize: 12, fontFamily: FONT.bodyMedium, marginTop: 4 }}>New</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            onPress={() => setHomeTab("history")}
+            style={{ alignItems: "center", width: 72 }}
+            activeOpacity={0.8}
+          >
+            <View
+              style={{
+                width: 56,
+                height: 36,
+                borderRadius: 18,
+                backgroundColor: homeTab === "history" ? NAV_PILL : "transparent",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <Ionicons name="stats-chart-outline" size={22} color="#fff" />
+                      </View>
+            <Text style={{ color: "#fff", fontSize: 12, fontFamily: FONT.bodyMedium, marginTop: 4 }}>History</Text>
+          </TouchableOpacity>
+                    </View>
+      ) : null}
+
+      {/* Home balance breakdown — You will get / You need to pay */}
+      <Modal
+        visible={homeBalanceSheet === "get" || homeBalanceSheet === "pay"}
+        transparent
+        animationType="slide"
+        hardwareAccelerated
+        onRequestClose={() => setHomeBalanceSheet(null)}
+      >
+        <View style={{ flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.55)" }}>
+          <Pressable style={StyleSheet.absoluteFillObject} onPress={() => setHomeBalanceSheet(null)} />
+          <View
+            style={{
+              backgroundColor: "#1C1C1E",
+              borderTopLeftRadius: 22,
+              borderTopRightRadius: 22,
+              paddingHorizontal: 16,
+              paddingTop: 18,
+              paddingBottom: Math.max(insets.bottom, 16),
+              maxHeight: "78%",
+            }}
+          >
+            {(() => {
+              const isGet = homeBalanceSheet === "get";
+              const code = homeBalanceView.currency;
+              const rows = (isGet ? homeGetRows : homePayRows).filter(
+                (row) => (row.currency || "INR") === code
+              );
+              const title = isGet
+                ? `You will get ${homeBalanceView.willGetLabel}`
+                : `You need to pay ${homeBalanceView.needPayLabel}`;
+              return (
+                <>
+                  <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 16, paddingHorizontal: 4 }}>
+                    <Text style={{ flex: 1, color: "#fff", fontFamily: FONT.heading, fontSize: 22 }} numberOfLines={1}>
+                      {title}
+                      </Text>
+                    <TouchableOpacity
+                      onPress={() => setHomeBalanceSheet(null)}
+                      hitSlop={10}
+                      style={{
+                        width: 28,
+                        height: 28,
+                        borderRadius: 14,
+                        backgroundColor: "#2C2C2E",
+                        alignItems: "center",
+                        justifyContent: "center",
+                      }}
+                    >
+                      <Ionicons name="close" size={16} color="#9CA3AF" />
+                    </TouchableOpacity>
+                    </View>
+
+                  <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 8 }}>
+                    {rows.length === 0 ? (
+                      <View style={{ paddingVertical: 36, alignItems: "center" }}>
+                        <Text style={{ color: "#8E8E93", fontSize: 15, fontWeight: "600" }}>
+                          {isGet ? "Nothing to receive right now" : "Nothing to pay right now"}
+                        </Text>
+                      </View>
+                    ) : (
+                      rows.map((row) => {
+                        const photoUri = resolvePersonPhotoUri({
+                          person: { name: row.name, userId: row.userId },
+                          contacts: deviceContacts,
+                          selfId: String(backendUser?._id || backendUser?.id || ""),
+                          backendUser,
+                        });
+                        const settling = homeSettlingKey === row.key;
+                        return (
+                          <View
+                            key={row.key}
+                            style={{
+                              backgroundColor: "#2C2C2E",
+                              borderRadius: 16,
+                              paddingHorizontal: 14,
+                              paddingVertical: 14,
+                              marginBottom: 12,
+                            }}
+                          >
+                            <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+                              <PersonAvatar name={row.name} uri={photoUri} size={44} />
+                              <View style={{ flex: 1 }}>
+                                <Text style={{ color: "#fff", fontSize: 16, fontWeight: "700" }} numberOfLines={1}>
+                                  {row.name}
+                      </Text>
+                                {isGet ? (
+                                  <Text style={{ color: "#A1A1AA", fontSize: 13, marginTop: 3, fontWeight: "500" }} numberOfLines={2}>
+                                    Will pay you{" "}
+                                    <Text style={{ color: "#22C55E", fontWeight: "700" }}>
+                                      {formatCurrency(row.amount, row.currency)}
+                                    </Text>
+                                    {` from ${row.groupName}`}
+                                  </Text>
+                                ) : (
+                                  <Text style={{ color: "#A1A1AA", fontSize: 13, marginTop: 3, fontWeight: "500" }} numberOfLines={2}>
+                                    You will pay{" "}
+                                    <Text style={{ color: "#EF4444", fontWeight: "700" }}>
+                                      {formatCurrency(row.amount, row.currency)}
+                                    </Text>
+                                    {` in ${row.groupName}`}
+                                  </Text>
+                                )}
+                              </View>
+                    </View>
+
+                            <View style={{ flexDirection: "row", alignItems: "center", gap: 10, marginTop: 12, paddingLeft: 56 }}>
+                              {isGet ? (
+                                <>
+                                  <TouchableOpacity
+                                    onPress={() => handleHomeMarkReceived(row)}
+                                    disabled={settling}
+                                    hitSlop={6}
+                                  >
+                                    {settling ? (
+                                      <ActivityIndicator size="small" color="#fff" />
+                                    ) : (
+                                      <Text style={{ color: "#fff", fontSize: 13, fontWeight: "700" }}>Mark as Received</Text>
+                                    )}
+                                  </TouchableOpacity>
+                                  <Text style={{ color: "#636366", fontSize: 13 }}>•</Text>
+                                  <TouchableOpacity onPress={() => handleHomeSendReminder(row)} hitSlop={6}>
+                                    <Text style={{ color: "#fff", fontSize: 13, fontWeight: "700" }}>Send Reminder</Text>
+                                  </TouchableOpacity>
+                                </>
+                              ) : (
+                                <TouchableOpacity
+                                  onPress={() => handleHomeSettlePay(row)}
+                                  disabled={settling}
+                                  hitSlop={6}
+                                >
+                                  {settling ? (
+                                    <ActivityIndicator size="small" color="#fff" />
+                                  ) : (
+                                    <Text style={{ color: "#fff", fontSize: 13, fontWeight: "700" }}>Settle Up</Text>
+                                  )}
+                                </TouchableOpacity>
+                              )}
+                            </View>
+                          </View>
+                        );
+                      })
+                    )}
+                  </ScrollView>
+                </>
+              );
+            })()}
+          </View>
+        </View>
+      </Modal>
+
+      {/* Create Group Modal — step 1 contacts (Paytm-style), step 2 details */}
+      <Modal visible={showCreate} animationType="slide" transparent hardwareAccelerated onRequestClose={closeCreateGroupModal}>
+        {createStep === "contacts" ? (
+          <View style={{ flex: 1, backgroundColor: CONTACTS_BG, paddingTop: insets.top, paddingBottom: createModalKeyboardInset }}>
+            {/* Top brand row */}
+            <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 12, paddingVertical: 8 }}>
+              <TouchableOpacity
+                onPress={closeCreateGroupModal}
+                style={{ width: 40, height: 40, alignItems: "center", justifyContent: "center" }}
+                hitSlop={8}
+              >
+                <Ionicons name="arrow-back" size={22} color="#fff" />
+              </TouchableOpacity>
+              <View style={{ flex: 1, alignItems: "center" }}>
+                <Text style={{ color: "#EFC18F", fontFamily: FONT.headingSemi, fontSize: 16 }}>{"Flash's"}</Text>
+                <Text style={{ color: "#fff", fontFamily: FONT.heading, fontSize: 18, marginTop: -2 }}>Bill Splitter</Text>
+              </View>
+              <View style={{ width: 40 }} />
+            </View>
+
+            <View style={{ paddingHorizontal: 16, paddingTop: 10, paddingBottom: 12, flexDirection: "row", alignItems: "flex-start", gap: 10 }}>
+              <Text style={{ flex: 1, color: "#fff", fontSize: 22, fontFamily: FONT.heading, lineHeight: 28 }}>
+                Add Expense to existing group or create a new group
+              </Text>
+              <TouchableOpacity onPress={closeCreateGroupModal} hitSlop={10} style={{ marginTop: 4 }}>
+                <Ionicons name="close" size={22} color="#9CA3AF" />
+              </TouchableOpacity>
+            </View>
+
+            <View style={{ paddingHorizontal: 16, paddingBottom: 14 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", backgroundColor: "#1C1C1E", borderRadius: 14, paddingHorizontal: 14, height: 48 }}>
+                <Ionicons name="search-outline" size={18} color="#8E8E93" style={{ marginRight: 10 }} />
+                <TextInput
+                  value={contactSearch}
+                  onChangeText={setContactSearch}
+                  placeholder="Search groups or people"
+                  placeholderTextColor="#8E8E93"
+                  style={{ flex: 1, color: "#fff", fontSize: 15, paddingVertical: 10 }}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                />
+              </View>
+            </View>
+
+            <View style={{ flex: 1 }}>
+              {contactsLoading ? (
+                <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
+                  <ActivityIndicator size="large" color={ACCENT_VIOLET} />
+                  <Text style={{ color: "#9CA3AF", fontSize: 14, marginTop: 12 }}>Loading your contacts…</Text>
+                </View>
+              ) : contactsDenied || contactsError ? (
+                <View style={{ flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 28 }}>
+                  <Ionicons name="people-outline" size={52} color="#6B7280" />
+                  <Text style={{ color: "#fff", fontSize: 18, fontFamily: FONT.heading, marginTop: 14, textAlign: "center" }}>
+                    Allow contacts access
+                  </Text>
+                  <Text style={{ color: "#9CA3AF", fontSize: 13, marginTop: 8, textAlign: "center", lineHeight: 19 }}>
+                    {contactsError || "Tap below to allow contacts here. We’ll show the system permission prompt — no Settings needed."}
+                  </Text>
+                  <TouchableOpacity
+                    onPress={handleAllowContacts}
+                    disabled={contactsLoading}
+                            style={{
+                      marginTop: 22,
+                      backgroundColor: ACCENT_VIOLET,
+                      borderRadius: 28,
+                      paddingHorizontal: 28,
+                      paddingVertical: 14,
+                      minWidth: 180,
+                      alignItems: "center",
+                      opacity: contactsLoading ? 0.7 : 1,
+                    }}
+                  >
+                    {contactsLoading ? (
+                      <ActivityIndicator color="#fff" />
+                    ) : (
+                      <Text style={{ color: "#fff", fontWeight: "700", fontSize: 15 }}>Allow Contacts</Text>
+                    )}
+                  </TouchableOpacity>
+                </View>
+              ) : (
+                <View style={{ flex: 1, paddingHorizontal: 12 }}>
+                  {/* Selected people tray */}
+                  {newGroup.members.length > 0 && (
+                    <View
+                      style={{
+                        backgroundColor: "#1C1C1E",
+                        borderRadius: 16,
+                        paddingHorizontal: 14,
+                        paddingTop: 12,
+                        paddingBottom: 14,
+                        marginBottom: 10,
+                      }}
+                    >
+                      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
+                        <Text style={{ color: "#fff", fontFamily: FONT.headingSemi, fontSize: 15 }}>
+                          {newGroup.members.length} {newGroup.members.length === 1 ? "person" : "people"} selected
+                        </Text>
+                        <TouchableOpacity
+                          onPress={() => setNewGroup((prev) => ({ ...prev, members: [] }))}
+                          hitSlop={8}
+                        >
+                          <Text style={{ color: ACCENT_BLUE, fontFamily: FONT.headingSemi, fontSize: 14 }}>Remove all</Text>
+                        </TouchableOpacity>
+                      </View>
+                      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 14, paddingRight: 8 }}>
+                        {newGroup.members.map((m) => {
+                          const key = m.contactId || `${m.name}-${m.email || m.phone || ""}`;
+                          return (
+                            <View key={key} style={{ alignItems: "center", width: 64 }}>
+                              <View style={{ position: "relative", marginBottom: 6 }}>
+                                <PersonAvatar
+                                  name={m.name}
+                                  uri={m.imageUri || resolvePersonPhotoUri({ person: m, contacts: deviceContacts })}
+                                  size={52}
+                                />
+                                <TouchableOpacity
+                                  onPress={() =>
+                                    setNewGroup((prev) => ({
+                                      ...prev,
+                                      members: prev.members.filter(
+                                        (x) => !(x.contactId && x.contactId === m.contactId) && x !== m
+                                      ),
+                                    }))
+                                  }
+                                  style={{
+                                    position: "absolute",
+                                    top: -2,
+                                    right: -2,
+                                    width: 20,
+                                    height: 20,
+                                    borderRadius: 10,
+                                    backgroundColor: "#3A3A3C",
+                                    alignItems: "center",
+                                    justifyContent: "center",
+                                    borderWidth: 2,
+                                    borderColor: "#1C1C1E",
+                                  }}
+                                >
+                                  <Ionicons name="close" size={12} color="#fff" />
+                                </TouchableOpacity>
+                              </View>
+                              <Text style={{ color: "#fff", fontSize: 11, fontWeight: "600", textAlign: "center" }} numberOfLines={1}>
+                                {m.name}
+                              </Text>
+                            </View>
+                          );
+                        })}
+                      </ScrollView>
                     </View>
                   )}
 
-                  <View style={{ padding: 16 }}>
-                    {/* Receipt + category — left aligned */}
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 12 }}>
-                      <Text style={{ backgroundColor: "#1F2937", color: "white", paddingVertical: 6, paddingHorizontal: 14, borderRadius: 8, fontSize: 12, fontWeight: "700" }}>Receipt</Text>
-                      <View style={{ backgroundColor: color + "1F", paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8 }}>
-                        <Text style={{ color: "#111827", fontSize: 12, fontWeight: "700" }}>{catInfo?.label || g.category}</Text>
-                      </View>
-                    </View>
-
-                    {/* Dashed divider with cutouts */}
-                    <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 12 }}>
-                      <View className="rounded-r-full" style={{ width: 14, height: 18, backgroundColor: "#050a16", marginLeft: -16 }} />
-                      <View style={{ flex: 1, borderTopWidth: 2, borderColor: "#050a16", borderStyle: "dashed", marginHorizontal: 4 }} />
-                      <View className="rounded-l-full" style={{ width: 16, height: 18,  backgroundColor: "#050a16", marginRight: -16 }} />
-                    </View>
-
-                    {/* Title row */}
-                    <View style={{ width: "100%", marginBottom: 10 }}>
-                      <Text style={{ color: "#475569", fontSize: 11, fontWeight: "600", marginBottom: 2 }}>Title</Text>
-                      <Text
-                        style={{ fontWeight: "800", color: "#0F172A", fontSize: 24 }}
-                        numberOfLines={2}
-                        adjustsFontSizeToFit
-                        minimumFontScale={0.7}
-                      >
-                        {g.name}
-                      </Text>
-                    </View>
-
-                    {/* Amount row */}
-                    <View style={{ width: "100%", marginBottom: 4 }}>
-                      <Text style={{ color: "#475569", fontSize: 11, fontWeight: "600", marginBottom: 2 }}>Total Bill</Text>
-                      <Text
-                        style={{ fontWeight: "800", color: "#0F172A", fontSize: 32 }}
-                        numberOfLines={1}
-                        adjustsFontSizeToFit
-                        minimumFontScale={0.6}
-                      >
-                        {formatCurrency(total, g.currency)}
-                      </Text>
-                    </View>
-
-                    {g.description && (
-                      <Text style={{ color: "#475569", fontSize: 12, marginTop: 4, width: "100%" }} numberOfLines={2}>{g.description}</Text>
-                    )}
-
-
-                    <View className="bg-gray-800 rounded-xl w-full my-5 flex-row items-center" style={{ paddingHorizontal: 16, paddingVertical: 14 }}>
-                      <View style={{ flexDirection: "row", alignItems: "center" }}>
-                        {(g.members || []).slice(0, 5).map((member, index) => (
-                          <Image
-                            key={member._id || member.name || index}
-                            source={{ uri: `https://api.dicebear.com/9.x/adventurer/png?seed=${encodeURIComponent(member.name || "user")}&size=80&backgroundColor=b6e3f4,c0aede,d1d4f9,ffd5dc,ffdfbf` }}
-                            style={{
-                              width: 38,
-                              height: 38,
-                              borderRadius: 19,
-                              borderWidth: 2,
-                              borderColor: "#1F2937",
-                              marginLeft: index === 0 ? 0 : -12,
-                              backgroundColor: "#374151",
-                            }}
-                          />
-                        ))}
-                        {(g.members || []).length > 5 && (
-                          <View style={{
-                            width: 38, height: 38, borderRadius: 19,
-                            backgroundColor: "#374151", alignItems: "center", justifyContent: "center",
-                            marginLeft: -12, borderWidth: 2, borderColor: "#1F2937",
-                          }}>
-                            <Text style={{ color: "#9AEA62", fontSize: 11, fontWeight: "700" }}>+{(g.members || []).length - 5}</Text>
+                  {/* Contacts list card */}
+                  <View style={{ flex: 1, backgroundColor: "#1C1C1E", borderRadius: 16, overflow: "hidden", marginBottom: 4 }}>
+                    <FlatList
+                      data={filteredDeviceContacts}
+                      keyExtractor={(item) => item.id}
+                      keyboardShouldPersistTaps="handled"
+                      contentContainerStyle={{ paddingBottom: 110, paddingTop: 4 }}
+                      ListHeaderComponent={
+                        <View>
+                          {filteredGroupsForPicker.length > 0 && contactSearch.trim().length > 0 && (
+                            <View style={{ marginBottom: 4 }}>
+                              <Text style={{ color: "#fff", fontSize: 15, fontFamily: FONT.headingSemi, paddingHorizontal: 14, paddingBottom: 6, paddingTop: 8 }}>
+                                Groups
+                              </Text>
+                              {filteredGroupsForPicker.map((g) => (
+                                <TouchableOpacity
+                                  key={g._id || g.id}
+                                  onPress={() => {
+                                    closeCreateGroupModal();
+                                    setSelectedGroup(g);
+                                  }}
+                                  style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 14, paddingVertical: 10, gap: 12 }}
+                                >
+                                  <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: "#2C2C2E", alignItems: "center", justifyContent: "center" }}>
+                                    <Ionicons name="people" size={20} color={ACCENT_BLUE} />
+                                  </View>
+                                  <Text style={{ color: "#fff", fontSize: 16, fontWeight: "600", flex: 1 }} numberOfLines={1}>{g.name}</Text>
+                                  <Ionicons name="chevron-forward" size={18} color="#6B7280" />
+                                </TouchableOpacity>
+                              ))}
                           </View>
                         )}
-                        {/* Add member + circle */}
+                          <Text style={{ color: "#fff", fontSize: 15, fontFamily: FONT.headingSemi, paddingHorizontal: 14, paddingBottom: 4, paddingTop: 10 }}>
+                            Select contacts to create new group
+                          </Text>
+                        </View>
+                      }
+                      ListEmptyComponent={
+                        <Text style={{ color: "#6B7280", fontSize: 13, padding: 24, textAlign: "center" }}>
+                          {contactSearch.trim() ? "No contacts match your search" : "No contacts found on this device"}
+                        </Text>
+                      }
+                      renderItem={({ item: contact }) => {
+                        const selected = isContactSelected(contact);
+                        return (
                         <TouchableOpacity
-                          onPress={() => setSelectedGroup(g)}
+                            onPress={() => toggleContactMember(contact)}
+                            activeOpacity={0.7}
                           style={{
-                            width: 38, height: 38, borderRadius: 19,
-                            backgroundColor: "#9AEA62", alignItems: "center", justifyContent: "center",
-                            marginLeft: -12, borderWidth: 2, borderColor: "#1F2937",
-                          }}
-                        >
-                          <Ionicons name="add" size={20} color="#081126" />
+                              flexDirection: "row",
+                              alignItems: "center",
+                              paddingHorizontal: 14,
+                              paddingVertical: 12,
+                              gap: 14,
+                              borderBottomWidth: StyleSheet.hairlineWidth,
+                              borderBottomColor: "#2C2C2E",
+                            }}
+                          >
+                            <PersonAvatar name={contact.name} uri={contact.imageUri} size={44} />
+                            <View style={{ flex: 1 }}>
+                              <Text style={{ color: "#fff", fontSize: 16, fontWeight: "600" }} numberOfLines={1}>{contact.name}</Text>
+                              <Text style={{ color: "#8E8E93", fontSize: 13, marginTop: 2 }} numberOfLines={1}>
+                                {contact.phone || contact.email || "No phone"}
+                              </Text>
+                            </View>
+                            <View
+                              style={{
+                                width: 24,
+                                height: 24,
+                                borderRadius: 12,
+                                borderWidth: 2,
+                                borderColor: selected ? ACCENT_BLUE : "#5C5C5C",
+                                backgroundColor: selected ? ACCENT_BLUE : "transparent",
+                                alignItems: "center",
+                                justifyContent: "center",
+                              }}
+                            >
+                              {selected ? <Ionicons name="checkmark" size={14} color="#fff" /> : null}
+                            </View>
                         </TouchableOpacity>
+                        );
+                      }}
+                    />
                       </View>
-                      <Text style={{ color: "#9CA3AF", fontSize: 12, marginLeft: 10 }}>
-                        {(g.members || []).length} member{(g.members || []).length !== 1 ? "s" : ""}
-                      </Text>
-                    </View>
-                  </View>
-                </TouchableOpacity>
-              </View>
-            );
-          }}
-        />
-      )}
-
-      {/* FAB — create group */}
-      {!showCreate && !showJoin ? (
-        <TouchableOpacity
-          onPress={openCreateGroupModal}
-          style={{
-            position: "absolute",
-            bottom: fabBottomOffset,
-            right: 20,
-            backgroundColor: "#9AEA62",
-            width: 56,
-            height: 56,
-            borderRadius: 28,
-            alignItems: "center",
-            justifyContent: "center",
-            shadowColor: "#9AEA62",
-            shadowOffset: { width: 0, height: 4 },
-            shadowOpacity: 0.4,
-            shadowRadius: 8,
-            elevation: 8,
-            zIndex: 10,
-          }}
-        >
-          <Ionicons name="add" size={28} color="#081126" />
-        </TouchableOpacity>
-      ) : null}
-
-      {/* Create Group Modal */}
-      <Modal visible={showCreate} animationType="slide" transparent hardwareAccelerated onRequestClose={closeCreateGroupModal}>
-        <View style={{ flex: 1, justifyContent: "flex-end", paddingBottom: createModalKeyboardInset, backgroundColor: "rgba(0,0,0,0.5)" }}>
-          <TouchableOpacity style={StyleSheet.absoluteFillObject} activeOpacity={1} onPress={closeCreateGroupModal} />
-          <View
-            style={{
-              backgroundColor: "#fff",
-              borderTopLeftRadius: 24,
-              borderTopRightRadius: 24,
-              maxHeight: createGroupSheetMaxHeight,
-              width: "100%",
-              overflow: "hidden",
-              flexDirection: "column",
-            }}
-          >
-            <View style={{ paddingHorizontal: 24, paddingTop: 16, paddingBottom: 8, flexShrink: 0 }}>
-              <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-                <Text style={{ fontSize: 20, fontWeight: "700", color: "#111827" }}>New Group</Text>
-                <TouchableOpacity onPress={closeCreateGroupModal}>
-                  <Ionicons name="close" size={24} color="#6B7280" />
-                </TouchableOpacity>
-              </View>
+                </View>
+              )}
             </View>
+
+            {!contactsDenied && !contactsError && !contactsLoading && (
+              <View
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  right: 0,
+                  bottom: createModalKeyboardInset,
+                  paddingHorizontal: 16,
+                  paddingTop: 12,
+                  paddingBottom: createModalKeyboardInset > 0 ? 10 : Math.max(insets.bottom, 14),
+                  backgroundColor: CONTACTS_BG,
+                }}
+              >
+                <TouchableOpacity
+                  onPress={() => setCreateStep("details")}
+                  style={{
+                    backgroundColor: newGroup.members.length ? ACCENT_BLUE : "#1C1C1E",
+                    borderRadius: 28,
+                    paddingVertical: 15,
+                    alignItems: "center",
+                  }}
+                >
+                  <Text style={{ color: "#fff", fontFamily: FONT.headingSemi, fontSize: 16 }}>
+                    {newGroup.members.length ? "Continue" : "Skip & create group"}
+                      </Text>
+                </TouchableOpacity>
+                    </View>
+            )}
+                  </View>
+        ) : (
+          <View style={{ flex: 1, backgroundColor: CONTACTS_BG, paddingTop: insets.top, paddingBottom: createModalKeyboardInset }}>
+            {/* Header */}
+            <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 8, paddingVertical: 8 }}>
+              <TouchableOpacity
+                onPress={() => setCreateStep("contacts")}
+                style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
+                hitSlop={8}
+              >
+                <Ionicons name="arrow-back" size={22} color="#fff" />
+                </TouchableOpacity>
+              <Text style={{ flex: 1, color: "#fff", fontFamily: FONT.heading, fontSize: 28, marginLeft: 4 }}>
+                Group Details
+              </Text>
+              </View>
 
             <ScrollView
               ref={createGroupScrollRef}
-              style={{ maxHeight: createGroupScrollMaxHeight, flexGrow: 0, flexShrink: 1 }}
               keyboardShouldPersistTaps="handled"
-              showsVerticalScrollIndicator={createModalKeyboardInset > 0}
-              nestedScrollEnabled
-              contentContainerStyle={{ paddingHorizontal: 24, paddingBottom: 12 }}
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 120 }}
             >
-              <Text style={{ color: "#6B7280", fontSize: 12, fontWeight: "700", marginBottom: 6 }}>GROUP NAME *</Text>
-              <TextInput value={newGroup.name} onChangeText={(v) => setNewGroup({ ...newGroup, name: v })}
-                style={{ ...CREATE_GROUP_INPUT_STYLE, marginBottom: 14 }}
-                placeholder="e.g. Team Trip 2025"
-                placeholderTextColor={INPUT_PLACEHOLDER_COLOR} />
-
-              <Text style={{ color: "#6B7280", fontSize: 12, fontWeight: "700", marginBottom: 6 }}>DESCRIPTION</Text>
-              <TextInput value={newGroup.description} onChangeText={(v) => setNewGroup({ ...newGroup, description: v })}
-                style={{ ...CREATE_GROUP_INPUT_STYLE, marginBottom: 14 }}
-                placeholder="Optional description"
-                placeholderTextColor={INPUT_PLACEHOLDER_COLOR} />
-
-              <Text style={{ color: "#6B7280", fontSize: 12, fontWeight: "700", marginBottom: 6 }}>CATEGORY</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 14 }}>
-                <View style={{ flexDirection: "row", gap: 8 }}>
-                  {CATEGORIES.map((c) => (
-                    <TouchableOpacity key={c.value} onPress={() => setNewGroup({ ...newGroup, category: c.value })}
-                      style={{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: 20, backgroundColor: newGroup.category === c.value ? "#081126" : "#F3F4F6" }}>
-                      <Text style={{ color: newGroup.category === c.value ? "#9AEA62" : "#6B7280", fontWeight: "600", fontSize: 13 }}>{c.label}</Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-              </ScrollView>
-
-              <Text style={{ color: "#6B7280", fontSize: 12, fontWeight: "700", marginBottom: 6 }}>CURRENCY</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 14 }}>
-                <View style={{ flexDirection: "row", gap: 8 }}>
-                  {CURRENCIES.map((c) => (
-                    <TouchableOpacity key={c} onPress={() => setNewGroup({ ...newGroup, currency: c })}
-                      style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, backgroundColor: newGroup.currency === c ? "#081126" : "#F3F4F6" }}>
-                      <Text style={{ color: newGroup.currency === c ? "#9AEA62" : "#6B7280", fontWeight: "600" }}>{c}</Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-              </ScrollView>
-
-              <Text style={{ color: "#6B7280", fontSize: 12, fontWeight: "700", marginBottom: 6 }}>ADD MEMBERS</Text>
+              {/* Group name row */}
               <View
-                onLayout={(e) => { createGroupMemberNameY.current = e.nativeEvent.layout.y; }}
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  backgroundColor: "#1C1C1E",
+                  borderRadius: 16,
+                  padding: 12,
+                  gap: 12,
+                  marginTop: 8,
+                  marginBottom: 18,
+                }}
               >
-                <TextInput value={memberInput} onChangeText={setMemberInput}
-                  style={{ ...CREATE_GROUP_INPUT_STYLE, padding: 12, fontSize: 14, marginBottom: 8 }}
-                  placeholder="Member name *"
-                  placeholderTextColor={INPUT_PLACEHOLDER_COLOR}
-                  returnKeyType="next"
-                  onFocus={() => scrollToFieldY(createGroupScrollRef, createGroupMemberNameY.current)} />
+                <View
+                  style={{
+                    width: 52,
+                    height: 52,
+                    borderRadius: 26,
+                    backgroundColor: "#E8D5B7",
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  <Ionicons name="sparkles" size={22} color="#F97316" />
+                </View>
+                <TextInput
+                  value={newGroup.name}
+                  onChangeText={(v) => setNewGroup({ ...newGroup, name: v })}
+                  placeholder="Group Name"
+                  placeholderTextColor="#8E8E93"
+                  style={{
+                    flex: 1,
+                    color: "#fff",
+                    fontSize: 16,
+                    fontWeight: "600",
+                    backgroundColor: "#121214",
+                    borderWidth: 1.5,
+                    borderColor: ACCENT_BLUE,
+                    borderRadius: 10,
+                    paddingHorizontal: 14,
+                    paddingVertical: 12,
+                  }}
+                  autoFocus
+                  returnKeyType="done"
+                />
               </View>
+
+              <Text style={{ color: "#fff", fontFamily: FONT.headingSemi, fontSize: 16, marginBottom: 10 }}>
+                Currency
+              </Text>
+              <View style={{ flexDirection: "row", gap: 10, marginBottom: 18 }}>
+                {EXPENSE_CURRENCY_OPTIONS.map((opt) => {
+                  const selected = (newGroup.currency || "INR") === opt.code;
+                  return (
+        <TouchableOpacity
+                      key={opt.code}
+                      onPress={() => setNewGroup((prev) => ({ ...prev, currency: opt.code }))}
+                      activeOpacity={0.85}
+                      style={{
+                        flex: 1,
+                        flexDirection: "row",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: 8,
+                        backgroundColor: selected ? ACCENT_BLUE : "#1C1C1E",
+                        borderRadius: 14,
+                        paddingVertical: 14,
+                        borderWidth: 1,
+                        borderColor: selected ? ACCENT_BLUE : "#2C2C2E",
+                      }}
+                    >
+                      <Text style={{ color: "#fff", fontFamily: FONT.heading, fontSize: 22 }}>{opt.symbol}</Text>
+                      <Text style={{ color: "#fff", fontFamily: FONT.headingSemi, fontSize: 15 }}>{opt.label}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+
+              {/* Members */}
+              <Text style={{ color: "#fff", fontFamily: FONT.headingSemi, fontSize: 16, marginBottom: 10 }}>
+                {newGroup.members.length} {newGroup.members.length === 1 ? "member" : "members"} selected
+              </Text>
               <View
-                style={{ flexDirection: "row", gap: 8, marginBottom: 12 }}
-                onLayout={(e) => { createGroupMemberEmailY.current = e.nativeEvent.layout.y; }}
+                style={{
+                  backgroundColor: "#1C1C1E",
+                  borderRadius: 16,
+                  paddingHorizontal: 14,
+                  paddingVertical: 16,
+                }}
               >
-                <TextInput value={memberEmailInput} onChangeText={setMemberEmailInput}
-                  style={{ flex: 1, ...CREATE_GROUP_INPUT_STYLE, padding: 12, fontSize: 14 }}
-                  placeholder="Email (optional — notifies them)"
-                  placeholderTextColor={INPUT_PLACEHOLDER_COLOR}
-                  keyboardType="email-address" autoCapitalize="none" autoCorrect={false}
-                  onSubmitEditing={addMemberToForm}
-                  onFocus={() => scrollToFieldY(createGroupScrollRef, createGroupMemberEmailY.current)} />
-                <TouchableOpacity onPress={addMemberToForm}
-                  style={{ backgroundColor: "#081126", borderRadius: 12, paddingHorizontal: 14, alignItems: "center", justifyContent: "center" }}>
-                  <Ionicons name="add" size={22} color="#9AEA62" />
-                </TouchableOpacity>
-              </View>
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 8 }}>
-                {newGroup.members.map((m) => (
-                  <View key={m.name} style={{ flexDirection: "row", alignItems: "center", backgroundColor: "#081126", paddingHorizontal: 10, paddingVertical: 6, borderRadius: 20, gap: 6 }}>
-                    <View>
-                      <Text style={{ color: "#9AEA62", fontWeight: "600", fontSize: 13 }}>{m.name}</Text>
-                      {m.email ? <Text style={{ color: "#64748b", fontSize: 10 }}>{m.email}</Text> : null}
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 16, paddingRight: 8 }}>
+                  {newGroup.members.map((m) => {
+                    const key = m.contactId || `${m.name}-${m.email || m.phone || ""}`;
+                    return (
+                      <View key={key} style={{ alignItems: "center", width: 68 }}>
+                        <View style={{ position: "relative", marginBottom: 6 }}>
+                          <PersonAvatar
+                            name={m.name}
+                            uri={m.imageUri || resolvePersonPhotoUri({ person: m, contacts: deviceContacts })}
+                            size={56}
+                          />
+                          <TouchableOpacity
+                            onPress={() =>
+                              setNewGroup((prev) => ({
+                                ...prev,
+                                members: prev.members.filter(
+                                  (x) => !(x.contactId && x.contactId === m.contactId) && x !== m
+                                ),
+                              }))
+                            }
+          style={{
+            position: "absolute",
+                              top: -2,
+                              right: -2,
+                              width: 20,
+                              height: 20,
+                              borderRadius: 10,
+                              backgroundColor: "#3A3A3C",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              borderWidth: 2,
+                              borderColor: "#1C1C1E",
+                            }}
+                          >
+                            <Ionicons name="close" size={12} color="#fff" />
+                          </TouchableOpacity>
+                        </View>
+                        <Text style={{ color: "#fff", fontSize: 11, fontWeight: "600", textAlign: "center" }} numberOfLines={1}>
+                          {m.name}
+                        </Text>
+                      </View>
+                    );
+                  })}
+
+                  <TouchableOpacity
+                    onPress={() => setCreateStep("contacts")}
+                    style={{ alignItems: "center", width: 68 }}
+                    activeOpacity={0.8}
+                  >
+                    <View
+                      style={{
+            width: 56,
+            height: 56,
+            borderRadius: 28,
+                        borderWidth: 1.5,
+                        borderColor: "#8E8E93",
+                        borderStyle: "dashed",
+            alignItems: "center",
+            justifyContent: "center",
+                        marginBottom: 6,
+                      }}
+                    >
+                      <Ionicons name="add" size={26} color="#fff" />
                     </View>
-                    <TouchableOpacity onPress={() => setNewGroup((prev) => ({ ...prev, members: prev.members.filter((x) => x.name !== m.name) }))}>
-                      <Ionicons name="close-circle" size={16} color="#9AEA62" />
-                    </TouchableOpacity>
-                  </View>
-                ))}
+                    <Text style={{ color: "#fff", fontSize: 11, fontWeight: "600", textAlign: "center" }}>
+                      Add Member
+                    </Text>
+        </TouchableOpacity>
+                </ScrollView>
               </View>
             </ScrollView>
 
-            <View
-              style={{
-                paddingHorizontal: 24,
+            {/* Create Group CTA — sits directly above the keyboard */}
+          <View
+            style={{
+                position: "absolute",
+                left: 0,
+                right: 0,
+                bottom: createModalKeyboardInset,
+                paddingHorizontal: 16,
                 paddingTop: 12,
-                paddingBottom: createGroupFooterBottomPad,
-                borderTopWidth: 1,
-                borderTopColor: "#F3F4F6",
-                backgroundColor: "#fff",
-                flexShrink: 0,
+                paddingBottom: createModalKeyboardInset > 0 ? 10 : Math.max(insets.bottom, 14),
+                backgroundColor: CONTACTS_BG,
               }}
             >
-              <TouchableOpacity onPress={handleCreate} disabled={creating}
-                style={{ backgroundColor: "#081126", borderRadius: 14, paddingVertical: 15, alignItems: "center", opacity: creating ? 0.6 : 1 }}>
-                {creating ? <ActivityIndicator color="#9AEA62" /> : <Text style={{ color: "#9AEA62", fontWeight: "700", fontSize: 16 }}>Create Group</Text>}
+              <TouchableOpacity
+                onPress={handleCreate}
+                disabled={creating || !newGroup.name.trim()}
+                style={{
+                  backgroundColor: newGroup.name.trim() ? ACCENT_BLUE : "#3A3A3C",
+                  borderRadius: 28,
+                  paddingVertical: 15,
+                  alignItems: "center",
+                  opacity: creating ? 0.7 : 1,
+                }}
+              >
+                {creating ? (
+                  <ActivityIndicator color="#fff" />
+                ) : (
+                  <Text style={{ color: "#fff", fontFamily: FONT.headingSemi, fontSize: 16 }}>Create Group</Text>
+                )}
+                </TouchableOpacity>
+              </View>
+            </View>
+        )}
+      </Modal>
+
+      {/* ── Post-create: Enter Amount to split ── */}
+      <Modal
+        visible={!!postCreateGroup}
+        animationType="slide"
+        transparent={false}
+        hardwareAccelerated
+        onRequestClose={closePostCreateExpense}
+      >
+        <View style={{ flex: 1, backgroundColor: CONTACTS_BG, paddingTop: insets.top }}>
+          <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 8, paddingTop: 4 }}>
+            <TouchableOpacity
+              onPress={closePostCreateExpense}
+              style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
+              hitSlop={8}
+            >
+              <Ionicons name="arrow-back" size={22} color="#fff" />
+            </TouchableOpacity>
+          </View>
+
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{
+              paddingHorizontal: 20,
+              paddingBottom: 140 + postCreateKeyboardInset,
+              alignItems: "center",
+            }}
+            showsVerticalScrollIndicator={false}
+          >
+            <View
+              style={{
+                width: 72,
+                height: 72,
+                borderRadius: 36,
+                backgroundColor: "#E8D5B7",
+                alignItems: "center",
+                justifyContent: "center",
+                marginTop: 4,
+                marginBottom: 12,
+              }}
+            >
+              <Ionicons name="sparkles" size={28} color="#F97316" />
+            </View>
+            <Text style={{ color: "#fff", fontFamily: FONT.heading, fontSize: 28, textAlign: "center" }} numberOfLines={2}>
+              {postCreateGroup?.name || "Group"}
+            </Text>
+            <Text style={{ color: "#8E8E93", fontFamily: FONT.headingSemi, fontSize: 14, marginTop: 6, marginBottom: 16 }}>
+              Enter Amount to split
+            </Text>
+
+            <View style={{ flexDirection: "row", gap: 8, marginBottom: 18 }}>
+              {EXPENSE_CURRENCY_OPTIONS.map((opt) => {
+                const selected = (postCreateGroup?.currency || "INR") === opt.code;
+                return (
+                  <TouchableOpacity
+                    key={opt.code}
+                    onPress={() => setPostCreateCurrency(opt.code)}
+                    activeOpacity={0.85}
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 6,
+                      paddingHorizontal: 14,
+                      paddingVertical: 8,
+                      borderRadius: 20,
+                      backgroundColor: selected ? ACCENT_BLUE : "#1C1C1E",
+                      borderWidth: 1,
+                      borderColor: selected ? ACCENT_BLUE : "#2C2C2E",
+                    }}
+                  >
+                    <Text style={{ color: "#fff", fontFamily: FONT.heading, fontSize: 16 }}>{opt.symbol}</Text>
+                    <Text style={{ color: "#fff", fontSize: 13, fontWeight: "700" }}>{opt.label}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, marginBottom: 18 }}>
+              <Text style={{ color: quickExp.amount ? "#fff" : "#4B5563", fontFamily: FONT.heading, fontSize: 48 }}>
+                {currencySymbol(postCreateGroup?.currency || "INR")}
+              </Text>
+              <TextInput
+                value={quickExp.amount}
+                onChangeText={(v) => setQuickExp((p) => ({ ...p, amount: v.replace(/[^0-9.]/g, "") }))}
+                placeholder="0"
+                placeholderTextColor="#4B5563"
+                keyboardType="decimal-pad"
+                style={{
+                  color: "#fff",
+                  fontFamily: FONT.heading,
+                  fontSize: 48,
+                  minWidth: 80,
+                  textAlign: "left",
+                  padding: 0,
+                }}
+                autoFocus
+              />
+            </View>
+
+            <TouchableOpacity
+              onPress={openExpenseForSheet}
+              activeOpacity={0.85}
+              style={{
+                alignSelf: "center",
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 8,
+                borderWidth: 1.5,
+                borderColor: "#5C5C5C",
+                borderStyle: "dashed",
+                borderRadius: 28,
+                paddingHorizontal: 18,
+                paddingVertical: 12,
+                marginBottom: 28,
+                maxWidth: "92%",
+              }}
+            >
+              {quickExp.categoryEmoji ? (
+                <Text style={{ fontSize: 16 }}>{quickExp.categoryEmoji}</Text>
+              ) : null}
+              <Text
+                style={{
+                  color: quickExp.description ? "#fff" : "#8E8E93",
+                  fontSize: 15,
+                  fontWeight: quickExp.description ? "600" : "400",
+                }}
+                numberOfLines={1}
+              >
+                {quickExp.description || "What is this expense for?"}
+              </Text>
+                    </TouchableOpacity>
+
+            <View style={{ flexDirection: "row", alignSelf: "stretch", gap: 16, marginBottom: 20 }}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: "#8E8E93", fontSize: 12, fontFamily: FONT.headingSemi, marginBottom: 8 }}>Paid By</Text>
+                <TouchableOpacity
+                  onPress={openWhoPaidSheet}
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 8,
+                    borderWidth: 1,
+                    borderColor: "#3A3A3C",
+                    borderRadius: 24,
+                    paddingVertical: 8,
+                    paddingHorizontal: 10,
+                  }}
+                >
+                  {quickExp.paidByMode === "multiple" ? (
+                    <View style={{ flexDirection: "row", width: 36, height: 28, alignItems: "center" }}>
+                      {postCreateMembers.slice(0, 3).map((m, i) => (
+                        <PersonAvatar
+                          key={m.id}
+                          name={m.shortName || m.name}
+                          uri={resolvePersonPhotoUri({
+                            person: m.raw || m,
+                            contacts: deviceContacts,
+                            selfId: String(backendUser?._id || backendUser?.id || ""),
+                            backendUser,
+                          })}
+                          size={24}
+                          borderWidth={1.5}
+                          borderColor={CONTACTS_BG}
+                          style={{ marginLeft: i === 0 ? 0 : -8, zIndex: 3 - i }}
+                          textStyle={{ fontSize: 9 }}
+                        />
+                      ))}
+                    </View>
+                  ) : (
+                    (() => {
+                      const myId = String(backendUser?._id || backendUser?.id || "");
+                      const paidId = String(quickExp.paidByUserId || myId);
+                      const mem = postCreateMembers.find((m) => m.id === paidId);
+                      return (
+                        <PersonAvatar
+                          name={mem?.shortName || backendUser?.fullname || "You"}
+                          uri={resolvePersonPhotoUri({
+                            person: mem?.raw || mem || backendUser,
+                            contacts: deviceContacts,
+                            selfId: myId,
+                            backendUser,
+                          })}
+                          size={28}
+                        />
+                      );
+                    })()
+                  )}
+                  <Text style={{ color: "#fff", fontSize: 14, fontWeight: "600", flex: 1 }} numberOfLines={1}>
+                    {(() => {
+                      if (quickExp.paidByMode === "multiple") return "Multiple";
+                      const myId = String(backendUser?._id || backendUser?.id || "");
+                      const paidId = String(quickExp.paidByUserId || myId);
+                      if (paidId && paidId === myId) return "You";
+                      return postCreateMembers.find((m) => m.id === paidId)?.shortName || "You";
+                    })()}
+                  </Text>
+                  <Ionicons name="chevron-down" size={16} color="#8E8E93" />
+                </TouchableOpacity>
+              </View>
+
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: "#8E8E93", fontSize: 12, fontFamily: FONT.headingSemi, marginBottom: 8 }}>Split</Text>
+                <TouchableOpacity
+                  onPress={openHowToSplit}
+                  activeOpacity={0.85}
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 8,
+                    borderWidth: 1,
+                    borderColor: "#3A3A3C",
+                    borderRadius: 24,
+                    paddingVertical: 10,
+                    paddingHorizontal: 12,
+                  }}
+                >
+                  <Text style={{ color: "#fff", fontSize: 14, fontWeight: "600", flex: 1 }} numberOfLines={1}>
+                    {SPLIT_METHOD_LABELS[quickExp.splitMethod] || "Equally"}
+                  </Text>
+                  <Ionicons name="chevron-down" size={16} color="#8E8E93" />
+                </TouchableOpacity>
+              </View>
+                </View>
+              </ScrollView>
+
+          <View
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              bottom: postCreateKeyboardInset,
+              paddingHorizontal: 20,
+              paddingTop: 12,
+              paddingBottom: postCreateKeyboardInset > 0 ? 10 : Math.max(insets.bottom, 16),
+              backgroundColor: CONTACTS_BG,
+              alignItems: "center",
+            }}
+          >
+            <TouchableOpacity
+              onPress={handleQuickAddExpense}
+              disabled={quickExpAdding}
+              style={{
+                alignSelf: "stretch",
+                backgroundColor: ACCENT_BLUE,
+                borderRadius: 28,
+                paddingVertical: 15,
+                alignItems: "center",
+                opacity: quickExpAdding ? 0.7 : 1,
+              }}
+            >
+              {quickExpAdding ? (
+                <ActivityIndicator color="#fff" />
+              ) : (
+                <Text style={{ color: "#fff", fontFamily: FONT.headingSemi, fontSize: 16 }}>Add Expense</Text>
+              )}
+                    </TouchableOpacity>
+            <TouchableOpacity onPress={closePostCreateExpense} style={{ marginTop: 14, paddingVertical: 4 }}>
+              <Text style={{ color: ACCENT_BLUE, fontFamily: FONT.headingSemi, fontSize: 14 }}>{"I'll add it later"}</Text>
+            </TouchableOpacity>
+          </View>
+
+          {/* Who Paid? sheet */}
+          <Modal
+            visible={showQuickPaidBy}
+            transparent
+            animationType="slide"
+            hardwareAccelerated
+            onRequestClose={() => {
+              if (paidByStep === "multiple" && paidByDraft.mode !== "multiple") {
+                setPaidByStep("pick");
+                Keyboard.dismiss();
+                return;
+              }
+              setShowQuickPaidBy(false);
+              setPaidByStep("pick");
+              Keyboard.dismiss();
+            }}
+          >
+            <View style={{ flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.55)" }}>
+              <Pressable
+                style={StyleSheet.absoluteFillObject}
+                onPress={() => {
+                  setShowQuickPaidBy(false);
+                  setPaidByStep("pick");
+                  Keyboard.dismiss();
+                }}
+              />
+              <View
+                style={{
+                  backgroundColor: "#1C1C1E",
+                  borderTopLeftRadius: 22,
+                  borderTopRightRadius: 22,
+                  paddingTop: 14,
+                  paddingBottom: paidByKeyboardInset,
+                  maxHeight: "78%",
+                }}
+              >
+                <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 18, marginBottom: 8 }}>
+                  {paidByStep === "multiple" ? (
+                    <TouchableOpacity
+                      onPress={() => {
+                        setPaidByStep("pick");
+                        setPaidByDraft((p) => ({ ...p, mode: "single" }));
+                        Keyboard.dismiss();
+                      }}
+                      hitSlop={10}
+                      style={{ marginRight: 8 }}
+                    >
+                      <Ionicons name="arrow-back" size={22} color="#fff" />
+                    </TouchableOpacity>
+                  ) : null}
+                  <Text style={{ flex: 1, color: "#fff", fontFamily: FONT.heading, fontSize: 22 }}>Who Paid?</Text>
+                  <TouchableOpacity
+                    onPress={() => {
+                      setShowQuickPaidBy(false);
+                      setPaidByStep("pick");
+                      Keyboard.dismiss();
+                    }}
+                    hitSlop={10}
+                    style={{
+                      width: 28,
+                      height: 28,
+                      borderRadius: 14,
+                      backgroundColor: "#2C2C2E",
+                      alignItems: "center",
+                      justifyContent: "center",
+                    }}
+                  >
+                    <Ionicons name="close" size={16} color="#9CA3AF" />
+                  </TouchableOpacity>
+                </View>
+
+                <ScrollView
+                  keyboardShouldPersistTaps="handled"
+                  contentContainerStyle={{ paddingBottom: 12 }}
+                >
+                  {paidByStep === "pick" ? (
+                    <>
+                      {(postCreateMembers.length ? postCreateMembers : []).map((m) => {
+                        const selected =
+                          paidByDraft.mode === "single" && paidByDraft.selectedId === m.id;
+                        return (
+                          <TouchableOpacity
+                            key={m.id}
+                            onPress={() =>
+                              setPaidByDraft((p) => ({
+                                ...p,
+                                mode: "single",
+                                selectedId: m.id,
+                              }))
+                            }
+                            style={{
+                              flexDirection: "row",
+                              alignItems: "center",
+                              paddingHorizontal: 18,
+                              paddingVertical: 14,
+                              gap: 12,
+                              borderBottomWidth: StyleSheet.hairlineWidth,
+                              borderBottomColor: "#2C2C2E",
+                            }}
+                          >
+                            <PersonAvatar
+                              name={m.shortName || m.name}
+                              uri={resolvePersonPhotoUri({
+                                person: m.raw || m,
+                                contacts: deviceContacts,
+                                selfId: String(backendUser?._id || backendUser?.id || ""),
+                                backendUser,
+                              })}
+                              size={42}
+                            />
+                            <Text style={{ color: "#fff", fontSize: 16, fontWeight: "600", flex: 1 }} numberOfLines={1}>
+                              {m.name}
+                            </Text>
+                            <Ionicons
+                              name={selected ? "checkmark-circle" : "ellipse-outline"}
+                              size={24}
+                              color={selected ? ACCENT_BLUE : "#636366"}
+                            />
+                          </TouchableOpacity>
+                        );
+                      })}
+
+                      {!postCreateMembers.length ? (
+                        <Text style={{ color: "#8E8E93", paddingHorizontal: 18, paddingVertical: 16 }}>
+                          No members yet.
+                        </Text>
+                      ) : null}
+
+                      {postCreateMembers.length > 1 ? (
+                        <TouchableOpacity
+                          onPress={() => {
+                            const ids = postCreateMembers.map((m) => m.id);
+                            setPaidByDraft((p) => ({
+                              ...p,
+                              mode: "multiple",
+                              amounts: {
+                                ...Object.fromEntries(ids.map((id) => [id, ""])),
+                                ...p.amounts,
+                              },
+                            }));
+                            setPaidByStep("multiple");
+                          }}
+                          style={{
+                            marginHorizontal: 18,
+                            marginTop: 16,
+                            marginBottom: 8,
+                            backgroundColor: "#2C2C2E",
+                            borderRadius: 28,
+                            paddingVertical: 12,
+                            paddingHorizontal: 14,
+                            flexDirection: "row",
+                            alignItems: "center",
+                            gap: 12,
+                          }}
+                        >
+                          <View style={{ flexDirection: "row", width: 56, height: 32, alignItems: "center" }}>
+                            {postCreateMembers.slice(0, 3).map((m, i) => (
+                              <PersonAvatar
+                                key={m.id}
+                                name={m.shortName || m.name}
+                                uri={resolvePersonPhotoUri({
+                                  person: m.raw || m,
+                                  contacts: deviceContacts,
+                                  selfId: String(backendUser?._id || backendUser?.id || ""),
+                                  backendUser,
+                                })}
+                                size={28}
+                                borderWidth={1.5}
+                                borderColor="#2C2C2E"
+                                style={{ marginLeft: i === 0 ? 0 : -10, zIndex: 3 - i }}
+                                textStyle={{ fontSize: 10 }}
+                              />
+                  ))}
+                </View>
+                          <Text style={{ color: "#fff", fontSize: 15, fontWeight: "600", flex: 1 }}>
+                            Multiple people paid
+                          </Text>
+                          <Ionicons name="chevron-forward" size={18} color="#8E8E93" />
+                        </TouchableOpacity>
+                      ) : null}
+                    </>
+                  ) : (
+                    <>
+                      {postCreateMembers.map((m) => {
+                        const cur = currencySymbol(postCreateGroup?.currency || "INR");
+                        return (
+                          <View
+                            key={m.id}
+                            style={{
+                              flexDirection: "row",
+                              alignItems: "center",
+                              paddingHorizontal: 18,
+                              paddingVertical: 14,
+                              gap: 12,
+                              borderBottomWidth: StyleSheet.hairlineWidth,
+                              borderBottomColor: "#2C2C2E",
+                            }}
+                          >
+                            <PersonAvatar
+                              name={m.shortName || m.name}
+                              uri={resolvePersonPhotoUri({
+                                person: m.raw || m,
+                                contacts: deviceContacts,
+                                selfId: String(backendUser?._id || backendUser?.id || ""),
+                                backendUser,
+                              })}
+                              size={42}
+                            />
+                            <Text style={{ color: "#fff", fontSize: 16, fontWeight: "600", flex: 1 }} numberOfLines={1}>
+                              {m.name}
+                            </Text>
+                            <View
+                              style={{
+                                minWidth: 96,
+                                borderWidth: 1,
+                                borderColor: "#3A3A3C",
+                                borderRadius: 10,
+                                paddingHorizontal: 10,
+                                paddingVertical: 8,
+                                backgroundColor: "#2C2C2E",
+                              }}
+                            >
+                              <TextInput
+                                value={paidByDraft.amounts[m.id] ?? ""}
+                                onChangeText={(v) =>
+                                  setPaidByDraft((p) => ({
+                                    ...p,
+                                    mode: "multiple",
+                                    amounts: { ...p.amounts, [m.id]: v.replace(/[^0-9.]/g, "") },
+                                  }))
+                                }
+                                keyboardType="decimal-pad"
+                                placeholder={`${cur}0`}
+                                placeholderTextColor="#636366"
+                                style={{
+                                  color: "#fff",
+                                  fontSize: 15,
+                                  fontWeight: "600",
+                                  textAlign: "right",
+                                  padding: 0,
+                                }}
+                              />
+                            </View>
+                          </View>
+                        );
+                      })}
+                    </>
+                  )}
+              </ScrollView>
+
+              <View
+                  style={{
+                    paddingHorizontal: 18,
+                    paddingTop: 8,
+                    paddingBottom: paidByKeyboardInset > 0 ? 10 : Math.max(insets.bottom, 14),
+                  }}
+                >
+                  {paidByStep === "multiple" ? (
+                    <View style={{ alignItems: "center", marginBottom: 12 }}>
+                      {(() => {
+                        const cur = currencySymbol(postCreateGroup?.currency || "INR");
+                        const total = parseFloat(quickExp.amount) || 0;
+                        const added = postCreateMembers.reduce(
+                          (s, m) => s + (parseFloat(paidByDraft.amounts[m.id]) || 0),
+                          0
+                        );
+                        const left = Math.round((total - added) * 100) / 100;
+                        const fmt = (n) => (n % 1 === 0 ? String(n) : n.toFixed(2));
+                        return (
+                          <>
+                            <Text style={{ color: "#fff", fontFamily: FONT.headingSemi, fontSize: 16 }}>
+                              {cur}{fmt(added)} of {cur}{fmt(total)}
+                            </Text>
+                            <Text style={{ color: "#8E8E93", fontSize: 13, marginTop: 2 }}>
+                              {cur}{fmt(left)} left
+                            </Text>
+                          </>
+                        );
+                      })()}
+              </View>
+                  ) : null}
+                  <TouchableOpacity
+                    onPress={confirmWhoPaidSheet}
+                    style={{
+                      backgroundColor: ACCENT_BLUE,
+                      borderRadius: 28,
+                      paddingVertical: 15,
+                      alignItems: "center",
+                    }}
+                  >
+                    <Text style={{ color: "#fff", fontFamily: FONT.headingSemi, fontSize: 16 }}>Save</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            </View>
+          </Modal>
+
+          {/* What is this expense for? sheet */}
+          <Modal
+            visible={showExpenseForSheet}
+            transparent
+            animationType="slide"
+            hardwareAccelerated
+            onRequestClose={() => setShowExpenseForSheet(false)}
+          >
+            <View style={{ flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.55)" }}>
+              <Pressable style={StyleSheet.absoluteFillObject} onPress={() => { setShowExpenseForSheet(false); Keyboard.dismiss(); }} />
+              <View
+                style={{
+                  backgroundColor: "#1C1C1E",
+                  borderTopLeftRadius: 22,
+                  borderTopRightRadius: 22,
+                  paddingTop: 14,
+                  paddingBottom: expenseForKeyboardInset,
+                  maxHeight: "78%",
+                }}
+              >
+                <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 18, marginBottom: 14 }}>
+                  <Text style={{ flex: 1, color: "#fff", fontFamily: FONT.heading, fontSize: 20 }}>
+                    What is this expense for?
+                  </Text>
+                  <TouchableOpacity
+                    onPress={() => { setShowExpenseForSheet(false); Keyboard.dismiss(); }}
+                    hitSlop={10}
+                  >
+                    <Ionicons name="close" size={22} color="#9CA3AF" />
+                </TouchableOpacity>
+              </View>
+
+                <View style={{ paddingHorizontal: 18 }}>
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      borderWidth: 1.5,
+                      borderColor: ACCENT_BLUE,
+                      borderRadius: 12,
+                      paddingHorizontal: 12,
+                      minHeight: 48,
+                      marginBottom: 14,
+                      gap: 8,
+                    }}
+                  >
+                    {QUICK_EXPENSE_CATEGORIES.find((c) => c.key === quickExpDraft.categoryKey)?.emoji ? (
+                      <Text style={{ fontSize: 18 }}>
+                        {QUICK_EXPENSE_CATEGORIES.find((c) => c.key === quickExpDraft.categoryKey)?.emoji}
+                      </Text>
+                    ) : null}
+                    <TextInput
+                      value={quickExpDraft.description}
+                      onChangeText={(v) => setQuickExpDraft((p) => ({ ...p, description: v }))}
+                      placeholder="e.g., Coffee, Dinner, etc."
+                      placeholderTextColor="#8E8E93"
+                      autoFocus
+                      style={{ flex: 1, color: "#fff", fontSize: 16, paddingVertical: 10 }}
+                      returnKeyType="done"
+                      onSubmitEditing={confirmExpenseForSheet}
+                    />
+                    </View>
+
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={{ gap: 8, paddingBottom: 16, paddingRight: 8 }}
+                    keyboardShouldPersistTaps="handled"
+                  >
+                    {QUICK_EXPENSE_CATEGORIES.map((cat) => {
+                      const active = quickExpDraft.categoryKey === cat.key;
+                      return (
+                        <TouchableOpacity
+                          key={cat.key}
+                          onPress={() =>
+                            setQuickExpDraft((p) => ({
+                              ...p,
+                              categoryKey: cat.key,
+                              description: p.description.trim() ? p.description : cat.label,
+                            }))
+                          }
+                          style={{
+                            flexDirection: "row",
+                            alignItems: "center",
+                            gap: 6,
+                            paddingHorizontal: 12,
+                            paddingVertical: 8,
+                            borderRadius: 20,
+                            backgroundColor: active ? ACCENT_BLUE : "#2C2C2E",
+                          }}
+                        >
+                          <Text style={{ fontSize: 14 }}>{cat.emoji}</Text>
+                          <Text style={{ color: "#fff", fontSize: 13, fontWeight: "600" }}>{cat.label}</Text>
+                    </TouchableOpacity>
+                      );
+                    })}
+                  </ScrollView>
+                  </View>
+
+                <View
+                  style={{
+                    paddingHorizontal: 18,
+                    paddingTop: 4,
+                    paddingBottom: expenseForKeyboardInset > 0 ? 10 : Math.max(insets.bottom, 14),
+                  }}
+                >
+                  <TouchableOpacity
+                    onPress={confirmExpenseForSheet}
+                    style={{
+                      backgroundColor: ACCENT_BLUE,
+                      borderRadius: 28,
+                      paddingVertical: 15,
+                      alignItems: "center",
+                    }}
+                  >
+                    <Text style={{ color: "#fff", fontFamily: FONT.headingSemi, fontSize: 16 }}>Next</Text>
+                  </TouchableOpacity>
+              </View>
+              </View>
+            </View>
+          </Modal>
+        </View>
+      </Modal>
+
+      {/* How to split */}
+      <Modal
+        visible={showHowToSplit}
+        animationType="slide"
+        presentationStyle="fullScreen"
+        onRequestClose={() => { setShowHowToSplit(false); Keyboard.dismiss(); }}
+      >
+        <View style={{ flex: 1, backgroundColor: CONTACTS_BG, paddingTop: insets.top }}>
+          <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 12, paddingVertical: 10, gap: 8 }}>
+            <TouchableOpacity
+              onPress={() => { setShowHowToSplit(false); Keyboard.dismiss(); }}
+              hitSlop={10}
+              style={{ width: 40, height: 40, alignItems: "center", justifyContent: "center" }}
+            >
+              <Ionicons name="arrow-back" size={22} color="#fff" />
+            </TouchableOpacity>
+            <Text style={{ color: "#fff", fontFamily: FONT.heading, fontSize: 22, flex: 1 }}>How to split</Text>
+          </View>
+
+          <View style={{ flexGrow: 0, marginBottom: 10 }}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              style={{ flexGrow: 0 }}
+              contentContainerStyle={{
+                paddingHorizontal: 16,
+                gap: 8,
+                alignItems: "center",
+              }}
+              keyboardShouldPersistTaps="handled"
+            >
+              {HOW_TO_SPLIT_TABS.map((tab) => {
+                const active = splitDraft.method === tab.key;
+                return (
+                  <TouchableOpacity
+                    key={tab.key}
+                    onPress={() => {
+                      setSplitDraft((p) => ({
+                        ...p,
+                        method: tab.key,
+                        selectedIds:
+                          tab.key === "equal"
+                            ? (p.selectedIds.length ? p.selectedIds : postCreateMembers.map((m) => m.id))
+                            : postCreateMembers.map((m) => m.id),
+                      }));
+                    }}
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      alignSelf: "center",
+                      gap: 6,
+                      height: 36,
+                      paddingHorizontal: 14,
+                      borderRadius: 18,
+                      backgroundColor: active ? ACCENT_BLUE : "#2C2C2E",
+                    }}
+                  >
+                    {tab.glyph ? (
+                      <Text style={{ color: "#fff", fontSize: 14, fontWeight: "800", lineHeight: 16 }}>{tab.glyph}</Text>
+                    ) : (
+                      <Ionicons name={tab.icon} size={15} color="#fff" />
+                    )}
+                    <Text style={{ color: "#fff", fontSize: 13, fontWeight: "700", lineHeight: 16 }}>{tab.label}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          </View>
+
+          <ScrollView
+            style={{ flex: 1 }}
+            contentContainerStyle={{
+              paddingHorizontal: 16,
+              paddingBottom: 140 + howToSplitKeyboardInset,
+            }}
+            keyboardShouldPersistTaps="handled"
+          >
+            <View
+              style={{
+                backgroundColor: "#1C1C1E",
+                borderRadius: 18,
+                paddingHorizontal: 16,
+                paddingTop: 18,
+                paddingBottom: 8,
+              }}
+            >
+              <Text style={{ color: "#fff", fontFamily: FONT.heading, fontSize: 20, marginBottom: 4 }}>
+                {splitDraft.method === "equal"
+                  ? "Split equally"
+                  : splitDraft.method === "exact"
+                    ? "Split by exact amounts"
+                    : splitDraft.method === "shares"
+                      ? "Split by shares"
+                      : "Split by percentages"}
+              </Text>
+              <Text style={{ color: "#8E8E93", fontSize: 13, marginBottom: 16, lineHeight: 18 }}>
+                {splitDraft.method === "equal"
+                  ? "Select people to split the amount equally"
+                  : splitDraft.method === "exact"
+                    ? "Enter specific amounts each person should pay"
+                    : splitDraft.method === "shares"
+                      ? "Divide the amount proportionally by shares"
+                      : "Divide the total amount among people by % share"}
+              </Text>
+
+              {splitDraft.method === "shares" ? (
+                <View style={{ flexDirection: "row", justifyContent: "space-between", marginBottom: 10 }}>
+                  <Text style={{ color: "#8E8E93", fontSize: 12, fontWeight: "600" }}>Person</Text>
+                  <Text style={{ color: "#8E8E93", fontSize: 12, fontWeight: "600" }}>Shares</Text>
+                </View>
+              ) : null}
+
+              {postCreateMembers.map((m) => {
+                const selected = splitDraft.selectedIds.includes(m.id);
+                const cur = currencySymbol(postCreateGroup?.currency || "INR");
+                return (
+                  <View
+                    key={m.id}
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      paddingVertical: 12,
+                      borderTopWidth: StyleSheet.hairlineWidth,
+                      borderTopColor: "#2C2C2E",
+                      gap: 12,
+                    }}
+                  >
+                    <PersonAvatar
+                      name={m.shortName || m.name}
+                      uri={resolvePersonPhotoUri({
+                        person: m.raw || m,
+                        contacts: deviceContacts,
+                        selfId: String(backendUser?._id || backendUser?.id || ""),
+                        backendUser,
+                      })}
+                      size={40}
+                    />
+                    <Text style={{ color: "#fff", fontSize: 15, fontWeight: "600", flex: 1 }} numberOfLines={1}>
+                      {m.name}
+                    </Text>
+
+                    {splitDraft.method === "equal" ? (
+                      <TouchableOpacity
+                        onPress={() => {
+                          setSplitDraft((p) => ({
+                            ...p,
+                            selectedIds: selected
+                              ? p.selectedIds.filter((id) => id !== m.id)
+                              : [...p.selectedIds, m.id],
+                          }));
+                        }}
+                        hitSlop={8}
+                      >
+                        <Ionicons
+                          name={selected ? "checkbox" : "square-outline"}
+                          size={24}
+                          color={selected ? ACCENT_BLUE : "#636366"}
+                        />
+                      </TouchableOpacity>
+                    ) : null}
+
+                    {splitDraft.method === "exact" ? (
+                      <View
+                        style={{
+                          minWidth: 96,
+                          borderWidth: 1,
+                          borderColor: "#3A3A3C",
+                          borderRadius: 10,
+                          paddingHorizontal: 10,
+                          paddingVertical: 8,
+                          backgroundColor: "#2C2C2E",
+                        }}
+                      >
+                        <TextInput
+                          value={splitDraft.exact[m.id] ?? ""}
+                          onChangeText={(v) =>
+                            setSplitDraft((p) => ({
+                              ...p,
+                              exact: { ...p.exact, [m.id]: v.replace(/[^0-9.]/g, "") },
+                              selectedIds: p.selectedIds.includes(m.id)
+                                ? p.selectedIds
+                                : [...p.selectedIds, m.id],
+                            }))
+                          }
+                          keyboardType="decimal-pad"
+                          placeholder={`${cur}0`}
+                          placeholderTextColor="#636366"
+                          style={{ color: "#fff", fontSize: 15, fontWeight: "600", textAlign: "right", padding: 0 }}
+                        />
+                      </View>
+                    ) : null}
+
+                    {splitDraft.method === "shares" ? (
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                        <TouchableOpacity
+                          onPress={() =>
+                            setSplitDraft((p) => {
+                              const next = Math.max(0, (parseInt(p.shares[m.id] || "0", 10) || 0) - 1);
+                              return {
+                                ...p,
+                                shares: { ...p.shares, [m.id]: String(next) },
+                              };
+                            })
+                          }
+                          style={{
+                            width: 32,
+                            height: 32,
+                            borderRadius: 16,
+                            backgroundColor: "#2C2C2E",
+                            alignItems: "center",
+                            justifyContent: "center",
+                          }}
+                        >
+                          <Ionicons name="remove" size={18} color="#fff" />
+                        </TouchableOpacity>
+                        <Text style={{ color: "#fff", fontSize: 16, fontWeight: "700", minWidth: 20, textAlign: "center" }}>
+                          {parseInt(splitDraft.shares[m.id] || "0", 10) || 0}
+                        </Text>
+                        <TouchableOpacity
+                          onPress={() =>
+                            setSplitDraft((p) => {
+                              const next = (parseInt(p.shares[m.id] || "0", 10) || 0) + 1;
+                              return {
+                                ...p,
+                                shares: { ...p.shares, [m.id]: String(next) },
+                              };
+                            })
+                          }
+                          style={{
+                            width: 32,
+                            height: 32,
+                            borderRadius: 16,
+                            backgroundColor: "#2C2C2E",
+                            alignItems: "center",
+                            justifyContent: "center",
+                          }}
+                        >
+                          <Ionicons name="add" size={18} color="#fff" />
+                        </TouchableOpacity>
+                      </View>
+                    ) : null}
+
+                    {splitDraft.method === "percentage" ? (
+                      <View
+                        style={{
+                          minWidth: 84,
+                          borderWidth: 1,
+                          borderColor: "#3A3A3C",
+                          borderRadius: 10,
+                          paddingHorizontal: 10,
+                          paddingVertical: 8,
+                          backgroundColor: "#2C2C2E",
+                        }}
+                      >
+                        <TextInput
+                          value={splitDraft.percentage[m.id] ?? ""}
+                          onChangeText={(v) =>
+                            setSplitDraft((p) => ({
+                              ...p,
+                              percentage: { ...p.percentage, [m.id]: v.replace(/[^0-9.]/g, "") },
+                              selectedIds: p.selectedIds.includes(m.id)
+                                ? p.selectedIds
+                                : [...p.selectedIds, m.id],
+                            }))
+                          }
+                          keyboardType="decimal-pad"
+                          placeholder="0%"
+                          placeholderTextColor="#636366"
+                          style={{ color: "#fff", fontSize: 15, fontWeight: "600", textAlign: "right", padding: 0 }}
+                        />
+                      </View>
+                    ) : null}
+                  </View>
+                );
+              })}
+
+              {!postCreateMembers.length ? (
+                <Text style={{ color: "#8E8E93", fontSize: 14, paddingVertical: 20, textAlign: "center" }}>
+                  No members in this group yet.
+                </Text>
+              ) : null}
+            </View>
+          </ScrollView>
+
+          <View
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              bottom: howToSplitKeyboardInset,
+              paddingHorizontal: 20,
+                paddingTop: 12,
+              paddingBottom: howToSplitKeyboardInset > 0 ? 10 : Math.max(insets.bottom, 16),
+              backgroundColor: CONTACTS_BG,
+              borderTopWidth: StyleSheet.hairlineWidth,
+              borderTopColor: "#2C2C2E",
+            }}
+          >
+            {(() => {
+              const cur = currencySymbol(postCreateGroup?.currency || "INR");
+              const amount = parseFloat(quickExp.amount) || 0;
+              const selectedCount = splitDraft.selectedIds.length;
+              if (splitDraft.method === "equal") {
+                const per = selectedCount > 0 ? amount / selectedCount : 0;
+                const allSelected =
+                  postCreateMembers.length > 0 &&
+                  selectedCount === postCreateMembers.length;
+                return (
+                  <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 12 }}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ color: "#fff", fontFamily: FONT.headingSemi, fontSize: 16 }}>
+                        {cur}{per.toFixed(per % 1 === 0 ? 0 : 2)} per person
+                      </Text>
+                      <Text style={{ color: "#8E8E93", fontSize: 13, marginTop: 2 }}>
+                        ({selectedCount} {selectedCount === 1 ? "person" : "people"} selected)
+                      </Text>
+                    </View>
+                    <TouchableOpacity
+                      onPress={() => {
+                        setSplitDraft((p) => ({
+                          ...p,
+                          selectedIds: allSelected ? [] : postCreateMembers.map((m) => m.id),
+                        }));
+                      }}
+                      style={{ flexDirection: "row", alignItems: "center", gap: 8 }}
+                    >
+                      <Text style={{ color: "#fff", fontSize: 14, fontWeight: "600" }}>Select All</Text>
+                      <Ionicons
+                        name={allSelected ? "checkbox" : "square-outline"}
+                        size={22}
+                        color={allSelected ? ACCENT_BLUE : "#636366"}
+                      />
               </TouchableOpacity>
             </View>
+                );
+              }
+              if (splitDraft.method === "exact") {
+                const added = postCreateMembers.reduce(
+                  (s, m) => s + (parseFloat(splitDraft.exact[m.id]) || 0),
+                  0
+                );
+                const left = Math.round((amount - added) * 100) / 100;
+                return (
+                  <View style={{ marginBottom: 12 }}>
+                    <Text style={{ color: "#fff", fontFamily: FONT.headingSemi, fontSize: 16 }}>
+                      Amount Added {cur}{added.toFixed(added % 1 === 0 ? 0 : 2)}
+                    </Text>
+                    <Text style={{ color: "#8E8E93", fontSize: 13, marginTop: 2 }}>
+                      Amount Left {cur}{left.toFixed(left % 1 === 0 ? 0 : 2)}
+                    </Text>
+                  </View>
+                );
+              }
+              if (splitDraft.method === "shares") {
+                const totalShares = postCreateMembers.reduce(
+                  (s, m) => s + (parseInt(splitDraft.shares[m.id] || "0", 10) || 0),
+                  0
+                );
+                return (
+                  <Text style={{ color: "#fff", fontFamily: FONT.headingSemi, fontSize: 16, textAlign: "center", marginBottom: 12 }}>
+                    Total {totalShares} {totalShares === 1 ? "Share" : "Shares"}
+                  </Text>
+                );
+              }
+              const pctAdded = postCreateMembers.reduce(
+                (s, m) => s + (parseFloat(splitDraft.percentage[m.id]) || 0),
+                0
+              );
+              const pctLeft = Math.round((100 - pctAdded) * 10) / 10;
+              return (
+                <View style={{ alignItems: "center", marginBottom: 12 }}>
+                  <Text style={{ color: "#fff", fontFamily: FONT.headingSemi, fontSize: 16 }}>
+                    {pctAdded % 1 === 0 ? pctAdded : pctAdded.toFixed(1)}% added
+                  </Text>
+                  <Text style={{ color: "#8E8E93", fontSize: 13, marginTop: 2 }}>
+                    {pctLeft % 1 === 0 ? pctLeft : pctLeft.toFixed(1)}% Left
+                  </Text>
+                </View>
+              );
+            })()}
+
+            <TouchableOpacity
+              onPress={confirmHowToSplit}
+              style={{
+                backgroundColor: ACCENT_BLUE,
+                borderRadius: 28,
+                paddingVertical: 15,
+                alignItems: "center",
+              }}
+            >
+              <Text style={{ color: "#fff", fontFamily: FONT.headingSemi, fontSize: 16 }}>Next</Text>
+            </TouchableOpacity>
           </View>
         </View>
       </Modal>
