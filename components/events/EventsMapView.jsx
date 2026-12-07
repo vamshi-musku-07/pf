@@ -7,6 +7,7 @@ import {
   Image,
   Modal,
   Platform,
+  ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -44,41 +45,199 @@ const TIME_FILTERS = [
 const getParticipantCount = (ev) =>
   Number(ev?.participantCount ?? (Array.isArray(ev?.participants) ? ev.participants.length : 0)) || 0;
 
-const getHostName = (ev) => {
+const cleanHostLabel = (value) => {
+  const raw = String(value || "").trim();
+  if (!raw) return "";
+  if (raw.includes("@")) return raw.split("@")[0].replace(/[._+-]+/g, " ").trim();
+  return raw;
+};
+
+const getHostName = (ev, userProfiles = {}) => {
+  const fromCreator = cleanHostLabel(ev?.creatorName);
+  if (fromCreator) return fromCreator;
+
   const createdBy = ev?.createdBy;
-  if (!createdBy) return "Host";
-  if (typeof createdBy === "object") {
-    return createdBy.username || createdBy.name || createdBy.fullname || createdBy.email || "Host";
+  if (createdBy && typeof createdBy === "object") {
+    return (
+      cleanHostLabel(createdBy.username) ||
+      cleanHostLabel(createdBy.name) ||
+      cleanHostLabel(createdBy.fullname) ||
+      cleanHostLabel(createdBy.email) ||
+      "Host"
+    );
+  }
+
+  const profile = createdBy ? userProfiles[String(createdBy)] : null;
+  if (profile) {
+    return (
+      cleanHostLabel(profile.username) ||
+      cleanHostLabel(profile.name) ||
+      cleanHostLabel(profile.fullname) ||
+      "Host"
+    );
   }
   return "Host";
 };
 
-function markerSize(count) {
-  if (count >= 100) return 54;
-  if (count >= 20) return 46;
-  return 40;
+function getEventThumb(ev) {
+  const photo = ev?.photos?.[0];
+  const photoUrl = typeof photo === "string" ? photo : photo?.url;
+  return (
+    ev?.bannerUrl ||
+    photoUrl ||
+    ev?.recap?.coverPhotoUrl ||
+    ev?.imageUrl ||
+    ev?.coverImage ||
+    null
+  );
 }
 
-function EventPin({ count }) {
-  const size = markerSize(count);
+/** Pin layout sizes — tip sits at bottom center (map coordinate). */
+const PIN_SIZE = 52;
+const PIN_SIZE_SELECTED = 58;
+const PIN_TIP = 9;
+const PIN_STEM_H = 8;
+const PIN_BADGE_H = 18;
+const PIN_WRAP_W = 72;
+const PIN_WRAP_H = PIN_BADGE_H + PIN_SIZE_SELECTED + PIN_STEM_H + PIN_TIP;
+
+/**
+ * Luma-style map pointer:
+ * black people+count pill → round event image → stem → tip dot.
+ * Rendered as a normal View overlay (Android Marker children are unreliable).
+ */
+function EventImagePin({ thumb, count = 0, selected = false }) {
+  const size = selected ? PIN_SIZE_SELECTED : PIN_SIZE;
+  const tip = selected ? 10 : PIN_TIP;
+
   return (
-    <View style={{ alignItems: "center" }}>
-      <View style={styles.attendeeBadge}>
-        <Ionicons name="people" size={11} color="#fff" />
-        <Text style={styles.attendeeBadgeText}>{count}</Text>
-      </View>
+    <View
+      pointerEvents="none"
+      style={{
+        width: PIN_WRAP_W,
+        alignItems: "center",
+      }}
+    >
       <View
-        style={[
-          styles.pinBody,
-          {
+        style={{
+          width: size,
+          height: size,
+          marginTop: PIN_BADGE_H - 6,
+        }}
+      >
+        {count > 0 ? (
+          <View style={styles.attendeeBadge}>
+            <Ionicons name="people" size={12} color="#fff" />
+            <Text style={styles.attendeeBadgeText}>{count}</Text>
+          </View>
+        ) : null}
+
+        <View
+          style={{
             width: size,
             height: size,
-            borderRadius: size * 0.28,
-          },
-        ]}
+            borderRadius: size / 2,
+            borderWidth: 3,
+            borderColor: selected ? LUMA.accent : "#1A1A1A",
+            backgroundColor: ORANGE,
+            overflow: "hidden",
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          {thumb ? (
+            <Image
+              source={{ uri: thumb }}
+              style={{ width: size, height: size }}
+              resizeMode="cover"
+            />
+          ) : (
+            <View
+              style={{
+                width: size,
+                height: size,
+                backgroundColor: ORANGE,
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <Ionicons name="calendar" size={22} color="#fff" />
+            </View>
+          )}
+        </View>
+      </View>
+
+      <View
+        style={{
+          width: 3,
+          height: PIN_STEM_H,
+          backgroundColor: "#1A1A1A",
+          marginTop: -1,
+        }}
       />
-      <View style={styles.pinStem} />
-      <View style={styles.pinTip} />
+      <View
+        style={{
+          width: tip,
+          height: tip,
+          borderRadius: tip / 2,
+          backgroundColor: ORANGE,
+          borderWidth: 1.5,
+          borderColor: "#1A1A1A",
+          marginTop: -1,
+        }}
+      />
+    </View>
+  );
+}
+
+function MapGoingRow({ participants = [], userProfiles = {}, count = 0 }) {
+  const labelCount = Math.max(0, Number(count) || participants.length || 0);
+  const real = (participants || []).filter(Boolean).slice(0, 3);
+  // If API only sends a count, still show stacked placeholders like Luma
+  const shown =
+    real.length > 0
+      ? real
+      : labelCount > 0
+        ? Array.from({ length: Math.min(3, labelCount) }, (_, i) => ({
+            userId: `placeholder-${i}`,
+            name: "?",
+          }))
+        : [];
+
+  if (labelCount <= 0 && shown.length === 0) return null;
+
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", flex: 1, minWidth: 0 }}>
+      <View style={{ flexDirection: "row", alignItems: "center" }}>
+        {shown.map((p, i) => {
+          const profile = userProfiles?.[p.userId];
+          const uri = profile?.profilePicture || p.profilePicture || p.avatar || null;
+          const initials = String(p.name || profile?.username || "?").slice(0, 1).toUpperCase();
+          const style = {
+            width: 22,
+            height: 22,
+            borderRadius: 11,
+            borderWidth: 1.5,
+            borderColor: "#2A2A2E",
+            marginLeft: i === 0 ? 0 : -7,
+            backgroundColor: AVATAR_COLORS[i % AVATAR_COLORS.length],
+            alignItems: "center",
+            justifyContent: "center",
+            overflow: "hidden",
+          };
+          if (uri && typeof uri === "string") {
+            return <Image key={String(p.userId || i)} source={{ uri }} style={style} />;
+          }
+          return (
+            <View key={String(p.userId || i)} style={style}>
+              <Text style={{ color: "#fff", fontSize: 9, fontWeight: "700" }}>{initials}</Text>
+            </View>
+          );
+        })}
+      </View>
+      <Text style={styles.cardAttendees} numberOfLines={1}>
+        {labelCount} going
+      </Text>
     </View>
   );
 }
@@ -92,10 +251,9 @@ function MapEventCard({
   onToggleSave,
   width,
 }) {
-  const thumb = ev?.photos?.[0]?.url || ev?.recap?.coverPhotoUrl || null;
+  const thumb = getEventThumb(ev);
   const count = getParticipantCount(ev);
-  const host = getHostName(ev);
-  const shown = (ev?.participants || []).slice(0, 3);
+  const host = getHostName(ev, userProfiles);
 
   return (
     <TouchableOpacity
@@ -104,58 +262,35 @@ function MapEventCard({
       style={[styles.card, { width }]}
     >
       <View style={{ flexDirection: "row", gap: 12 }}>
-        <View style={{ flex: 1, minWidth: 0 }}>
+        <View style={{ flex: 1, minWidth: 0, paddingRight: 2 }}>
           <Text numberOfLines={2} style={styles.cardTitle}>
             {ev.title}
           </Text>
           <Text numberOfLines={1} style={styles.cardMeta}>
             {formatLumaTime(ev.date, ev.time)}
           </Text>
-          <Text numberOfLines={1} style={styles.cardMeta}>
+          <Text numberOfLines={1} style={styles.cardHost}>
             by {host}
           </Text>
         </View>
-        {thumb ? (
-          <Image source={{ uri: thumb }} style={styles.cardThumb} />
-        ) : (
-          <View style={[styles.cardThumb, styles.cardThumbFallback]}>
-            <Ionicons name="calendar" size={20} color={LUMA.textFaint} />
-          </View>
-        )}
+        <View style={styles.cardThumbWrap}>
+          {thumb && typeof thumb === "string" ? (
+            <Image source={{ uri: thumb }} style={styles.cardThumb} resizeMode="cover" />
+          ) : (
+            <View style={[styles.cardThumb, styles.cardThumbFallback]}>
+              <Ionicons name="calendar" size={22} color={LUMA.textFaint} />
+            </View>
+          )}
+        </View>
       </View>
 
       <View style={styles.cardFooter}>
-        <View style={{ flexDirection: "row", alignItems: "center", flex: 1 }}>
-          <View style={{ flexDirection: "row" }}>
-            {shown.map((p, i) => {
-              const profile = userProfiles?.[p.userId];
-              const uri = profile?.profilePicture;
-              const initials = String(p.name || profile?.username || "?").slice(0, 1).toUpperCase();
-              const style = {
-                width: 22,
-                height: 22,
-                borderRadius: 11,
-                borderWidth: 1.5,
-                borderColor: "#2A2A2E",
-                marginLeft: i === 0 ? 0 : -7,
-                backgroundColor: AVATAR_COLORS[i % AVATAR_COLORS.length],
-                alignItems: "center",
-                justifyContent: "center",
-                overflow: "hidden",
-              };
-              if (uri) return <Image key={p.userId || i} source={{ uri }} style={style} />;
-              return (
-                <View key={p.userId || i} style={style}>
-                  <Text style={{ color: "#fff", fontSize: 9, fontWeight: "700" }}>{initials}</Text>
-                </View>
-              );
-            })}
-          </View>
-          <Text style={styles.cardAttendees}>
-            {count} attendee{count === 1 ? "" : "s"}
-          </Text>
-        </View>
-        <View style={{ flexDirection: "row", gap: 14 }}>
+        <MapGoingRow
+          participants={ev?.participants}
+          userProfiles={userProfiles}
+          count={count}
+        />
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 14, marginLeft: 10 }}>
           <TouchableOpacity onPress={() => onShare?.(ev)} hitSlop={8}>
             <Ionicons name="arrow-redo-outline" size={18} color={LUMA.textDim} />
           </TouchableOpacity>
@@ -197,6 +332,9 @@ export default function EventsMapView({
   const [selectedId, setSelectedId] = useState(null);
   const [regionDirty, setRegionDirty] = useState(false);
   const [region, setRegion] = useState(null);
+  /** Screen positions for overlay pins { [id]: { x, y } } */
+  const [pinScreens, setPinScreens] = useState({});
+  const projectRaf = useRef(null);
 
   const initialRegion = useMemo(() => {
     if (userLocation?.latitude && userLocation?.longitude) {
@@ -250,6 +388,53 @@ export default function EventsMapView({
     return idx >= 0 ? idx : 0;
   }, [points, selectedId]);
 
+  const projectPins = useCallback(async () => {
+    const map = mapRef.current;
+    if (!map || !points.length) {
+      setPinScreens({});
+      return;
+    }
+    const next = {};
+    await Promise.all(
+      points.map(async (ev) => {
+        const id = String(ev._id || ev.id);
+        if (!ev.__map) return;
+        try {
+          const pt = await map.pointForCoordinate(ev.__map);
+          if (pt && Number.isFinite(pt.x) && Number.isFinite(pt.y)) {
+            next[id] = { x: pt.x, y: pt.y };
+          }
+        } catch {
+          // ignore projection failures mid-gesture
+        }
+      }),
+    );
+    setPinScreens(next);
+  }, [points]);
+
+  const scheduleProjectPins = useCallback(() => {
+    if (projectRaf.current) return;
+    projectRaf.current = requestAnimationFrame(() => {
+      projectRaf.current = null;
+      projectPins();
+    });
+  }, [projectPins]);
+
+  useEffect(() => {
+    if (!visible || !points.length) {
+      setPinScreens({});
+      return undefined;
+    }
+    const t = setTimeout(() => projectPins(), 450);
+    return () => {
+      clearTimeout(t);
+      if (projectRaf.current) {
+        cancelAnimationFrame(projectRaf.current);
+        projectRaf.current = null;
+      }
+    };
+  }, [visible, points, projectPins, selectedId]);
+
   const goToIndex = useCallback(
     (index) => {
       if (!points.length) return;
@@ -271,9 +456,10 @@ export default function EventsMapView({
           },
           280,
         );
+        setTimeout(() => projectPins(), 320);
       }
     },
-    [points],
+    [points, projectPins],
   );
 
   const recenter = useCallback(() => {
@@ -291,7 +477,8 @@ export default function EventsMapView({
       mapRef.current?.animateToRegion?.(initialRegion, 280);
     }
     setRegionDirty(false);
-  }, [userLocation, initialRegion]);
+    setTimeout(() => projectPins(), 320);
+  }, [userLocation, initialRegion, projectPins]);
 
   return (
     <Modal
@@ -340,34 +527,74 @@ export default function EventsMapView({
           showsMyLocationButton={false}
           showsCompass={false}
           rotateEnabled={false}
+          onMapReady={() => {
+            setTimeout(() => projectPins(), 200);
+          }}
+          onRegionChange={() => {
+            scheduleProjectPins();
+          }}
           onRegionChangeComplete={(r) => {
             setRegion(r);
             setRegionDirty(true);
+            projectPins();
           }}
         >
+          {/* Invisible native markers — hit targets only (custom views break on Android) */}
           {points.map((ev) => {
-            const id = ev._id || ev.id;
-            const count = getParticipantCount(ev);
-            const selected = id === selectedId;
+            const id = String(ev._id || ev.id);
             return (
               <Marker
-                key={String(id)}
+                key={`hit-${id}`}
+                identifier={id}
                 coordinate={ev.__map}
-                tracksViewChanges={Platform.OS === "android"}
+                opacity={0}
+                tracksViewChanges={false}
+                anchor={{ x: 0.5, y: 1 }}
                 onPress={() => {
-                  const idx = points.findIndex((p) => (p._id || p.id) === id);
+                  const idx = points.findIndex((p) => String(p._id || p.id) === id);
                   goToIndex(idx);
                 }}
-                zIndex={selected ? 10 : 1}
-                anchor={{ x: 0.5, y: 1 }}
-              >
-                <View style={{ opacity: selected ? 1 : 0.92, transform: [{ scale: selected ? 1.05 : 1 }] }}>
-                  <EventPin count={count} />
-                </View>
-              </Marker>
+              />
             );
           })}
         </MapView>
+
+        {/* Visible Luma pins as overlays — always paint correctly */}
+        <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
+          {points.map((ev) => {
+            const id = String(ev._id || ev.id);
+            const screen = pinScreens[id];
+            if (!screen) return null;
+            const selected = id === selectedId;
+            const thumb = getEventThumb(ev);
+            const count = getParticipantCount(ev);
+            return (
+              <TouchableOpacity
+                key={`pin-${id}`}
+                activeOpacity={0.92}
+                onPress={() => {
+                  const idx = points.findIndex((p) => String(p._id || p.id) === id);
+                  goToIndex(idx);
+                }}
+                style={{
+                  position: "absolute",
+                  left: screen.x - PIN_WRAP_W / 2,
+                  top: screen.y - PIN_WRAP_H,
+                  width: PIN_WRAP_W,
+                  height: PIN_WRAP_H,
+                  zIndex: selected ? 20 : 5,
+                  elevation: selected ? 20 : 5,
+                }}
+              >
+                <EventImagePin
+                  thumb={typeof thumb === "string" ? thumb : null}
+                  count={count}
+                  selected={selected}
+                />
+              </TouchableOpacity>
+            );
+          })}
+        </View>
 
         {regionDirty ? (
           <TouchableOpacity
@@ -419,7 +646,7 @@ export default function EventsMapView({
                   ev={item}
                   width={CARD_W}
                   userProfiles={userProfiles}
-                  saved={!!savedEventIds[item._id]}
+                  saved={!!savedEventIds[String(item._id)]}
                   onOpen={onOpenEvent}
                   onShare={onShareEvent}
                   onToggleSave={onToggleSave}
@@ -451,38 +678,50 @@ export default function EventsMapView({
 
 function ScrollTimeChips({ value, onChange }) {
   return (
-    <View style={{ paddingBottom: 12 }}>
-      <View style={{ flexDirection: "row", paddingHorizontal: H_PAD, gap: 8 }}>
-        {TIME_FILTERS.map((chip) => {
-          const active = value === chip.key;
-          return (
-            <TouchableOpacity
-              key={chip.key}
-              onPress={() => onChange?.(chip.key)}
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      keyboardShouldPersistTaps="handled"
+      style={{ flexGrow: 0 }}
+      contentContainerStyle={{
+        paddingHorizontal: H_PAD,
+        gap: 8,
+        paddingBottom: 12,
+      }}
+    >
+      {TIME_FILTERS.map((chip) => {
+        const active = value === chip.key;
+        return (
+          <TouchableOpacity
+            key={chip.key}
+            activeOpacity={0.85}
+            onPress={() => onChange?.(chip.key)}
+            accessibilityRole="button"
+            accessibilityState={{ selected: active }}
+            accessibilityLabel={chip.label}
+            style={{
+              paddingHorizontal: 14,
+              height: 32,
+              borderRadius: 999,
+              backgroundColor: active ? LUMA.accent : LUMA.chipIdle,
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <Text
               style={{
-                paddingHorizontal: 14,
-                height: 32,
-                borderRadius: 999,
-                backgroundColor: active ? LUMA.accent : "transparent",
-                alignItems: "center",
-                justifyContent: "center",
+                color: "#fff",
+                fontSize: 12,
+                fontFamily: active ? FONT.heading : FONT.headingMedium,
+                letterSpacing: 0.2,
               }}
             >
-              <Text
-                style={{
-                  color: "#fff",
-                  fontSize: 12,
-                  fontFamily: active ? FONT.heading : FONT.headingMedium,
-                  letterSpacing: 0.2,
-                }}
-              >
-                {chip.label}
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
-      </View>
-    </View>
+              {chip.label}
+            </Text>
+          </TouchableOpacity>
+        );
+      })}
+    </ScrollView>
   );
 }
 
@@ -564,6 +803,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#2A2A2E",
     borderRadius: 18,
     padding: 14,
+    minHeight: 128,
   },
   cardTitle: {
     color: LUMA.text,
@@ -575,12 +815,24 @@ const styles = StyleSheet.create({
     color: LUMA.textDim,
     fontSize: 12,
     fontFamily: FONT.body,
-    marginTop: 3,
+    marginTop: 4,
+  },
+  cardHost: {
+    color: LUMA.textFaint,
+    fontSize: 12,
+    fontFamily: FONT.bodyMedium,
+    marginTop: 2,
+  },
+  cardThumbWrap: {
+    width: 72,
+    height: 72,
+    borderRadius: 12,
+    overflow: "hidden",
+    backgroundColor: LUMA.surfaceAlt,
   },
   cardThumb: {
-    width: 64,
-    height: 64,
-    borderRadius: 12,
+    width: 72,
+    height: 72,
     backgroundColor: LUMA.surfaceAlt,
   },
   cardThumbFallback: {
@@ -596,8 +848,9 @@ const styles = StyleSheet.create({
   cardAttendees: {
     color: LUMA.textDim,
     fontSize: 12,
-    fontFamily: FONT.body,
+    fontFamily: FONT.bodyMedium,
     marginLeft: 8,
+    flexShrink: 1,
   },
   backListBtn: {
     position: "absolute",
@@ -629,40 +882,21 @@ const styles = StyleSheet.create({
     borderRadius: 999,
   },
   attendeeBadge: {
+    position: "absolute",
+    top: -10,
+    left: -4,
+    zIndex: 2,
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
-    backgroundColor: "#111",
+    backgroundColor: "#111111",
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 999,
-    marginBottom: 4,
   },
   attendeeBadgeText: {
     color: "#fff",
     fontSize: 11,
     fontFamily: FONT.sideBold,
-  },
-  pinBody: {
-    backgroundColor: ORANGE,
-    borderWidth: 3,
-    borderColor: "#111",
-  },
-  pinStem: {
-    width: 4,
-    height: 8,
-    backgroundColor: "#111",
-    marginTop: -2,
-  },
-  pinTip: {
-    width: 0,
-    height: 0,
-    borderLeftWidth: 6,
-    borderRightWidth: 6,
-    borderTopWidth: 8,
-    borderLeftColor: "transparent",
-    borderRightColor: "transparent",
-    borderTopColor: "#111",
-    marginTop: -1,
   },
 });

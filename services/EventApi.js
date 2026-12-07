@@ -3,9 +3,12 @@ import { EVENT_API_URL } from "@/config/api";
 
 const eventApi = createApiService(EVENT_API_URL);
 
-// Event CRUD
+// Event CRUD — long timeout when banner base64 is attached
+const bannerUploadConfig = (data) =>
+  data?.banner ? { timeout: 120000 } : undefined;
+
 export const createEventAPI = (eventData) =>
-  eventApi.post("/", eventData).then((r) => r.data);
+  eventApi.post("/", eventData, bannerUploadConfig(eventData)).then((r) => r.data);
 
 export const getEventsAPI = (params = {}) =>
   eventApi.get("/", { params }).then((r) => r.data);
@@ -16,11 +19,36 @@ export const getMyEventsAPI = () =>
 export const getJoinedEventsAPI = () =>
   eventApi.get("/joined-events").then((r) => r.data);
 
+export const getLikedEventsAPI = () =>
+  eventApi.get("/liked-events").then((r) => r.data);
+
+export const getEventNotificationsAPI = (params = {}) =>
+  eventApi.get("/notifications", { params }).then((r) => r.data);
+
+export const markEventNotificationsReadAPI = (ids = []) =>
+  eventApi.post("/notifications/read", { ids }).then((r) => r.data);
+
 export const getEventByIdAPI = (eventId) =>
   eventApi.get(`/${eventId}`).then((r) => r.data);
 
+export const toggleEventLikeAPI = (eventId) =>
+  eventApi.post(`/${eventId}/like`).then((r) => r.data);
+
+export const toggleCommentLikeAPI = (eventId, commentId, name) =>
+  eventApi
+    .post(`/${eventId}/comments/${commentId}/like`, name ? { name } : undefined)
+    .then((r) => r.data);
+
+export const reportEventAPI = (eventId, reason = "other") =>
+  eventApi.post(`/${eventId}/report`, { reason }).then((r) => r.data);
+
+export const reportCommentAPI = (eventId, commentId, reason = "other") =>
+  eventApi
+    .post(`/${eventId}/comments/${commentId}/report`, { reason })
+    .then((r) => r.data);
+
 export const updateEventAPI = (eventId, updateData) =>
-  eventApi.put(`/${eventId}`, updateData).then((r) => r.data);
+  eventApi.put(`/${eventId}`, updateData, bannerUploadConfig(updateData)).then((r) => r.data);
 
 export const deleteEventAPI = (eventId) =>
   eventApi.delete(`/${eventId}`).then((r) => r.data);

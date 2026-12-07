@@ -61,6 +61,7 @@ import { useBackendAuth } from "@/context/BackendAuthContext";
 import { getUsersByIdsAPI } from "@/services/AuthApi";
 import { createGroupShareLink, shareTricountGroupInvite } from "@/lib/shareLinks";
 import { goBackTo, getBackToParam, BACK_TO_HOME } from "@/lib/navigationBack";
+import { useSectionBackStack } from "@/lib/useSectionBackStack";
 import useKeyboardInset from "@/hooks/useKeyboardInset";
 import { fonts } from "@/constants/typography";
 
@@ -73,7 +74,7 @@ const FONT = {
   sideBold: fonts.bold,
 };
 
-const EMPTY_GROUPS_IMG = require("@/assets/images/tricount/split-bill-empty-groups.jpg");
+const EMPTY_GROUPS_IMG = require("@/assets/images/tricount/split-bill-empty-groups.png");
 const EMPTY_GROUP_EXPENSE_IMG = require("@/assets/images/tricount/group-empty-expense-v3.jpg");
 const EMPTY_HISTORY_IMG = require("@/assets/images/tricount/history-empty-transparent.png");
 const ACCENT_BLUE = "#00BAF2";
@@ -1630,7 +1631,6 @@ function GroupDetail({ group: initialGroup, onBack, currentUsername, backendUser
   }, [initialGroup?._id]);
 
   useEffect(() => {
-    if (!showGroupSettings && !showAddPeopleContacts) return undefined;
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
       if (showAddPeopleContacts) {
         setShowAddPeopleContacts(false);
@@ -1638,11 +1638,15 @@ function GroupDetail({ group: initialGroup, onBack, currentUsername, backendUser
         setSelectedAddContacts([]);
         return true;
       }
-      setShowGroupSettings(false);
+      if (showGroupSettings) {
+        setShowGroupSettings(false);
+        return true;
+      }
+      onBack?.();
       return true;
     });
     return () => sub.remove();
-  }, [showGroupSettings, showAddPeopleContacts]);
+  }, [showGroupSettings, showAddPeopleContacts, onBack]);
 
   const openAddPeopleContacts = useCallback(() => {
     setAddPeopleSearch("");
@@ -4247,7 +4251,6 @@ export default function TricountPage() {
   } = getCreateGroupSheetLayout(createModalKeyboardInset, insets.bottom, insets.top);
   const navBarHeight = 64;
   const listBottomPadding = insets.bottom + navBarHeight + 28;
-  const [homeTab, setHomeTab] = useState("groups"); // "groups" | "history"
   const [homeBalanceSheet, setHomeBalanceSheet] = useState(null); // null | "get" | "pay"
   const [homeBalanceCurrency, setHomeBalanceCurrency] = useState("INR");
   const [homeSettlingKey, setHomeSettlingKey] = useState("");
@@ -4605,6 +4608,51 @@ export default function TricountPage() {
     fetchGroups();
   }, [fetchGroups, isSignedIn]);
 
+  const leaveTricount = useCallback(() => {
+    goBackTo(router, backTo, BACK_TO_HOME);
+  }, [router, backTo]);
+
+  const interceptTricountBack = useCallback(() => {
+    if (expenseSuccess) {
+      setExpenseSuccess(null);
+      return true;
+    }
+    if (selectedGroup) {
+      setSelectedGroup(null);
+      fetchGroups();
+      return true;
+    }
+    if (showCreate) {
+      closeCreateGroupModal();
+      return true;
+    }
+    if (showJoin) {
+      setShowJoin(false);
+      resetJoinScanner();
+      return true;
+    }
+    if (homeBalanceSheet) {
+      setHomeBalanceSheet(null);
+      return true;
+    }
+    return false;
+  }, [
+    expenseSuccess,
+    selectedGroup,
+    showCreate,
+    showJoin,
+    homeBalanceSheet,
+    fetchGroups,
+    closeCreateGroupModal,
+    resetJoinScanner,
+  ]);
+
+  const { activeTab: homeTab, openTab: setHomeTab } = useSectionBackStack({
+    initialTab: "groups",
+    onLeave: leaveTricount,
+    interceptBack: interceptTricountBack,
+  });
+
   useEffect(() => {
     if (!groupIdParam || !isSignedIn) return;
 
@@ -4689,10 +4737,6 @@ export default function TricountPage() {
   }, [groups, debouncedQuery, showArchived]);
 
   const archivedCount = useMemo(() => groups.filter((g) => g.isArchived).length, [groups]);
-  const hasActiveGroups = useMemo(
-    () => groups.some((g) => !g.isArchived),
-    [groups]
-  );
 
   const homeBalanceSummary = useMemo(() => {
     const active = groups.filter((g) => !g.isArchived);
@@ -5829,19 +5873,17 @@ export default function TricountPage() {
   }
 
   return (
-    <View style={{ flex: 1, backgroundColor: "#000" }}>
-    <SafeAreaView style={{ flex: 1, backgroundColor: homeTab === "history" ? CONTACTS_BG : "transparent" }} edges={["top"]}>
+    <View style={{ flex: 1, backgroundColor: CONTACTS_BG }}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: CONTACTS_BG }} edges={["top"]}>
       {homeTab !== "history" ? (
-      <LinearGradient
-        pointerEvents="none"
-        colors={[
-            "rgba(0,186,242,0.55)",
-            "rgba(0,186,242,0.22)",
-            "rgba(0,186,242,0)",
-        ]}
-        locations={[0, 0.55, 1]}
-        style={{ position: "absolute", top: 0, left: 0, right: 0, height: 190 }}
-      />
+        <LinearGradient
+          pointerEvents="none"
+          colors={["#0B6B82", "#0D4552", "#101F24", CONTACTS_BG]}
+          locations={[0, 0.28, 0.58, 1]}
+          start={{ x: 0.5, y: 0 }}
+          end={{ x: 0.5, y: 1 }}
+          style={{ position: "absolute", top: 0, left: 0, right: 0, height: 230 }}
+        />
       ) : null}
 
       {homeTab === "history" ? (
@@ -5867,20 +5909,7 @@ export default function TricountPage() {
             Recent History
               </Text>
             </View>
-      ) : (
-        <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingVertical: 14, gap: 12 }}>
-          <TouchableOpacity
-            onPress={() => goBackTo(router, backTo, BACK_TO_HOME)}
-            style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: "rgba(255,255,255,0.1)", alignItems: "center", justifyContent: "center" }}
-          >
-            <Ionicons name="arrow-back" size={20} color="#EFC18F" />
-          </TouchableOpacity>
-          <View>
-            <Text style={{ color: "#EFC18F", fontFamily: FONT.headingSemi, fontSize: 20 }}>Flash's</Text>
-            <Text style={{ color: "#EFC18F", fontFamily: FONT.heading, fontSize: 30, lineHeight: 34 }}>Bill Splitter</Text>
-          </View>
-        </View>
-      )}
+      ) : null}
 
       {/* Mid content */}
       {loading ? (
@@ -5970,195 +5999,210 @@ export default function TricountPage() {
       </View>
           )}
         />
-      ) : !hasActiveGroups && !showArchived && !debouncedQuery ? (
-        <View style={{ flex: 1, backgroundColor: CONTACTS_BG, alignItems: "center", justifyContent: "center", paddingHorizontal: 28, paddingBottom: listBottomPadding - 40 }}>
-          <View style={{ width: 240, height: 240, borderRadius: 120, backgroundColor: "#fff", alignItems: "center", justifyContent: "center", marginBottom: 28 }}>
-            <Image source={EMPTY_GROUPS_IMG} style={{ width: 200, height: 200 }} resizeMode="contain" />
-          </View>
-          <Text style={{ color: "#fff", fontFamily: FONT.heading, fontSize: 30, textAlign: "center" }}>No groups yet</Text>
-          <Text style={{ color: "#fff", fontFamily: FONT.body, fontSize: 14, textAlign: "center", marginTop: 10, lineHeight: 20, opacity: 0.92 }}>
-            Create a group to start splitting bills with friends
-            </Text>
-          <TouchableOpacity
-            onPress={openCreateGroupModal}
-            activeOpacity={0.85}
-            style={{
-              marginTop: 28,
-              backgroundColor: ACCENT_BLUE,
-              paddingHorizontal: 28,
-              paddingVertical: 14,
-              borderRadius: 28,
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 8,
-            }}
-          >
-            <Ionicons name="add" size={20} color="#fff" />
-            <Text style={{ color: "#fff", fontFamily: FONT.headingSemi, fontSize: 16 }}>Create Group</Text>
-          </TouchableOpacity>
-          </View>
       ) : (
-        <>
-          <View style={{ paddingHorizontal: 16, paddingBottom: 12, backgroundColor: CONTACTS_BG }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-              <View style={{ flex: 1, flexDirection: "row", alignItems: "center", backgroundColor: "#1C1C1E", borderRadius: 14, paddingHorizontal: 14, height: 46, borderWidth: 1, borderColor: "#2C2C2E" }}>
-                <Ionicons name="search-outline" size={18} color="#8E8E93" style={{ marginRight: 10 }} />
-            <TextInput
-              value={searchQuery}
-              onChangeText={setSearchQuery}
-              placeholder="Search groups..."
-                  placeholderTextColor="#636366"
-                  style={{ flex: 1, color: "#fff", fontSize: 14 }}
-              autoCapitalize="none"
-              autoCorrect={false}
-              returnKeyType="search"
-            />
-            {searchQuery.length > 0 && (
-              <TouchableOpacity onPress={() => setSearchQuery("")}>
-                    <Ionicons name="close-circle" size={18} color="#636366" />
-              </TouchableOpacity>
-            )}
-          </View>
-          {archivedCount > 0 && (
-            <TouchableOpacity
-              onPress={() => setShowArchived((v) => !v)}
-                  style={{ width: 46, height: 46, borderRadius: 14, backgroundColor: showArchived ? ACCENT_BLUE : "#1C1C1E", borderWidth: 1, borderColor: showArchived ? ACCENT_BLUE : "#2C2C2E", alignItems: "center", justifyContent: "center" }}
-            >
-                  <Ionicons name="archive-outline" size={20} color={showArchived ? "#fff" : "#8E8E93"} />
-            </TouchableOpacity>
-          )}
-        </View>
-        {showArchived && (
-              <Text style={{ color: ACCENT_BLUE, fontSize: 12, fontWeight: "600", marginTop: 6 }}>Showing archived groups ({archivedCount})</Text>
-        )}
-      </View>
-
         <FlatList
           data={filteredGroups}
           keyExtractor={(item) => item._id || item.id}
-            style={{ backgroundColor: CONTACTS_BG }}
-            contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: listBottomPadding }}
+            style={{ flex: 1, backgroundColor: "transparent" }}
+            contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: listBottomPadding, flexGrow: 1 }}
           showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
             refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[ACCENT_BLUE]} tintColor={ACCENT_BLUE} />}
             ListHeaderComponent={
-              !showArchived && !debouncedQuery ? (
-                <View style={{ marginBottom: 8 }}>
-                  <View
-                    style={{
-                      backgroundColor: "#1C1C1E",
-                      borderRadius: 18,
-                      overflow: "hidden",
-                      marginBottom: 22,
-                    }}
+              <View>
+                <View style={{ flexDirection: "row", alignItems: "center", paddingVertical: 14, gap: 12 }}>
+                  <TouchableOpacity
+                    onPress={() => goBackTo(router, backTo, BACK_TO_HOME)}
+                    style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: "rgba(255,255,255,0.1)", alignItems: "center", justifyContent: "center" }}
                   >
-                    {homeBalanceSummary.multiCurrency ? (
-                      <View style={{ paddingHorizontal: 14, paddingTop: 12, paddingBottom: 2 }}>
-                        <View
-                          style={{
-                            flexDirection: "row",
-                            alignSelf: "flex-start",
-                            backgroundColor: "#2C2C2E",
-                            borderRadius: 10,
-                            padding: 3,
-                          }}
-                        >
-                          {homeBalanceSummary.currencies.map((code) => {
-                            const active = homeBalanceView.currency === code;
-                            return (
-                              <TouchableOpacity
-                                key={code}
-                                onPress={() => setHomeBalanceCurrency(code)}
-                                activeOpacity={0.85}
-                                style={{
-                                  paddingHorizontal: 12,
-                                  paddingVertical: 6,
-                                  borderRadius: 8,
-                                  backgroundColor: active ? "#3A3A3C" : "transparent",
-                                }}
-                              >
-                                <Text
+                    <Ionicons name="arrow-back" size={20} color="#EFC18F" />
+                  </TouchableOpacity>
+                  <View>
+                    <Text style={{ color: "#EFC18F", fontFamily: FONT.headingSemi, fontSize: 20 }}>Flash's</Text>
+                    <Text style={{ color: "#EFC18F", fontFamily: FONT.heading, fontSize: 30, lineHeight: 34 }}>Bill Splitter</Text>
+                  </View>
+                </View>
+
+                <View style={{ paddingBottom: 12 }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                    <View style={{ flex: 1, flexDirection: "row", alignItems: "center", backgroundColor: "#1C1C1E", borderRadius: 14, paddingHorizontal: 14, height: 46, borderWidth: 1, borderColor: "#2C2C2E" }}>
+                      <Ionicons name="search-outline" size={18} color="#8E8E93" style={{ marginRight: 10 }} />
+                      <TextInput
+                        value={searchQuery}
+                        onChangeText={setSearchQuery}
+                        placeholder="Search groups..."
+                        placeholderTextColor="#636366"
+                        style={{ flex: 1, color: "#fff", fontSize: 14 }}
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                        returnKeyType="search"
+                      />
+                      {searchQuery.length > 0 && (
+                        <TouchableOpacity onPress={() => setSearchQuery("")}>
+                          <Ionicons name="close-circle" size={18} color="#636366" />
+                        </TouchableOpacity>
+                      )}
+                    </View>
+                    {archivedCount > 0 && (
+                      <TouchableOpacity
+                        onPress={() => setShowArchived((v) => !v)}
+                        style={{ width: 46, height: 46, borderRadius: 14, backgroundColor: showArchived ? ACCENT_BLUE : "#1C1C1E", borderWidth: 1, borderColor: showArchived ? ACCENT_BLUE : "#2C2C2E", alignItems: "center", justifyContent: "center" }}
+                      >
+                        <Ionicons name="archive-outline" size={20} color={showArchived ? "#fff" : "#8E8E93"} />
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                  {showArchived && (
+                    <Text style={{ color: ACCENT_BLUE, fontSize: 12, fontWeight: "600", marginTop: 6 }}>Showing archived groups ({archivedCount})</Text>
+                  )}
+                </View>
+
+                {!showArchived && !debouncedQuery ? (
+                  <View style={{ marginBottom: 8 }}>
+                    <View
+                      style={{
+                        backgroundColor: "#1C1C1E",
+                        borderRadius: 18,
+                        overflow: "hidden",
+                        marginBottom: 22,
+                      }}
+                    >
+                      {homeBalanceSummary.multiCurrency ? (
+                        <View style={{ paddingHorizontal: 14, paddingTop: 12, paddingBottom: 2 }}>
+                          <View
+                            style={{
+                              flexDirection: "row",
+                              alignSelf: "flex-start",
+                              backgroundColor: "#2C2C2E",
+                              borderRadius: 10,
+                              padding: 3,
+                            }}
+                          >
+                            {homeBalanceSummary.currencies.map((code) => {
+                              const active = homeBalanceView.currency === code;
+                              return (
+                                <TouchableOpacity
+                                  key={code}
+                                  onPress={() => setHomeBalanceCurrency(code)}
+                                  activeOpacity={0.85}
                                   style={{
-                                    color: active ? "#fff" : "#8E8E93",
-                                    fontSize: 12,
-                                    fontWeight: "700",
-                                    letterSpacing: 0.3,
+                                    paddingHorizontal: 12,
+                                    paddingVertical: 6,
+                                    borderRadius: 8,
+                                    backgroundColor: active ? "#3A3A3C" : "transparent",
                                   }}
                                 >
-                                  {code}
-                                </Text>
-                              </TouchableOpacity>
-                            );
-                          })}
+                                  <Text
+                                    style={{
+                                      color: active ? "#fff" : "#8E8E93",
+                                      fontSize: 12,
+                                      fontWeight: "700",
+                                      letterSpacing: 0.3,
+                                    }}
+                                  >
+                                    {code}
+                                  </Text>
+                                </TouchableOpacity>
+                              );
+                            })}
+                          </View>
                         </View>
+                      ) : null}
+
+                      <View style={{ flexDirection: "row", paddingHorizontal: 16, paddingTop: homeBalanceSummary.multiCurrency ? 12 : 18, paddingBottom: 16 }}>
+                        <TouchableOpacity
+                          activeOpacity={0.85}
+                          onPress={() => setHomeBalanceSheet("get")}
+                          style={{ flex: 1, paddingRight: 10 }}
+                        >
+                          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 10 }}>
+                            <View style={{ width: 28, height: 28, borderRadius: 14, backgroundColor: "#22C55E", alignItems: "center", justifyContent: "center" }}>
+                              <Ionicons name="arrow-down" size={14} color="#fff" />
+                            </View>
+                            <Text style={{ color: "#A1A1AA", fontSize: 13, fontWeight: "500" }}>You will get</Text>
+                          </View>
+                          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                            <Text style={{ color: "#fff", fontFamily: FONT.heading, fontSize: 28, lineHeight: 32 }} numberOfLines={1}>
+                              {homeBalanceView.willGetLabel}
+                            </Text>
+                            <Ionicons name="chevron-down" size={16} color="#8E8E93" />
+                          </View>
+                        </TouchableOpacity>
+
+                        <View style={{ width: StyleSheet.hairlineWidth, backgroundColor: "#3A3A3C", alignSelf: "stretch", marginVertical: 4 }} />
+
+                        <TouchableOpacity
+                          activeOpacity={0.85}
+                          onPress={() => setHomeBalanceSheet("pay")}
+                          style={{ flex: 1, paddingLeft: 14 }}
+                        >
+                          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 10 }}>
+                            <View style={{ width: 28, height: 28, borderRadius: 14, backgroundColor: "#EF4444", alignItems: "center", justifyContent: "center" }}>
+                              <Ionicons name="arrow-up" size={14} color="#fff" />
+                            </View>
+                            <Text style={{ color: "#A1A1AA", fontSize: 13, fontWeight: "500" }}>You need to pay</Text>
+                          </View>
+                          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                            <Text style={{ color: "#fff", fontFamily: FONT.heading, fontSize: 28, lineHeight: 32 }} numberOfLines={1}>
+                              {homeBalanceView.needPayLabel}
+                            </Text>
+                            <Ionicons name="chevron-down" size={16} color="#8E8E93" />
+                          </View>
+                        </TouchableOpacity>
                       </View>
-                    ) : null}
 
-                    <View style={{ flexDirection: "row", paddingHorizontal: 16, paddingTop: homeBalanceSummary.multiCurrency ? 12 : 18, paddingBottom: 16 }}>
-                      <TouchableOpacity
-                        activeOpacity={0.85}
-                        onPress={() => setHomeBalanceSheet("get")}
-                        style={{ flex: 1, paddingRight: 10 }}
-                      >
-                        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 10 }}>
-                          <View style={{ width: 28, height: 28, borderRadius: 14, backgroundColor: "#22C55E", alignItems: "center", justifyContent: "center" }}>
-                            <Ionicons name="arrow-down" size={14} color="#fff" />
-                          </View>
-                          <Text style={{ color: "#A1A1AA", fontSize: 13, fontWeight: "500" }}>You will get</Text>
-                        </View>
-                        <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                          <Text style={{ color: "#fff", fontFamily: FONT.heading, fontSize: 28, lineHeight: 32 }} numberOfLines={1}>
-                            {homeBalanceView.willGetLabel}
-                          </Text>
-                          <Ionicons name="chevron-down" size={16} color="#8E8E93" />
-                        </View>
-                      </TouchableOpacity>
-
-                      <View style={{ width: StyleSheet.hairlineWidth, backgroundColor: "#3A3A3C", alignSelf: "stretch", marginVertical: 4 }} />
-
-                      <TouchableOpacity
-                        activeOpacity={0.85}
-                        onPress={() => setHomeBalanceSheet("pay")}
-                        style={{ flex: 1, paddingLeft: 14 }}
-                      >
-                        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 10 }}>
-                          <View style={{ width: 28, height: 28, borderRadius: 14, backgroundColor: "#EF4444", alignItems: "center", justifyContent: "center" }}>
-                            <Ionicons name="arrow-up" size={14} color="#fff" />
-                          </View>
-                          <Text style={{ color: "#A1A1AA", fontSize: 13, fontWeight: "500" }}>You need to pay</Text>
-                        </View>
-                        <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                          <Text style={{ color: "#fff", fontFamily: FONT.heading, fontSize: 28, lineHeight: 32 }} numberOfLines={1}>
-                            {homeBalanceView.needPayLabel}
-                          </Text>
-                          <Ionicons name="chevron-down" size={16} color="#8E8E93" />
-                        </View>
-                      </TouchableOpacity>
+                      <View style={{ backgroundColor: "#161618", paddingVertical: 12, paddingHorizontal: 12, alignItems: "center" }}>
+                        <Text style={{ color: "#8E8E93", fontSize: 13, textAlign: "center" }}>
+                          {homeBalanceView.overallText}
+                        </Text>
+                      </View>
                     </View>
 
-                    <View style={{ backgroundColor: "#161618", paddingVertical: 12, paddingHorizontal: 12, alignItems: "center" }}>
-                      <Text style={{ color: "#8E8E93", fontSize: 13, textAlign: "center" }}>
-                        {homeBalanceView.overallText}
-                      </Text>
-                    </View>
+                    <Text style={{ color: "#fff", fontFamily: FONT.heading, fontSize: 26, marginBottom: 14 }}>
+                      Your Groups
+                    </Text>
                   </View>
-
-                  <Text style={{ color: "#fff", fontFamily: FONT.heading, fontSize: 26, marginBottom: 14 }}>
-                    Your Groups
+                ) : (
+                  <Text style={{ color: "#fff", fontFamily: FONT.heading, fontSize: 26, marginBottom: 14, marginTop: 4 }}>
+                    {showArchived ? "Archived" : "Your Groups"}
                   </Text>
-                </View>
-              ) : (
-                <Text style={{ color: "#fff", fontFamily: FONT.heading, fontSize: 26, marginBottom: 14, marginTop: 4 }}>
-                  {showArchived ? "Archived" : "Your Groups"}
-                </Text>
-              )
+                )}
+              </View>
             }
           ListEmptyComponent={
-            <View style={{ alignItems: "center", paddingVertical: 60 }}>
+            !showArchived && !debouncedQuery ? (
+              <View style={{ flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 12, paddingTop: 12, paddingBottom: 40 }}>
+                <Image source={EMPTY_GROUPS_IMG} style={{ width: 200, height: 200, marginBottom: 16 }} resizeMode="contain" />
+                <Text style={{ color: "#fff", fontFamily: FONT.heading, fontSize: 28, textAlign: "center" }}>No groups yet</Text>
+                <Text style={{ color: "#fff", fontFamily: FONT.body, fontSize: 14, textAlign: "center", marginTop: 10, lineHeight: 20, opacity: 0.92 }}>
+                  Create a group to start splitting bills with friends
+                </Text>
+                <TouchableOpacity
+                  onPress={openCreateGroupModal}
+                  activeOpacity={0.85}
+                  style={{
+                    marginTop: 24,
+                    backgroundColor: ACCENT_BLUE,
+                    paddingHorizontal: 28,
+                    paddingVertical: 14,
+                    borderRadius: 28,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 8,
+                  }}
+                >
+                  <Ionicons name="add" size={20} color="#fff" />
+                  <Text style={{ color: "#fff", fontFamily: FONT.headingSemi, fontSize: 16 }}>Create Group</Text>
+                </TouchableOpacity>
+              </View>
+            ) : (
+              <View style={{ alignItems: "center", paddingVertical: 60 }}>
                 <Ionicons name="search-outline" size={56} color="#3A3A3C" />
                 <Text style={{ color: "#8E8E93", fontSize: 16, fontFamily: FONT.headingSemi, marginTop: 12 }}>
                   {debouncedQuery ? `No results for "${debouncedQuery}"` : "No archived groups"}
-              </Text>
-            </View>
+                </Text>
+              </View>
+            )
           }
           renderItem={({ item: g }) => {
               const color = CATEGORY_COLORS[g.category] || contactAvatarColor(g.name || g._id);
@@ -6218,7 +6262,6 @@ export default function TricountPage() {
               );
             }}
           />
-        </>
       )}
 
       {/* Bottom navbar — Groups / New / History */}

@@ -167,7 +167,8 @@ export function ExploreSkeleton({ count = 3 }) {
 }
 
 /** Messages tab — conversation rows. */
-export function MessagesSkeleton({ count = 6 }) {
+export function MessagesSkeleton({ count = 6, light = false }) {
+  const bone = light ? "#E8E8ED" : BONE;
   return (
     <View style={{ paddingTop: 8, paddingBottom: 40 }}>
       {Array.from({ length: count }).map((_, i) => (
@@ -177,14 +178,35 @@ export function MessagesSkeleton({ count = 6 }) {
             flexDirection: "row",
             alignItems: "center",
             paddingHorizontal: 16,
-            paddingVertical: 12,
+            paddingVertical: 14,
             gap: 12,
           }}
         >
-          <Bone width={48} height={48} radius={24} />
+          <View
+            style={{
+              width: 52,
+              height: 52,
+              borderRadius: 26,
+              backgroundColor: bone,
+            }}
+          />
           <View style={{ flex: 1, gap: 8 }}>
-            <Bone width={`${70 - (i % 3) * 8}%`} height={13} radius={6} />
-            <Bone width={`${88 - (i % 4) * 6}%`} height={11} radius={5} />
+            <View
+              style={{
+                width: `${70 - (i % 3) * 8}%`,
+                height: 13,
+                borderRadius: 6,
+                backgroundColor: bone,
+              }}
+            />
+            <View
+              style={{
+                width: `${88 - (i % 4) * 6}%`,
+                height: 11,
+                borderRadius: 5,
+                backgroundColor: bone,
+              }}
+            />
           </View>
         </View>
       ))}

@@ -1,5 +1,4 @@
 import { Ionicons } from "@expo/vector-icons";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Image,
@@ -15,6 +14,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { fonts } from "@/constants/typography";
 import { LUMA } from "@/components/events/EventsHome";
+import { markEventNotificationsReadAPI } from "@/services/EventApi";
 
 const FONT = {
   heading: fonts.oswaldBold,
@@ -26,7 +26,6 @@ const FONT = {
 
 const EMPTY_ART = require("@/assets/images/events/notifications-empty.png");
 const SPARKLE = require("@/assets/images/events/notifications-sparkle.png");
-const READ_KEY = "@events_notifications_read_ids";
 
 function formatRelative(dateValue) {
   if (!dateValue) return "";
@@ -48,59 +47,123 @@ function groupLabel(dateValue) {
   const t = new Date(dateValue).getTime();
   if (Number.isNaN(t)) return "Earlier";
   const days = (Date.now() - t) / 86400000;
+  if (days < 1) return "Today";
   if (days < 7) return "This week";
   if (days < 31) return "This month";
   return "Earlier";
 }
 
-/** Build Luma-style notification rows from known events activity. */
-export function buildEventNotifications({ joinedEvents = [], myEvents = [], userId } = {}) {
+function displayActor(name) {
+  const raw = String(name || "").trim();
+  if (!raw) return "Someone";
+  const lower = raw.toLowerCase();
+  if (["someone", "host", "user", "anonymous", "guest"].includes(lower)) {
+    return "Someone";
+  }
+  if (!raw.includes("@")) return raw;
+  const local = raw.split("@")[0].replace(/[._+-]+/g, " ").trim();
+  return local || "Someone";
+}
+
+/** Build Luma/IG-style message parts from a first-class event notification. */
+function buildMessageParts(n) {
+  const actor = displayActor(n.actorName);
+  const eventTitle = String(n.eventTitle || "").trim();
+  const type = String(n.type || "");
+  const body = String(n.body || "").trim();
+
+  const parts = [];
+  const push = (text, bold = false) => {
+    if (!text) return;
+    parts.push({ text, bold });
+  };
+
+  switch (type) {
+    case "participant_joined":
+      push(actor || "Someone", true);
+      push(" joined ");
+      push(eventTitle || "your event", true);
+      break;
+    case "comment":
+      push(actor || "Someone", true);
+      push(" commented on ");
+      push(eventTitle || "an event", true);
+      if (body) push(`\n${body.split(" · ")[0]}`);
+      break;
+    case "comment_reply":
+      push(actor || "Someone", true);
+      push(" replied to your comment on ");
+      push(eventTitle || "an event", true);
+      if (body) push(`\n${body.split(" · ")[0]}`);
+      break;
+    case "comment_like":
+      push(actor || "Someone", true);
+      push(" liked your comment on ");
+      push(eventTitle || "an event", true);
+      break;
+    case "photo":
+      push(actor || "Someone", true);
+      push(" added a photo to ");
+      push(eventTitle || "an event", true);
+      break;
+    case "announcement":
+      push("New announcement in ");
+      push(eventTitle || "an event", true);
+      if (body) push(`\n${body.split(" · ")[0]}`);
+      break;
+    case "recap":
+      push("Recap posted for ");
+      push(eventTitle || "an event", true);
+      break;
+    case "update":
+      push(eventTitle || "An event", true);
+      push(" was updated");
+      break;
+    case "status_cancelled":
+    case "event_cancelled":
+      push(eventTitle || "An event", true);
+      push(" was cancelled");
+      break;
+    case "status_active":
+      push(eventTitle || "An event", true);
+      push(" was reopened");
+      break;
+    case "event_like":
+      push(actor || "Someone", true);
+      push(" liked ");
+      push(eventTitle || "an event", true);
+      break;
+    default:
+      push(n.title || "Notification", true);
+      if (body) push(`\n${body}`);
+  }
+
+  return parts;
+}
+
+/** Map event-service feed rows into UI notification rows. */
+export function mapEventFeedNotifications(feed = []) {
   const items = [];
   const seen = new Set();
 
-  const push = (item) => {
-    if (!item?.id || seen.has(item.id)) return;
-    seen.add(item.id);
-    items.push(item);
-  };
+  (feed || []).forEach((n) => {
+    const id = n.id || n._id;
+    if (!id || seen.has(String(id))) return;
+    seen.add(String(id));
 
-  (myEvents || []).forEach((ev) => {
-    const guests = Array.isArray(ev?.guests) ? ev.guests : Array.isArray(ev?.attendees) ? ev.attendees : [];
-    const recent = guests.slice(-3);
-    recent.forEach((g, idx) => {
-      const name =
-        (typeof g === "object" && (g.username || g.name || g.fullname)) || "Someone";
-      const gid = typeof g === "object" ? g._id || g.id || idx : g;
-      push({
-        id: `guest:${ev._id}:${gid}`,
-        eventId: ev._id,
-        image: ev?.photos?.[0]?.url || null,
-        messageParts: [
-          { text: `${name} `, bold: false },
-          { text: "accepted your invitation to ", bold: false },
-          { text: ev.title || "your event", bold: true },
-        ],
-        createdAt: ev?.updatedAt || ev?.createdAt || ev?.date || Date.now(),
-      });
-    });
-  });
+    const messageParts = buildMessageParts(n);
+    if (!messageParts.length) return;
 
-  (joinedEvents || []).forEach((ev) => {
-    if (!ev?._id) return;
-    const host =
-      (typeof ev.createdBy === "object" &&
-        (ev.createdBy.username || ev.createdBy.name || ev.createdBy.fullname)) ||
-      "Host";
-    push({
-      id: `joined:${ev._id}`,
-      eventId: ev._id,
-      image: ev?.photos?.[0]?.url || null,
-      messageParts: [
-        { text: "You're going to ", bold: false },
-        { text: ev.title || "an event", bold: true },
-        { text: ` hosted by ${host}`, bold: false },
-      ],
-      createdAt: ev?.joinedAt || ev?.updatedAt || ev?.date || Date.now(),
+    items.push({
+      id: String(id),
+      eventId: n.eventId || null,
+      commentId: n.commentId || null,
+      image: n.eventImage || null,
+      messageParts,
+      createdAt: n.createdAt || Date.now(),
+      type: n.type || "event",
+      unread: n.unread !== false && !n.readAt,
+      actorName: n.actorName || "",
     });
   });
 
@@ -108,18 +171,50 @@ export function buildEventNotifications({ joinedEvents = [], myEvents = [], user
   return items;
 }
 
+/** @deprecated */
+export function mapInboxToEventNotifications(inbox = [], eventsById = {}) {
+  return mapEventFeedNotifications(
+    (inbox || []).map((n) => ({
+      id: n.id,
+      type: n.data?.type || n.type,
+      actorName: n.data?.actorName || "",
+      eventId: n.data?.eventId || n.eventId,
+      eventTitle: eventsById[String(n.data?.eventId)]?.title || "",
+      eventImage:
+        eventsById[String(n.data?.eventId)]?.bannerUrl ||
+        eventsById[String(n.data?.eventId)]?.photos?.[0]?.url ||
+        null,
+      title: n.title,
+      body: n.body,
+      createdAt: n.createdAt,
+      readAt: null,
+      unread: true,
+    }))
+  );
+}
+
+export function buildEventNotifications() {
+  return [];
+}
+
 function NotifRow({ item, unread, onPress }) {
   return (
-    <TouchableOpacity
-      onPress={onPress}
-      activeOpacity={0.85}
-      style={styles.row}
-    >
+    <TouchableOpacity onPress={onPress} activeOpacity={0.85} style={styles.row}>
       {item.image ? (
         <Image source={{ uri: item.image }} style={styles.thumb} />
       ) : (
         <View style={[styles.thumb, styles.thumbFallback]}>
-          <Ionicons name="calendar" size={22} color={LUMA.textDim} />
+          <Ionicons
+            name={
+              item.type === "comment_reply" || item.type === "comment"
+                ? "chatbubble-ellipses"
+                : item.type === "comment_like" || item.type === "event_like"
+                  ? "heart"
+                  : "calendar"
+            }
+            size={22}
+            color={LUMA.textDim}
+          />
         </View>
       )}
       <View style={{ flex: 1, paddingRight: 10 }}>
@@ -150,51 +245,47 @@ export default function EventsNotifications({
   refreshing = false,
   onRefresh,
   onOpenEvent,
+  onItemsUpdated,
 }) {
   const insets = useSafeAreaInsets();
-  const [readIds, setReadIds] = useState({});
+  const [localUnread, setLocalUnread] = useState({});
   const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => {
-    let alive = true;
-    (async () => {
-      try {
-        const raw = await AsyncStorage.getItem(READ_KEY);
-        if (!alive) return;
-        setReadIds(raw ? JSON.parse(raw) : {});
-      } catch {
-        if (alive) setReadIds({});
-      }
-    })();
-    return () => {
-      alive = false;
-    };
-  }, []);
+    const next = {};
+    (items || []).forEach((it) => {
+      if (it?.id) next[it.id] = !!it.unread;
+    });
+    setLocalUnread(next);
+  }, [items]);
 
-  const persistRead = useCallback(async (next) => {
-    setReadIds(next);
+  const markServerRead = useCallback(async (ids) => {
     try {
-      await AsyncStorage.setItem(READ_KEY, JSON.stringify(next));
+      await markEventNotificationsReadAPI(ids);
+      onItemsUpdated?.();
     } catch {
-      // ignore
+      // local UI still updates; sync on next refresh
     }
-  }, []);
+  }, [onItemsUpdated]);
 
   const markAllRead = useCallback(() => {
-    const next = { ...readIds };
-    (items || []).forEach((it) => {
-      if (it?.id) next[it.id] = true;
+    const ids = (items || []).map((it) => it.id).filter(Boolean);
+    const next = { ...localUnread };
+    ids.forEach((id) => {
+      next[id] = false;
     });
-    persistRead(next);
+    setLocalUnread(next);
     setMenuOpen(false);
-  }, [items, persistRead, readIds]);
+    if (ids.length) markServerRead(ids);
+  }, [items, localUnread, markServerRead]);
 
   const markOne = useCallback(
     (id) => {
-      if (!id || readIds[id]) return;
-      persistRead({ ...readIds, [id]: true });
+      if (!id || localUnread[id] === false) return;
+      setLocalUnread((prev) => ({ ...prev, [id]: false }));
+      markServerRead([id]);
     },
-    [persistRead, readIds],
+    [localUnread, markServerRead],
   );
 
   const sections = useMemo(() => {
@@ -204,7 +295,7 @@ export default function EventsNotifications({
       if (!map.has(label)) map.set(label, []);
       map.get(label).push(it);
     });
-    const order = ["This week", "This month", "Earlier"];
+    const order = ["Today", "This week", "This month", "Earlier"];
     return order
       .filter((k) => map.has(k))
       .map((title) => ({ title, data: map.get(title) }));
@@ -275,7 +366,7 @@ export default function EventsNotifications({
             <Image source={EMPTY_ART} style={styles.emptyArt} resizeMode="contain" />
             <Text style={styles.emptyTitle}>No notifications yet</Text>
             <Text style={styles.emptyBody}>
-              Updates about your events and invites will show up here.
+              Replies, joins, and updates about your events will show up here.
             </Text>
           </View>
         ) : (
@@ -286,7 +377,7 @@ export default function EventsNotifications({
                 <NotifRow
                   key={item.id}
                   item={item}
-                  unread={!readIds[item.id]}
+                  unread={localUnread[item.id] !== false && !!item.unread}
                   onPress={() => {
                     markOne(item.id);
                     if (item.eventId) onOpenEvent?.(item.eventId);
@@ -379,11 +470,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 36,
     paddingBottom: 40,
     minHeight: 420,
+    backgroundColor: "transparent",
   },
   emptyArt: {
     width: 220,
     height: 220,
     marginBottom: 18,
+    backgroundColor: "transparent",
   },
   emptyTitle: {
     color: LUMA.text,

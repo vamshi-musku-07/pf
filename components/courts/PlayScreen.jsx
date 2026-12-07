@@ -30,6 +30,7 @@ import { VENUES } from "./venueDetails";
 import { useHomeTheme } from "./usePlayTheme";
 import { fetchLiveVenues, getCourtsCatalogBaseUrl } from "./courtsApi";
 import { presentLiveVenue } from "./playVenue";
+import { useSectionBackStack } from "@/lib/useSectionBackStack";
 
 const LIVE_IMAGE = require("../../assets/play/venue-rooftop-court.png");
 const BANNER = require("../../assets/play/play-section-banner.png");
@@ -509,8 +510,8 @@ const PlayHome = memo(function PlayHome({
 export default function PlayScreen({ onClose }) {
   const { colors } = useHomeTheme();
   const [sportPage, setSportPage] = useState(null);
-  const [tabStack, setTabStack] = useState(["play"]);
-  const activeTab = tabStack[tabStack.length - 1];
+  const { playlist, slotsVenue, closeVenue, closeSlots } = useVenueDetail();
+  const venueOpen = playlist.length > 0;
   const navHidden = useSharedValue(0);
   const headerPlace = "Hyderabad";
   const [liveVenues, setLiveVenues] = useState([]);
@@ -518,14 +519,43 @@ export default function PlayScreen({ onClose }) {
   const origin = null;
   const openSport = useCallback((sport) => setSportPage(sport), []);
   const closeSport = useCallback(() => setSportPage(null), []);
-  const openTab = useCallback((tab) => {
-    setTabStack((current) => {
-      if (current[current.length - 1] === tab) return current;
-      const seen = current.lastIndexOf(tab);
-      if (seen >= 0) return current.slice(0, seen + 1);
-      return [...current, tab];
-    });
-  }, []);
+  const leaveCourts = useCallback(() => {
+    onClose?.();
+  }, [onClose]);
+
+  const interceptCourtsBack = useCallback(() => {
+    // Step order: slots → venue → sport list → tabs → leave
+    if (slotsVenue) {
+      closeSlots();
+      return true;
+    }
+    if (venueOpen) {
+      closeVenue();
+      return true;
+    }
+    if (sportPage) {
+      closeSport();
+      return true;
+    }
+    return false;
+  }, [slotsVenue, venueOpen, sportPage, closeSlots, closeVenue, closeSport]);
+
+  const { activeTab, openTab } = useSectionBackStack({
+    initialTab: "courts",
+    onLeave: leaveCourts,
+    interceptBack: interceptCourtsBack,
+  });
+
+  const handleTabChange = useCallback(
+    (tab) => {
+      if (tab === "home") {
+        leaveCourts();
+        return;
+      }
+      openTab(tab);
+    },
+    [leaveCourts, openTab]
+  );
 
   useEffect(() => {
     let mounted = true;
@@ -549,26 +579,13 @@ export default function PlayScreen({ onClose }) {
   }, []);
 
   useEffect(() => {
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
-      if (sportPage) return false;
-      if (tabStack.length > 1) {
-        setTabStack((current) => current.slice(0, -1));
-        return true;
-      }
-      onClose?.();
-      return true;
-    });
-    return () => sub.remove();
-  }, [onClose, sportPage, tabStack.length]);
-
-  useEffect(() => {
-    if (activeTab !== "play") navHidden.value = 0;
+    if (activeTab !== "courts") navHidden.value = 0;
   }, [activeTab, navHidden]);
 
   return (
     <View style={[styles.root, { backgroundColor: colors.bg }]}>
       {activeTab === "search" ? <PlaySearchTab venues={catalog} /> : null}
-      {activeTab === "play" ? (
+      {activeTab === "courts" ? (
         <PlayHome
           catalog={catalog}
           place={headerPlace}
@@ -582,7 +599,12 @@ export default function PlayScreen({ onClose }) {
         />
       ) : null}
 
-      <PlayBottomNavBar activeTab={activeTab} onTabChange={openTab} hidden={navHidden} />
+      <PlayBottomNavBar
+        activeTab={activeTab}
+        onTabChange={handleTabChange}
+        onHomePress={leaveCourts}
+        hidden={navHidden}
+      />
       {sportPage ? (
         <SportVenuesPage
           sport={sportPage}

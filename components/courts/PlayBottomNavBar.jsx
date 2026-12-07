@@ -1,20 +1,27 @@
 import { Dimensions, Image, Pressable, View } from "react-native";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useTheme } from "./usePlayTheme";
 import Text from "./PlayText";
 
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
-const NAV_WIDTH = Math.min(SCREEN_WIDTH * 0.55, 240);
+const NAV_WIDTH = Math.min(SCREEN_WIDTH * 0.78, 320);
 const NAV_HEIGHT = 58;
 const PILL_HEIGHT = 46;
-const PILL_WIDTH = (NAV_WIDTH - 12) / 2;
-const ICON_SIZE = 29;
+const PILL_WIDTH = (NAV_WIDTH - 16) / 3;
+const ICON_SIZE = 26;
+
+const ACTIVE_COLOR = "#FFFFFF";
+const INACTIVE_COLOR = "#A1A1AA";
 
 const TABS = [
   {
-    id: "play",
-    label: "Play",
+    id: "home",
+    label: "Home",
+    icon: require("../../assets/icons/home.png"),
+    activeIcon: require("../../assets/icons/home.png") },
+  {
+    id: "courts",
+    label: "Courts",
     icon: require("../../assets/play-nav/nav-play-inactive-v2.png"),
     activeIcon: require("../../assets/play-nav/nav-play-active-v3.png") },
   {
@@ -24,12 +31,15 @@ const TABS = [
     activeIcon: require("../../assets/play-nav/nav-search-active.png") },
 ];
 
-function NavTab({ tab, isActive, onPress, isDark, colors }) {
+function NavTab({ tab, isActive, onPress }) {
   return (
     <Pressable
       onPress={onPress}
       className="flex-1 items-center justify-center active:opacity-80"
       style={{ height: NAV_HEIGHT - 4 }}
+      accessibilityRole="button"
+      accessibilityLabel={tab.label}
+      accessibilityState={{ selected: isActive }}
     >
       <View
         style={{
@@ -53,16 +63,15 @@ function NavTab({ tab, isActive, onPress, isDark, colors }) {
 
         <Image
           source={isActive ? tab.activeIcon : tab.icon}
-          style={[
-            { width: ICON_SIZE, height: ICON_SIZE },
-            tab.id !== "play" && !isActive ? { tintColor: "#A1A1AA" } : null,
-            tab.id !== "play" && isActive ? { tintColor: colors.accent } : null,
-          ]}
+          style={{
+            width: ICON_SIZE,
+            height: ICON_SIZE,
+            tintColor: isActive ? ACTIVE_COLOR : INACTIVE_COLOR }}
           resizeMode="contain"
         />
         <Text
           style={{
-            color: isActive ? colors.accent : "#A1A1AA",
+            color: isActive ? ACTIVE_COLOR : INACTIVE_COLOR,
             fontWeight: isActive ? "600" : "500",
             fontSize: 10,
             textAlign: "center" }}
@@ -75,12 +84,23 @@ function NavTab({ tab, isActive, onPress, isDark, colors }) {
   );
 }
 
-export default function PlayBottomNavBar({ activeTab, onTabChange, hidden }) {
+export default function PlayBottomNavBar({
+  activeTab,
+  onTabChange,
+  onHomePress,
+  hidden }) {
   const insets = useSafeAreaInsets();
-  const { isDark, colors } = useTheme();
   const hideDistance = NAV_HEIGHT + Math.max(insets.bottom, 14) + 20;
   const barStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: (hidden ? hidden.value : 0) * hideDistance }] }));
+
+  const handlePress = (tabId) => {
+    if (tabId === "home") {
+      onHomePress?.();
+      return;
+    }
+    onTabChange?.(tabId);
+  };
 
   return (
     <Animated.View
@@ -118,9 +138,7 @@ export default function PlayBottomNavBar({ activeTab, onTabChange, hidden }) {
             key={tab.id}
             tab={tab}
             isActive={activeTab === tab.id}
-            onPress={() => onTabChange(tab.id)}
-            isDark={isDark}
-            colors={colors}
+            onPress={() => handlePress(tab.id)}
           />
         ))}
       </View>

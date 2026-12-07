@@ -266,6 +266,21 @@ const MESSAGE_API_URL = getApiUrl(
   "EXPO_PUBLIC_MESSAGE_API_URL",
 );
 
+const DM_API_URL_FROM_MESSAGES = String(MESSAGE_API_URL || "").replace(
+  /\/api\/v1\/messages\/?$/,
+  "/api/v1/dms"
+);
+const DM_API_URL = process.env.EXPO_PUBLIC_DM_API_URL
+  ? getApiUrl(
+      3002,
+      "/api/v1/dms",
+      process.env.EXPO_PUBLIC_DM_API_URL,
+      "EXPO_PUBLIC_DM_API_URL"
+    )
+  : DM_API_URL_FROM_MESSAGES.includes("/api/v1/dms")
+    ? DM_API_URL_FROM_MESSAGES
+    : getApiUrl(3002, "/api/v1/dms", undefined, "EXPO_PUBLIC_DM_API_URL");
+
 const AVAILABILITY_API_URL = getApiUrl(
   3002,
   "/api/v1/availability",
@@ -353,6 +368,7 @@ export {
   GAME_API_URL,
   GAME_WS_URL,
   LIVE_STREAM_API_URL,
+  DM_API_URL,
   MESSAGE_API_URL,
   PLAYER_API_URL,
   PLAYER_WS_URL,

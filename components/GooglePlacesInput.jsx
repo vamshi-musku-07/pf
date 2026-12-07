@@ -24,9 +24,13 @@ export default function GooglePlacesInput({
   placeholder = "Search location...",
   containerStyle,
   inputStyle,
+  textColor,
+  placeholderTextColor,
 }) {
   const { isDark } = useAppearance();
   const T = getAppTheme(isDark);
+  const resolvedTextColor = textColor || T.text;
+  const resolvedPlaceholder = placeholderTextColor || T.textMuted;
   const [query, setQuery] = useState(value || "");
   const [suggestions, setSuggestions] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -141,8 +145,8 @@ export default function GooglePlacesInput({
           onChangeText={handleChange}
           onFocus={onFocus}
           placeholder={placeholder}
-          placeholderTextColor={T.textMuted}
-          style={{ flex: 1, fontSize: 15, color: T.text }}
+          placeholderTextColor={resolvedPlaceholder}
+          style={{ flex: 1, fontSize: 15, color: resolvedTextColor }}
           autoCorrect={false}
           autoCapitalize="words"
         />

@@ -13,13 +13,14 @@ import {
   View,
 } from "react-native";
 import { fonts } from "@/constants/typography";
-import { LUMA, formatLumaTime } from "@/components/events/EventsHome";
+import { LUMA, formatLumaTime, OwnerPostMenu } from "@/components/events/EventsHome";
 import EventsSearchOverlay from "@/components/events/EventsSearchOverlay";
 import EventsFiltersSheet, {
   EXPLORE_FILTER_DEFAULTS,
 } from "@/components/events/EventsFiltersSheet";
 import EventsMapView from "@/components/events/EventsMapView";
 import { ExploreSkeleton } from "@/components/events/EventsSkeleton";
+import { isEventCancelled, isEventEnded } from "@/lib/eventPageHelpers";
 
 const EMPTY_EVENTS_ICON = require("@/assets/images/events/explore-empty-events.png");
 const RECENT_SEARCH_KEY = "events_explore_recent_searches_v1";
@@ -77,22 +78,68 @@ const isSameDay = (a, b) =>
   a.getMonth() === b.getMonth() &&
   a.getDate() === b.getDate();
 
-const isWeekendDay = (d) => {
-  const day = d.getDay();
-  return day === 0 || day === 6;
-};
-
-const getEventDate = (ev) => {
+/**
+ * Local calendar day for an event.
+ * Avoids UTC off-by-one when `date` is "YYYY-MM-DD" or ISO midnight Z.
+ */
+const getEventLocalDay = (ev) => {
   if (!ev?.date) return null;
-  const d = new Date(ev.date);
-  return Number.isNaN(d.getTime()) ? null : d;
+  const raw = ev.date;
+  if (typeof raw === "string") {
+    const m = raw.trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (m) {
+      return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 0, 0, 0, 0);
+    }
+  }
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return null;
+  return startOfDay(d);
 };
 
-const getHostName = (ev) => {
+/** Saturday 00:00 of the current/next weekend (Sat–Sun). */
+const getUpcomingWeekendStart = (today) => {
+  const base = startOfDay(today);
+  const day = base.getDay(); // 0 Sun … 6 Sat
+  const start = new Date(base);
+  if (day === 6) return start; // Saturday
+  if (day === 0) {
+    start.setDate(start.getDate() - 1); // back to Saturday
+    return start;
+  }
+  start.setDate(start.getDate() + (6 - day)); // next Saturday
+  return start;
+};
+
+const cleanHostLabel = (value) => {
+  const raw = String(value || "").trim();
+  if (!raw) return "";
+  if (raw.includes("@")) return raw.split("@")[0].replace(/[._+-]+/g, " ").trim();
+  return raw;
+};
+
+const getHostName = (ev, userProfiles = {}) => {
+  const fromCreator = cleanHostLabel(ev?.creatorName);
+  if (fromCreator) return fromCreator;
+
   const createdBy = ev?.createdBy;
-  if (!createdBy) return "Host";
-  if (typeof createdBy === "object") {
-    return createdBy.username || createdBy.name || createdBy.fullname || createdBy.email || "Host";
+  if (createdBy && typeof createdBy === "object") {
+    return (
+      cleanHostLabel(createdBy.username) ||
+      cleanHostLabel(createdBy.name) ||
+      cleanHostLabel(createdBy.fullname) ||
+      cleanHostLabel(createdBy.email) ||
+      "Host"
+    );
+  }
+
+  const profile = createdBy ? userProfiles[String(createdBy)] : null;
+  if (profile) {
+    return (
+      cleanHostLabel(profile.username) ||
+      cleanHostLabel(profile.name) ||
+      cleanHostLabel(profile.fullname) ||
+      "Host"
+    );
   }
   return "Host";
 };
@@ -101,19 +148,29 @@ const getParticipantCount = (ev) =>
   Number(ev?.participantCount ?? (Array.isArray(ev?.participants) ? ev.participants.length : 0)) || 0;
 
 const filterByTime = (list, timeKey) => {
-  const now = new Date();
-  const today = startOfDay(now);
+  const today = startOfDay(new Date());
   const tomorrow = new Date(today);
   tomorrow.setDate(tomorrow.getDate() + 1);
+  const weekendStart = getUpcomingWeekendStart(today);
+  const weekendEnd = new Date(weekendStart);
+  weekendEnd.setDate(weekendEnd.getDate() + 2); // exclusive: Mon 00:00 after that weekend
 
   return (list || []).filter((ev) => {
-    const d = getEventDate(ev);
-    if (!d) return timeKey === "upcoming";
-    if (timeKey === "today") return isSameDay(d, today);
-    if (timeKey === "tomorrow") return isSameDay(d, tomorrow);
-    if (timeKey === "weekend") return isWeekendDay(d) && d >= today;
-    // upcoming — not past
-    return d >= today;
+    if (isEventCancelled(ev)) return false;
+    // Keep same-day events visible under Today even if start time already passed
+    if (timeKey !== "today" && isEventEnded(ev)) return false;
+
+    const day = getEventLocalDay(ev);
+    if (!day) return timeKey === "upcoming";
+
+    if (timeKey === "today") return isSameDay(day, today);
+    if (timeKey === "tomorrow") return isSameDay(day, tomorrow);
+    if (timeKey === "weekend") {
+      const t = day.getTime();
+      return t >= weekendStart.getTime() && t < weekendEnd.getTime();
+    }
+    // upcoming — today and future (exclude already-ended earlier)
+    return day.getTime() >= today.getTime() && !isEventEnded(ev);
   });
 };
 
@@ -167,13 +224,17 @@ const ExploreEventCard = ({
   ev,
   userProfiles,
   saved,
+  isOwner = false,
   onOpen,
   onShare,
   onToggleSave,
+  onEdit,
+  onDelete,
 }) => {
-  const thumb = ev?.photos?.[0]?.url || ev?.recap?.coverPhotoUrl || null;
+  const [menuOpen, setMenuOpen] = useState(false);
+  const thumb = ev?.bannerUrl || ev?.photos?.[0]?.url || ev?.recap?.coverPhotoUrl || null;
   const count = getParticipantCount(ev);
-  const host = getHostName(ev);
+  const host = getHostName(ev, userProfiles);
 
   return (
     <Pressable
@@ -198,6 +259,21 @@ const ExploreEventCard = ({
         )}
 
         <View style={{ position: "absolute", top: 12, right: 12, flexDirection: "row", gap: 8 }}>
+          {isOwner ? (
+            <TouchableOpacity
+              onPress={() => setMenuOpen(true)}
+              style={{
+                width: 34,
+                height: 34,
+                borderRadius: 17,
+                backgroundColor: "rgba(0,0,0,0.45)",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <Ionicons name="ellipsis-horizontal" size={16} color="#fff" />
+            </TouchableOpacity>
+          ) : null}
           <TouchableOpacity
             onPress={() => onShare?.(ev)}
             style={{
@@ -230,6 +306,13 @@ const ExploreEventCard = ({
           </TouchableOpacity>
         </View>
       </View>
+
+      <OwnerPostMenu
+        visible={menuOpen}
+        onClose={() => setMenuOpen(false)}
+        onEdit={() => onEdit?.(ev)}
+        onDelete={() => onDelete?.(ev)}
+      />
 
       <Text
         numberOfLines={2}
@@ -280,6 +363,9 @@ export default function EventsExplore({
   onOpenEvent,
   onShareEvent,
   onToggleSave,
+  onEditEvent,
+  onDeleteEvent,
+  currentUserId = null,
   onSeeMap,
   onBrowseGroups,
   userLocation = null,
@@ -341,7 +427,7 @@ export default function EventsExplore({
     const loc = String(locationFilter || "").trim().toLowerCase();
     if (q) {
       list = list.filter((ev) => {
-        const blob = `${ev.title || ""} ${ev.location || ""} ${getHostName(ev)} ${ev.category || ""}`.toLowerCase();
+        const blob = `${ev.title || ""} ${ev.location || ""} ${getHostName(ev, userProfiles)} ${ev.category || ""}`.toLowerCase();
         return blob.includes(q);
       });
     }
@@ -349,7 +435,7 @@ export default function EventsExplore({
       list = list.filter((ev) => String(ev.location || "").toLowerCase().includes(loc));
     }
     return list;
-  }, [events, timeFilter, category, searchInput, locationFilter]);
+  }, [events, timeFilter, category, searchInput, locationFilter, userProfiles]);
 
   return (
     <View style={{ flex: 1, backgroundColor: LUMA.bg }}>
@@ -421,6 +507,7 @@ export default function EventsExplore({
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
         style={{ flexGrow: 0 }}
         contentContainerStyle={{
           paddingHorizontal: H_PAD,
@@ -433,7 +520,11 @@ export default function EventsExplore({
           return (
             <TouchableOpacity
               key={chip.key}
+              activeOpacity={0.85}
               onPress={() => setTimeFilter(chip.key)}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
+              accessibilityLabel={chip.label}
               style={{
                 paddingHorizontal: 16,
                 height: 36,
@@ -531,16 +622,27 @@ export default function EventsExplore({
         <FlatList
           data={filtered}
           keyExtractor={(ev) => ev._id || `${ev.title}-${ev.date}`}
-          renderItem={({ item }) => (
-            <ExploreEventCard
-              ev={item}
-              userProfiles={userProfiles}
-              saved={!!savedEventIds[item._id]}
-              onOpen={onOpenEvent}
-              onShare={onShareEvent}
-              onToggleSave={onToggleSave}
-            />
-          )}
+          renderItem={({ item }) => {
+            const ownerId =
+              typeof item?.createdBy === "object"
+                ? item.createdBy?._id || item.createdBy?.id || item.createdBy?.userId
+                : item?.createdBy;
+            const isOwner =
+              !!currentUserId && !!ownerId && String(ownerId) === String(currentUserId);
+            return (
+              <ExploreEventCard
+                ev={item}
+                userProfiles={userProfiles}
+                saved={!!savedEventIds[String(item._id)]}
+                isOwner={isOwner}
+                onOpen={onOpenEvent}
+                onShare={onShareEvent}
+                onToggleSave={onToggleSave}
+                onEdit={onEditEvent}
+                onDelete={onDeleteEvent}
+              />
+            );
+          }}
           showsVerticalScrollIndicator={false}
           contentContainerStyle={{ paddingBottom: 88, paddingTop: 4 }}
           refreshControl={
