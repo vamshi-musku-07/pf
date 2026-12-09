@@ -1,6 +1,13 @@
 import React from "react";
-import { View, Text, TouchableOpacity, ScrollView } from "react-native";
+import { View, Text as RNText, TouchableOpacity, ScrollView, StyleSheet } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { fontFamilyForWeight } from "@/constants/typography";
+
+function Text({ style, ...props }) {
+  const flat = StyleSheet.flatten(style) || {};
+  const family = flat.fontFamily || fontFamilyForWeight(flat.fontWeight);
+  return <RNText {...props} style={[style, { fontFamily: family }]} />;
+}
 
 /**
  * Team / tournament tag chips under a post.

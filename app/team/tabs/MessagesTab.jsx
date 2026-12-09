@@ -35,6 +35,7 @@ import { buildMessageUploadFormData } from "@/lib/messageMediaUpload";
 import { DEFAULT_QUICK_REACTION_KEY } from "@/constants/messageReactions";
 import { useAppearance } from "@/context/AppearanceContext";
 import { getAppTheme } from "@/constants/appearanceTheme";
+import { FONT } from "../teamTypography";
 
 function MessagesSkeleton({ isDark = false }) {
   const pulse = useRef(new RNAnimated.Value(0.4)).current;
@@ -1290,7 +1291,7 @@ export default function MessagesTab({ teamId, opponentTeamId = null, isSelfOwned
                 {msg.senderProfileImage ? (
                   <ExpoImage source={{ uri: msg.senderProfileImage }} style={{ width: 32, height: 32 }} contentFit="cover" cachePolicy="memory-disk" />
                 ) : (
-                  <Text style={{ color: "#9AEA62", fontWeight: "700", fontSize: 13 }}>{senderInitial}</Text>
+                  <Text style={{ fontFamily: FONT.bodyBold, color: "#9AEA62", fontSize: 13 }}>{senderInitial}</Text>
                 )}
               </View>
               {/* Bubble */}
@@ -1424,7 +1425,7 @@ export default function MessagesTab({ teamId, opponentTeamId = null, isSelfOwned
                 backgroundColor: isPaused ? "#F59E0B" : "#EF4444",
               }}
             />
-            <Text style={{ color: isPaused ? (isDark ? "#FBBF24" : "#B45309") : (isDark ? "#F87171" : "#EF4444"), fontWeight: "600", fontSize: 15 }}>
+            <Text style={{ fontFamily: FONT.bodySemi, color: isPaused ? (isDark ? "#FBBF24" : "#B45309") : (isDark ? "#F87171" : "#EF4444"), fontSize: 15 }}>
               {isPaused ? "Paused" : "Recording"} {formatRecTime(recordingDuration)}
             </Text>
             {/* Cancel */}
@@ -1481,7 +1482,7 @@ export default function MessagesTab({ teamId, opponentTeamId = null, isSelfOwned
           >
             <View style={{ width: 3, alignSelf: "stretch", backgroundColor: "#9AEA62", borderRadius: 2 }} />
             <View style={{ flex: 1 }}>
-              <Text style={{ fontSize: 12, fontWeight: "700", color: isDark ? T.text : "#081126", marginBottom: 4 }}>
+              <Text style={{ fontFamily: FONT.bodyBold, fontSize: 12, color: isDark ? T.text : "#081126", marginBottom: 4 }}>
                 Replying to {replyingTo.senderName}
               </Text>
               <ReplyQuote reply={replyingTo} variant="composer" compact isDark={isDark} />
@@ -1523,7 +1524,7 @@ export default function MessagesTab({ teamId, opponentTeamId = null, isSelfOwned
             paddingHorizontal: 8,
           }}
         >
-          <Text style={{ color: isDark ? T.iconMuted : "#6B7280", fontSize: 12, fontWeight: "800" }}>
+          <Text style={{ fontFamily: FONT.bodyBold, color: isDark ? T.iconMuted : "#6B7280", fontSize: 12 }}>
             GIF
           </Text>
         </TouchableOpacity>
@@ -1558,6 +1559,7 @@ export default function MessagesTab({ teamId, opponentTeamId = null, isSelfOwned
           placeholderTextColor={isDark ? T.textMuted : "#9CA3AF"}
           className={isDark ? "flex-1 rounded-2xl px-4 py-2.5" : "flex-1 bg-gray-100 rounded-2xl px-4 py-2.5 text-gray-900"}
           style={{
+            fontFamily: FONT.body,
             maxHeight: 100,
             minHeight: 40,
             ...(isDark
@@ -1626,7 +1628,7 @@ export default function MessagesTab({ teamId, opponentTeamId = null, isSelfOwned
               }}
             >
               <View>
-                <Text style={{ fontSize: 16, fontWeight: "800", color: isDark ? T.text : "#111827" }}>GIFs</Text>
+                <Text style={{ fontFamily: FONT.bodyBold, fontSize: 16, color: isDark ? T.text : "#111827" }}>GIFs</Text>
                 <Text style={{ fontSize: 11, color: isDark ? T.textDim : "#6B7280" }}>Powered by GIPHY</Text>
               </View>
               <TouchableOpacity
@@ -1654,6 +1656,7 @@ export default function MessagesTab({ teamId, opponentTeamId = null, isSelfOwned
                 placeholder="Search GIFs..."
                 placeholderTextColor={isDark ? T.textMuted : "#9CA3AF"}
                 style={{
+                  fontFamily: FONT.body,
                   backgroundColor: isDark ? T.inputBg : "#F3F4F6",
                   borderRadius: 12,
                   paddingHorizontal: 12,
@@ -1666,7 +1669,7 @@ export default function MessagesTab({ teamId, opponentTeamId = null, isSelfOwned
 
             {!GIPHY_API_KEY ? (
               <View style={{ paddingHorizontal: 16, paddingTop: 24, paddingBottom: 28, alignItems: "center" }}>
-                <Text style={{ color: isDark ? T.text : "#111827", fontWeight: "700" }}>GIPHY key missing</Text>
+                <Text style={{ fontFamily: FONT.bodyBold, color: isDark ? T.text : "#111827" }}>GIPHY key missing</Text>
                 <Text style={{ color: isDark ? T.textDim : "#6B7280", fontSize: 12, marginTop: 6, textAlign: "center" }}>
                   Add EXPO_PUBLIC_GIPHY_API_KEY in app .env
                 </Text>
@@ -1733,7 +1736,7 @@ export default function MessagesTab({ teamId, opponentTeamId = null, isSelfOwned
               style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 24, paddingVertical: 16 }}
             >
               <Ionicons name="return-down-back-outline" size={22} color={isDark ? T.text : "#374151"} />
-              <Text style={{ fontSize: 16, color: isDark ? T.text : "#374151", marginLeft: 16, fontWeight: "500" }}>Reply</Text>
+              <Text style={{ fontFamily: FONT.bodyMedium, fontSize: 16, color: isDark ? T.text : "#374151", marginLeft: 16 }}>Reply</Text>
             </TouchableOpacity>
             <View style={{ height: 1, backgroundColor: isDark ? T.borderSubtle : "#F3F4F6", marginHorizontal: 24 }} />
 
@@ -1742,7 +1745,7 @@ export default function MessagesTab({ teamId, opponentTeamId = null, isSelfOwned
               style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 24, paddingVertical: 16 }}
             >
               <Ionicons name="happy-outline" size={22} color={isDark ? T.text : "#374151"} />
-              <Text style={{ fontSize: 16, color: isDark ? T.text : "#374151", marginLeft: 16, fontWeight: "500" }}>React</Text>
+              <Text style={{ fontFamily: FONT.bodyMedium, fontSize: 16, color: isDark ? T.text : "#374151", marginLeft: 16 }}>React</Text>
             </TouchableOpacity>
 
             {selectedMsg && isOwnMessage(selectedMsg) ? (
@@ -1755,20 +1758,20 @@ export default function MessagesTab({ teamId, opponentTeamId = null, isSelfOwned
                       style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 24, paddingVertical: 16 }}
                     >
                       <Ionicons name="create-outline" size={22} color={isDark ? T.text : "#374151"} />
-                      <Text style={{ fontSize: 16, color: isDark ? T.text : "#374151", marginLeft: 16, fontWeight: "500" }}>Edit Message</Text>
+                      <Text style={{ fontFamily: FONT.bodyMedium, fontSize: 16, color: isDark ? T.text : "#374151", marginLeft: 16 }}>Edit Message</Text>
                     </TouchableOpacity>
                     <View style={{ height: 1, backgroundColor: isDark ? T.borderSubtle : "#F3F4F6", marginHorizontal: 24 }} />
                   </>
-                ) : null}
+                ) : null}}
                 <TouchableOpacity
                   onPress={handleDeleteMsg}
                   style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 24, paddingVertical: 16 }}
                 >
                   <Ionicons name="trash-outline" size={22} color="#EF4444" />
-                  <Text style={{ fontSize: 16, color: "#EF4444", marginLeft: 16, fontWeight: "500" }}>Delete Message</Text>
+                  <Text style={{ fontFamily: FONT.bodyMedium, fontSize: 16, color: "#EF4444", marginLeft: 16 }}>Delete Message</Text>
                 </TouchableOpacity>
               </>
-            ) : null}
+            ) : null}}
         </BottomSheetView>
       </BottomSheet>
 
@@ -1808,22 +1811,20 @@ export default function MessagesTab({ teamId, opponentTeamId = null, isSelfOwned
         onChange={(idx) => { if (idx === -1) { setEditingMsg(null); setEditText(""); } }}
       >
         <BottomSheetView style={{ padding: 20, paddingTop: 4, paddingBottom: Math.max(insets.bottom, 20) }}>
-            <Text style={{ fontSize: 16, fontWeight: "700", color: isDark ? T.text : "#111827", marginBottom: 12 }}>Edit Message</Text>
+            <Text style={{ fontFamily: FONT.bodyBold, fontSize: 16, color: isDark ? T.text : "#111827", marginBottom: 12 }}>Edit Message</Text>
             <TextInput
               value={editText}
               onChangeText={setEditText}
               multiline
               autoFocus
-              style={{
-                backgroundColor: isDark ? T.inputBg : "#F3F4F6",
+              style={{ fontFamily: FONT.body, backgroundColor: isDark ? T.inputBg : "#F3F4F6",
                 borderRadius: 12,
                 padding: 14,
                 fontSize: 15,
                 color: isDark ? T.text : "#111827",
                 minHeight: 80,
                 maxHeight: 160,
-                marginBottom: 12,
-              }}
+                marginBottom: 12, }}
               placeholder="Edit your message..."
               placeholderTextColor={isDark ? T.textMuted : "#9CA3AF"}
             />
@@ -1839,14 +1840,14 @@ export default function MessagesTab({ teamId, opponentTeamId = null, isSelfOwned
                   ...(isDark ? { borderWidth: 1, borderColor: T.border } : {}),
                 }}
               >
-                <Text style={{ fontWeight: "600", color: isDark ? T.textDim : "#374151" }}>Cancel</Text>
+                <Text style={{ fontFamily: FONT.bodySemi, color: isDark ? T.textDim : "#374151" }}>Cancel</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 onPress={handleSaveEdit}
                 disabled={editSaving || !editText.trim()}
                 style={{ flex: 1, backgroundColor: "#081126", borderRadius: 12, paddingVertical: 13, alignItems: "center", opacity: editSaving || !editText.trim() ? 0.5 : 1 }}
               >
-                {editSaving ? <ActivityIndicator color="#9AEA62" size="small" /> : <Text style={{ fontWeight: "700", color: "#9AEA62" }}>Save</Text>}
+                {editSaving ? <ActivityIndicator color="#9AEA62" size="small" /> : <Text style={{ fontFamily: FONT.bodyBold, color: "#9AEA62" }}>Save</Text>}
               </TouchableOpacity>
             </View>
         </BottomSheetView>

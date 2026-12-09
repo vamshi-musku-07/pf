@@ -13,7 +13,7 @@ import { useVideoPlayer, VideoView } from "expo-video";
 import * as ScreenOrientation from "expo-screen-orientation";
 import { useBackendAuth } from "@/context/BackendAuthContext";
 import { TEAM_EMPTY_ICONS, TEAM_EMPTY_ICON_STYLE } from "@/constants/teamEmptyIcons";
-import { timeAgo } from "./helpers";
+import { timeAgo, FONT } from "./helpers";
 import {
   createPostAPI,
   getTeamPostsAPI,
@@ -157,7 +157,7 @@ function VideoPlayerModal({ uri, onClose }) {
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16, paddingTop: 48, paddingBottom: 12 }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: "rgba(239,68,68,0.85)", paddingHorizontal: 10, paddingVertical: 5, borderRadius: 20 }}>
                 <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: "#fff" }} />
-                <Text style={{ color: "#fff", fontWeight: "800", fontSize: 11, letterSpacing: 1 }}>LIVE RECORDING</Text>
+                <Text style={{ fontFamily: FONT.heading, color: "#fff", fontSize: 11, letterSpacing: 1 }}>LIVE RECORDING</Text>
               </View>
               <TouchableOpacity
                 onPress={handleClose}
@@ -202,7 +202,7 @@ function VideoPlayerModal({ uri, onClose }) {
                   <TouchableOpacity onPress={toggleMute} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
                     <Ionicons name={isMuted ? "volume-mute" : "volume-high"} size={20} color="white" />
                   </TouchableOpacity>
-                  <Text style={{ color: "rgba(255,255,255,0.85)", fontSize: 12, fontWeight: "600" }}>
+                  <Text style={{ fontFamily: FONT.bodySemi, color: "rgba(255,255,255,0.85)", fontSize: 12 }}>
                     {formatTime(currentTime)} / {formatTime(duration)}
                   </Text>
                 </View>
@@ -660,10 +660,10 @@ export default function PostsTab({
             </View>
             <View style={{ marginTop: 10, flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: "rgba(239,68,68,0.75)", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 20 }}>
               <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: "#fff" }} />
-              <Text style={{ color: "#fff", fontWeight: "800", fontSize: 10, letterSpacing: 1 }}>LIVE RECORDING</Text>
+              <Text style={{ fontFamily: FONT.heading, color: "#fff", fontSize: 10, letterSpacing: 1 }}>LIVE RECORDING</Text>
             </View>
           </TouchableOpacity>
-        ) : null}
+        ) : null}}
 
         {showBurst ? (
           <ReactionBurstOverlay
@@ -748,7 +748,7 @@ export default function PostsTab({
                   className="text-gray-800 text-sm"
                   style={isDark ? { color: T.text } : undefined}
                 >
-                  <Text className="font-bold">{c.user?.username || "User"}</Text>{" "}
+                  <Text style={{ fontFamily: FONT.bodyBold }}>{c.user?.username || "User"}</Text>{" "}
                   {c.content}
                 </Text>
                 <Text
@@ -771,7 +771,7 @@ export default function PostsTab({
                 placeholder="Add a comment..."
                 placeholderTextColor={isDark ? T.textMuted : "#9CA3AF"}
                 className={isDark ? "flex-1 rounded-xl px-3 py-2 text-sm" : "flex-1 bg-gray-100 rounded-xl px-3 py-2 text-sm"}
-                style={isDark ? { backgroundColor: T.inputBg, color: T.text } : undefined}
+                style={isDark ? { backgroundColor: T.inputBg, color: T.text, fontFamily: FONT.body } : { fontFamily: FONT.body }}
               />
               <TouchableOpacity onPress={() => handleComment(post._id, post._sourceTeamId)}>
                 <Ionicons name="send" size={18} color={isDark ? T.refresh : "#081126"} />
@@ -791,10 +791,7 @@ export default function PostsTab({
       <VideoPlayerModal uri={videoModalUri} onClose={() => setVideoModalUri(null)} />
       <ImageViewerModal uri={imageModalUri} onClose={() => setImageModalUri(null)} />
       <View className="flex-row items-center justify-between px-4 pt-4 pb-2">
-        <Text
-          className="text-lg font-bold text-gray-900"
-          style={isDark ? { color: T.text } : undefined}
-        >
+        <Text className="text-lg text-gray-900" style={isDark ? { color: T.text, fontFamily: FONT.heading } : { fontFamily: FONT.heading }}>
           Team Gallery
         </Text>
         {canUpload ? (
@@ -813,8 +810,8 @@ export default function PostsTab({
           >
             <Ionicons name="cloud-upload-outline" size={16} color={isDark ? "#F5F5F7" : "#081126"} />
             <Text
-              className={isDark ? "font-bold text-xs" : "text-[#081126] font-bold text-xs"}
-              style={isDark ? { color: "#F5F5F7" } : undefined}
+              className={isDark ? "text-xs" : "text-[#081126] text-xs"}
+              style={isDark ? { color: "#F5F5F7", fontFamily: FONT.bodyBold } : { fontFamily: FONT.bodyBold }}
             >
               Upload
             </Text>
@@ -893,10 +890,7 @@ export default function PostsTab({
             }}
           >
               <View className="flex-row items-center justify-between mb-4">
-                <Text
-                  className="text-gray-900 text-lg font-bold"
-                  style={isDark ? { color: T.text } : undefined}
-                >
+                <Text className="text-gray-900 text-lg" style={isDark ? { color: T.text, fontFamily: FONT.heading } : { fontFamily: FONT.heading }}>
                   Upload Media
                 </Text>
                 <TouchableOpacity
@@ -920,10 +914,7 @@ export default function PostsTab({
                 }
               >
                 <Ionicons name="image-outline" size={18} color={isDark ? T.text : "#374151"} />
-                <Text
-                  className="text-gray-700 font-semibold"
-                  style={isDark ? { color: T.text } : undefined}
-                >
+                <Text className="text-gray-700" style={isDark ? { color: T.text, fontFamily: FONT.bodySemi } : { fontFamily: FONT.bodySemi }}>
                   Choose Image/Video
                 </Text>
               </TouchableOpacity>
@@ -987,7 +978,7 @@ export default function PostsTab({
                 {creatingPost ? (
                   <ActivityIndicator color="#9AEA62" />
                 ) : (
-                  <Text className="text-[#9AEA62] font-bold text-base">Post</Text>
+                  <Text className="text-[#9AEA62] text-base" style={{ fontFamily: FONT.bodyBold }}>Post</Text>
                 )}
               </TouchableOpacity>
           </BottomSheetView>

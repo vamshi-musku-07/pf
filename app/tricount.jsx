@@ -37,7 +37,9 @@ import * as FileSystem from "expo-file-system/legacy";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { LinearGradient } from "expo-linear-gradient";
 import { BlurView } from "expo-blur";
+import { createAudioPlayer, setAudioModeAsync } from "expo-audio";
 import LottieView from "lottie-react-native";
+import ReceiptScannerModal from "@/components/tricount/ReceiptScannerModal";
 import {
   getMyGroupsAPI,
   createGroupAPI,
@@ -59,7 +61,11 @@ import {
 } from "@/services/TriCountApi";
 import { useBackendAuth } from "@/context/BackendAuthContext";
 import { getUsersByIdsAPI } from "@/services/AuthApi";
-import { createGroupShareLink, shareTricountGroupInvite } from "@/lib/shareLinks";
+import {
+  createGroupShareLink,
+  openWhatsAppPaymentReminder,
+  shareTricountGroupInvite,
+} from "@/lib/shareLinks";
 import { goBackTo, getBackToParam, BACK_TO_HOME } from "@/lib/navigationBack";
 import { useSectionBackStack } from "@/lib/useSectionBackStack";
 import useKeyboardInset from "@/hooks/useKeyboardInset";
@@ -77,8 +83,37 @@ const FONT = {
 const EMPTY_GROUPS_IMG = require("@/assets/images/tricount/split-bill-empty-groups.png");
 const EMPTY_GROUP_EXPENSE_IMG = require("@/assets/images/tricount/group-empty-expense-v3.jpg");
 const EMPTY_HISTORY_IMG = require("@/assets/images/tricount/history-empty-transparent.png");
+const SUCCESS_SOUND = require("@/assets/sounds/success.mp3");
 const ACCENT_BLUE = "#00BAF2";
 const HOT_TOAST_BG = "#FF4D4F";
+
+let successAudioReady = false;
+function playSuccessSound() {
+  try {
+    if (!successAudioReady) {
+      successAudioReady = true;
+      setAudioModeAsync({
+        playsInSilentMode: true,
+        interruptionMode: "mixWithOthers",
+      }).catch(() => {});
+    }
+    const player = createAudioPlayer(SUCCESS_SOUND);
+    player.play();
+    const release = () => {
+      try {
+        player.remove();
+      } catch {
+        /* ignore */
+      }
+    };
+    player.addListener?.("playbackStatusUpdate", (status) => {
+      if (status?.didJustFinish) release();
+    });
+    setTimeout(release, 8000);
+  } catch {
+    /* ignore audio failures */
+  }
+}
 
 /** Pairwise debts from expenses + settlements (simplify OFF). */
 function computeDetailedDebtsFromGroup(groupLike = {}) {
@@ -672,6 +707,26 @@ const normalizeExpenseCategory = (category) => {
 
 const defaultExpenseCategoryForGroup = (groupCategory) =>
   normalizeExpenseCategory(groupCategory || "general");
+
+/** Map OCR/API category → quick-add chip. */
+const quickChipFromApiCategory = (category) => {
+  const api = normalizeExpenseCategory(category);
+  const chip =
+    QUICK_EXPENSE_CATEGORIES.find((c) => c.api === api && c.key === api) ||
+    QUICK_EXPENSE_CATEGORIES.find((c) => c.api === api) ||
+    QUICK_EXPENSE_CATEGORIES.find((c) => c.key === "bills");
+  return chip
+    ? { categoryKey: chip.key, categoryEmoji: chip.emoji, apiCategory: api }
+    : { categoryKey: "", categoryEmoji: "", apiCategory: api };
+};
+
+const parseReceiptDate = (raw) => {
+  if (!raw) return null;
+  const iso = String(raw).trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return null;
+  const d = new Date(`${iso}T12:00:00`);
+  return Number.isNaN(d.getTime()) ? null : d;
+};
 
 const CURRENCIES = ["USD", "EUR", "GBP", "JPY", "INR"];
 const EXPENSE_CURRENCY_OPTIONS = [
@@ -1340,6 +1395,7 @@ function GroupDetail({ group: initialGroup, onBack, currentUsername, backendUser
   const [memberEmail, setMemberEmail] = useState("");
   const [settleForm, setSettleForm] = useState({ fromUserId: "", toUserId: "", amount: "" });
   const [scanning, setScanning] = useState(false);
+  const [showGroupReceiptScanner, setShowGroupReceiptScanner] = useState(false);
   const [expCategory, setExpCategory] = useState("general");
   const [realNames, setRealNames] = useState({});
 
@@ -1383,52 +1439,27 @@ function GroupDetail({ group: initialGroup, onBack, currentUsername, backendUser
     setShowExpDatePicker(false);
   };
 
-  const _processReceiptImage = async (asset) => {
-    setScanning(true);
-    try {
-      const base64 = await FileSystem.readAsStringAsync(asset.uri, { encoding: FileSystem.EncodingType.Base64 });
-      const mimeType = asset.mimeType || "image/jpeg";
-      const res = await scanReceiptAPI(base64, mimeType);
-      const { amount, description, category } = res.data;
-      setExpForm((prev) => ({
-        ...prev,
-        ...(description ? { description } : {}),
-        ...(amount ? { amount } : {}),
-      }));
-      if (category) setExpCategory(normalizeExpenseCategory(category));
-      Alert.alert(
-        "Receipt Scanned",
-        [description && `Merchant: ${description}`, amount && `Amount: ${amount}`].filter(Boolean).join("\n") || "Fields filled from receipt."
-      );
-    } catch (err) {
-      const msg = err?.response?.data?.message || err?.message || "Could not read receipt.";
-      Alert.alert("Scan Failed", msg);
-    } finally {
-      setScanning(false);
+  const handleGroupReceiptConfirm = (scanned) => {
+    if (!scanned) return;
+    const description = String(scanned.description || "").trim();
+    const amount = scanned.amount ? String(scanned.amount) : "";
+    setExpForm((prev) => ({
+      ...prev,
+      ...(description ? { description } : {}),
+      ...(amount ? { amount } : {}),
+    }));
+    if (scanned.category) setExpCategory(normalizeExpenseCategory(scanned.category));
+    const parsedDate = parseReceiptDate(scanned.date);
+    if (parsedDate) {
+      setExpDate(parsedDate);
+      setUseCustomDate(true);
     }
+    setShowGroupReceiptScanner(false);
+    setScanning(false);
   };
 
   const handleScanReceipt = () => {
-    Alert.alert("Scan Receipt", "Choose an option", [
-      {
-        text: "Camera",
-        onPress: async () => {
-          const { status } = await ImagePicker.requestCameraPermissionsAsync();
-          if (status !== "granted") return Alert.alert("Permission needed", "Please allow camera access.");
-          const result = await ImagePicker.launchCameraAsync({ allowsEditing: false, quality: 0.7 });
-          if (!result.canceled && result.assets?.length) await _processReceiptImage(result.assets[0]);
-        },
-      },
-      {
-        text: "Upload from Gallery",
-        onPress: async () => {
-          if (!(await ensurePhotoLibraryAccess())) return Alert.alert("Permission needed", "Please allow access to your photos.");
-          const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: "images", allowsEditing: false, quality: 0.7 });
-          if (!result.canceled && result.assets?.length) await _processReceiptImage(result.assets[0]);
-        },
-      },
-      { text: "Cancel", style: "cancel" },
-    ]);
+    setShowGroupReceiptScanner(true);
   };
 
   const isCreator = group.createdBy === (backendUser?._id || backendUser?.id);
@@ -2114,6 +2145,7 @@ function GroupDetail({ group: initialGroup, onBack, currentUsername, backendUser
       applyResponse(res);
       setShowMarkReceived(false);
       setMarkReceived({ userId: "", name: "", amount: 0 });
+      playSuccessSound();
       setSettleSuccess({
         title: formatCurrency(amount, group.currency),
         subtitle: `Settled with ${name}`,
@@ -3088,18 +3120,45 @@ function GroupDetail({ group: initialGroup, onBack, currentUsername, backendUser
                                   </TouchableOpacity>
                                   <TouchableOpacity
                                     onPress={() => {
+                                      const amountLabel = formatCurrency(row.amount, group.currency);
+                                      const member =
+                                        members.find(
+                                          (m) => String(m.userId || m._id || "") === String(row.userId)
+                                        ) || {};
+                                      const matched = findDeviceContact(
+                                        {
+                                          ...member,
+                                          name: row.name,
+                                          phone: member.phone || member.phoneNumber,
+                                          email: member.email,
+                                        },
+                                        deviceContacts
+                                      );
+                                      const phone =
+                                        member.phone ||
+                                        member.phoneNumber ||
+                                        matched?.phone ||
+                                        "";
+                                      const creditorName =
+                                        backendUser?.fullName ||
+                                        backendUser?.name ||
+                                        currentUsername ||
+                                        "a PlayFlash member";
                                       Alert.alert(
-                                        "Reminder",
-                                        `Remind ${row.name} to pay ${formatCurrency(row.amount, group.currency)}?`,
+                                        "WhatsApp Reminder",
+                                        `Open WhatsApp with a PlayFlash payment due note for ${row.name} (${amountLabel})?`,
                                         [
                                           { text: "Cancel", style: "cancel" },
                                           {
-                                            text: "Share",
+                                            text: "Open WhatsApp",
                                             onPress: () => {
-                                              shareTricountGroupInvite({
-                                                title: group.name,
+                                              openWhatsAppPaymentReminder({
+                                                phone,
+                                                debtorName: row.name,
+                                                amountLabel,
                                                 groupName: group.name,
                                                 shareId: group.shareId,
+                                                creditorName,
                                               }).catch(() => {});
                                             },
                                           },
@@ -3219,7 +3278,7 @@ function GroupDetail({ group: initialGroup, onBack, currentUsername, backendUser
             <View style={modalHandle} />
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
               <Text style={[modalTitle, { marginBottom: 0 }]}>Add Expense</Text>
-              {/* <TouchableOpacity
+              <TouchableOpacity
                 onPress={handleScanReceipt}
                 disabled={scanning}
                 style={{ flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: "#F0FDF4", borderWidth: 1, borderColor: "#9AEA62", paddingHorizontal: 12, paddingVertical: 6, borderRadius: 20 }}
@@ -3232,7 +3291,7 @@ function GroupDetail({ group: initialGroup, onBack, currentUsername, backendUser
                 <Text style={{ fontSize: 12, fontWeight: "700", color: "#166534" }}>
                   {scanning ? "Scanning…" : "Scan Receipt"}
                 </Text>
-              </TouchableOpacity> */}
+              </TouchableOpacity>
             </View>
           </View>
         )}
@@ -4219,6 +4278,16 @@ function GroupDetail({ group: initialGroup, onBack, currentUsername, backendUser
         </View>
       </Modal>
 
+      <ReceiptScannerModal
+        visible={showGroupReceiptScanner}
+        onClose={() => {
+          setShowGroupReceiptScanner(false);
+          setScanning(false);
+        }}
+        onConfirm={handleGroupReceiptConfirm}
+        defaultCurrency={group?.currency || "INR"}
+      />
+
     </View>
   );
 }
@@ -4276,6 +4345,7 @@ export default function TricountPage() {
     description: "",
     categoryKey: "",
     categoryEmoji: "",
+    date: null,
     paidByUserId: "",
     paidByMode: "single",
     paidByAmounts: {},
@@ -4287,6 +4357,8 @@ export default function TricountPage() {
   });
   const [quickExpDraft, setQuickExpDraft] = useState({ description: "", categoryKey: "" });
   const [quickExpAdding, setQuickExpAdding] = useState(false);
+  const [quickReceiptScanning, setQuickReceiptScanning] = useState(false);
+  const [showReceiptScanner, setShowReceiptScanner] = useState(false);
   const [expenseSuccess, setExpenseSuccess] = useState(null);
   const [showQuickPaidBy, setShowQuickPaidBy] = useState(false);
   const [paidByStep, setPaidByStep] = useState("pick"); // "pick" | "multiple"
@@ -4959,6 +5031,7 @@ export default function TricountPage() {
         amount: row.amount,
       });
       await fetchGroups();
+      playSuccessSound();
       showLocalNotification({
         title: "Marked as Received",
         body: `Received ${formatCurrency(row.amount, row.currency)} from ${row.name}`,
@@ -4996,28 +5069,48 @@ export default function TricountPage() {
   }, [backendUser, fetchGroups]);
 
   const handleHomeSendReminder = useCallback((row) => {
-    if (!row?.shareId) {
-      Alert.alert("Reminder", "This group cannot be shared right now.");
-      return;
-    }
+    const amountLabel = formatCurrency(row.amount, row.currency);
+    const group = (groups || []).find((g) => String(g._id) === String(row.groupId));
+    const member =
+      (group?.members || []).find(
+        (m) => String(m.userId || m._id || "") === String(row.userId)
+      ) || {};
+    const matched = findDeviceContact(
+      {
+        ...member,
+        name: row.name,
+        phone: member.phone || member.phoneNumber,
+        email: member.email,
+      },
+      deviceContacts
+    );
+    const phone = member.phone || member.phoneNumber || matched?.phone || "";
+    const creditorName =
+      backendUser?.fullName ||
+      backendUser?.name ||
+      backendUser?.username ||
+      "a PlayFlash member";
     Alert.alert(
-      "Reminder",
-      `Remind ${row.name} to pay ${formatCurrency(row.amount, row.currency)}?`,
+      "WhatsApp Reminder",
+      `Open WhatsApp with a PlayFlash payment due note for ${row.name} (${amountLabel})?`,
       [
         { text: "Cancel", style: "cancel" },
         {
-          text: "Share",
+          text: "Open WhatsApp",
           onPress: () => {
-            shareTricountGroupInvite({
-              title: row.groupName,
+            openWhatsAppPaymentReminder({
+              phone,
+              debtorName: row.name,
+              amountLabel,
               groupName: row.groupName,
               shareId: row.shareId,
+              creditorName,
             }).catch(() => {});
           },
         },
       ]
     );
-  }, []);
+  }, [groups, deviceContacts, backendUser]);
 
   const groupListSubtitle = useCallback((g) => {
     const expenseCount = g.expenseCount || (g.expenses || []).length;
@@ -5200,6 +5293,7 @@ export default function TricountPage() {
         description: "",
         categoryKey: "",
         categoryEmoji: "",
+        date: null,
         paidByUserId: myId,
         paidByMode: "single",
         paidByAmounts: {},
@@ -5210,6 +5304,7 @@ export default function TricountPage() {
         percentageSplits: {},
       });
       setQuickExpDraft({ description: "", categoryKey: "" });
+      setQuickReceiptScanning(false);
       setSplitDraft(emptySplitDraft());
       setPaidByDraft({ mode: "single", selectedId: myId, amounts: {} });
       setPaidByStep("pick");
@@ -5232,6 +5327,7 @@ export default function TricountPage() {
     setShowExpenseForSheet(false);
     setShowHowToSplit(false);
     setQuickExpDraft({ description: "", categoryKey: "" });
+    setQuickReceiptScanning(false);
     setSplitDraft(emptySplitDraft());
     setPaidByDraft({ mode: "single", selectedId: "", amounts: {} });
     setQuickExp({
@@ -5239,6 +5335,7 @@ export default function TricountPage() {
       description: "",
       categoryKey: "",
       categoryEmoji: "",
+      date: null,
       paidByUserId: "",
       paidByMode: "single",
       paidByAmounts: {},
@@ -5590,6 +5687,7 @@ export default function TricountPage() {
           splitMethod: built.method,
           splits: built.splits,
           category,
+          ...(quickExp.date ? { date: new Date(quickExp.date).toISOString() } : {}),
         });
       }
       showLocalNotification({
@@ -5613,28 +5711,30 @@ export default function TricountPage() {
         setQuickExpDraft({ description: "", categoryKey: "" });
         setSplitDraft(emptySplitDraft());
         setPaidByDraft({ mode: "single", selectedId: "", amounts: {} });
-        setQuickExp({
-          amount: "",
-          description: "",
-          categoryKey: "",
-          categoryEmoji: "",
-          paidByUserId: "",
-          paidByMode: "single",
-          paidByAmounts: {},
-          splitMethod: "equal",
-          splitAmongUserIds: [],
-          exactSplits: {},
-          sharesSplits: {},
-          percentageSplits: {},
-        });
-        setSelectedGroup(null);
-        setExpenseSuccess({
-          group: g,
-          title: "Expense Added !",
-          subtitle: `${formatCurrency(amount, currency)} between ${peopleCount} ${peopleCount === 1 ? "person" : "people"}`,
-          footer: "All members notified",
-        });
-        fetchGroups();
+    setQuickExp({
+      amount: "",
+      description: "",
+      categoryKey: "",
+      categoryEmoji: "",
+      date: null,
+      paidByUserId: "",
+      paidByMode: "single",
+      paidByAmounts: {},
+      splitMethod: "equal",
+      splitAmongUserIds: [],
+      exactSplits: {},
+      sharesSplits: {},
+      percentageSplits: {},
+    });
+    setQuickReceiptScanning(false);
+    setSelectedGroup(null);
+    setExpenseSuccess({
+      group: g,
+      title: "Expense Added !",
+      subtitle: `${formatCurrency(amount, currency)} between ${peopleCount} ${peopleCount === 1 ? "person" : "people"}`,
+      footer: "All members notified",
+    });
+    fetchGroups();
       } catch {
         closePostCreateExpense();
         fetchGroups();
@@ -5807,6 +5907,40 @@ export default function TricountPage() {
     })();
   }, [fetchGroups, isSignedIn, shareIdParam]);
 
+  const handleQuickReceiptConfirm = useCallback((scanned) => {
+    if (!scanned) return;
+    const chip = quickChipFromApiCategory(scanned.category);
+    const parsedDate = parseReceiptDate(scanned.date);
+    const description = String(scanned.description || "").trim();
+    const amount = scanned.amount ? String(scanned.amount) : "";
+    setQuickExp((prev) => ({
+      ...prev,
+      ...(amount ? { amount } : {}),
+      ...(description ? { description } : {}),
+      ...(chip.categoryKey
+        ? { categoryKey: chip.categoryKey, categoryEmoji: chip.categoryEmoji }
+        : {}),
+      ...(parsedDate ? { date: parsedDate.toISOString() } : {}),
+    }));
+    if (description || chip.categoryKey) {
+      setQuickExpDraft((prev) => ({
+        ...prev,
+        ...(description ? { description } : {}),
+        ...(chip.categoryKey ? { categoryKey: chip.categoryKey } : {}),
+      }));
+    }
+    if (
+      scanned.currency &&
+      EXPENSE_CURRENCY_OPTIONS.some((o) => o.code === String(scanned.currency).toUpperCase())
+    ) {
+      setPostCreateGroup((g) =>
+        g ? { ...g, currency: String(scanned.currency).toUpperCase() } : g
+      );
+    }
+    setShowReceiptScanner(false);
+    setQuickReceiptScanning(false);
+  }, []);
+
   const openQuickExpenseForGroup = useCallback((g) => {
     if (!g?._id) return;
     const myId = String(backendUser?._id || backendUser?.id || "");
@@ -5815,6 +5949,7 @@ export default function TricountPage() {
       description: "",
       categoryKey: "",
       categoryEmoji: "",
+      date: null,
       paidByUserId: myId,
       paidByMode: "single",
       paidByAmounts: {},
@@ -5825,6 +5960,7 @@ export default function TricountPage() {
       percentageSplits: {},
     });
     setQuickExpDraft({ description: "", categoryKey: "" });
+    setQuickReceiptScanning(false);
     setSplitDraft(emptySplitDraft());
     setPaidByDraft({ mode: "single", selectedId: myId, amounts: {} });
     setPaidByStep("pick");
@@ -7037,9 +7173,32 @@ export default function TricountPage() {
             <Text style={{ color: "#fff", fontFamily: FONT.heading, fontSize: 28, textAlign: "center" }} numberOfLines={2}>
               {postCreateGroup?.name || "Group"}
             </Text>
-            <Text style={{ color: "#8E8E93", fontFamily: FONT.headingSemi, fontSize: 14, marginTop: 6, marginBottom: 16 }}>
+            <Text style={{ color: "#8E8E93", fontFamily: FONT.headingSemi, fontSize: 14, marginTop: 6, marginBottom: 14 }}>
               Enter Amount to split
             </Text>
+
+            <TouchableOpacity
+              onPress={() => setShowReceiptScanner(true)}
+              activeOpacity={0.85}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 8,
+                alignSelf: "center",
+                backgroundColor: "rgba(0,186,242,0.12)",
+                borderWidth: 1,
+                borderColor: ACCENT_BLUE,
+                paddingHorizontal: 16,
+                paddingVertical: 10,
+                borderRadius: 24,
+                marginBottom: 18,
+              }}
+            >
+              <Ionicons name="scan-outline" size={18} color={ACCENT_BLUE} />
+              <Text style={{ color: ACCENT_BLUE, fontFamily: FONT.headingSemi, fontSize: 14 }}>
+                Scan Receipt
+              </Text>
+            </TouchableOpacity>
 
             <View style={{ flexDirection: "row", gap: 8, marginBottom: 18 }}>
               {EXPENSE_CURRENCY_OPTIONS.map((opt) => {
@@ -7068,7 +7227,7 @@ export default function TricountPage() {
               })}
             </View>
 
-            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, marginBottom: 18 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, marginBottom: quickExp.date ? 8 : 18 }}>
               <Text style={{ color: quickExp.amount ? "#fff" : "#4B5563", fontFamily: FONT.heading, fontSize: 48 }}>
                 {currencySymbol(postCreateGroup?.currency || "INR")}
               </Text>
@@ -7086,9 +7245,14 @@ export default function TricountPage() {
                   textAlign: "left",
                   padding: 0,
                 }}
-                autoFocus
+                autoFocus={!quickReceiptScanning}
               />
             </View>
+            {!!quickExp.date && (
+              <Text style={{ color: "#8E8E93", fontSize: 13, marginBottom: 18, textAlign: "center" }}>
+                Receipt date · {new Date(quickExp.date).toLocaleDateString()}
+              </Text>
+            )}
 
             <TouchableOpacity
               onPress={openExpenseForSheet}
@@ -8183,6 +8347,16 @@ export default function TricountPage() {
           </View>
         </View>
       </Modal>
+
+      <ReceiptScannerModal
+        visible={showReceiptScanner}
+        onClose={() => {
+          setShowReceiptScanner(false);
+          setQuickReceiptScanning(false);
+        }}
+        onConfirm={handleQuickReceiptConfirm}
+        defaultCurrency={postCreateGroup?.currency || "INR"}
+      />
 
     </SafeAreaView>
     </View>

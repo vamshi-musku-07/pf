@@ -8,13 +8,14 @@ import {
   RefreshControl,
   ScrollView,
   Switch,
-  Text,
+  Text as RNText,
   TextInput,
   TouchableOpacity,
   View,
   ActivityIndicator,
   Dimensions,
   StatusBar,
+  StyleSheet,
   findNodeHandle,
 } from "react-native";
 import {
@@ -60,6 +61,32 @@ import {
   getRoleById,
 } from "@/lib/roleBadges";
 import { Image as ExpoImage } from "expo-image";
+import { fonts, fontFamilyForWeight } from "@/constants/typography";
+
+/** Oswald for section + side headings (same as Home / Events / Split Bill). */
+const FONT = {
+  heading: fonts.oswaldBold,
+  headingSemi: fonts.oswaldSemiBold,
+  body: fonts.regular,
+  bodyMedium: fonts.medium,
+  bodySemi: fonts.semiBold,
+  bodyBold: fonts.bold,
+};
+
+const sideHeading = (color, size = 15) => ({
+  color,
+  fontSize: size,
+  fontFamily: FONT.headingSemi,
+  letterSpacing: 0.2,
+});
+
+/** Lock Manrope for body Text (Android needs explicit fontFamily). */
+function Text({ style, ...props }) {
+  const flat = StyleSheet.flatten(style) || {};
+  const family = flat.fontFamily || fontFamilyForWeight(flat.fontWeight);
+  return <RNText {...props} style={[style, { fontFamily: family }]} />;
+}
+
 
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
 
@@ -284,6 +311,7 @@ const EditableRow = ({
               width: 112,
               borderWidth: 1,
               borderColor: colors.inputBorder,
+              fontFamily: fonts.regular,
             }}
             placeholder={`Enter ${label.toLowerCase()}`}
           />
@@ -789,7 +817,7 @@ const Profile = () => {
 
               <View style={{ flex: 1, marginLeft: 16, justifyContent: "center" }}>
                 <Text
-                  style={{ fontSize: 22, fontWeight: "700", color: T.text }}
+                  style={sideHeading(T.text, 24)}
                   numberOfLines={1}
                 >
                   {displayName}
@@ -838,19 +866,43 @@ const Profile = () => {
             >
               <View style={{ flex: 1 }}>
                 <Text style={{ fontSize: 13, color: T.textDim }}>Following</Text>
-                <Text style={{ fontSize: 28, fontWeight: "900", color: T.text, marginTop: 2 }}>
+                <Text
+                  style={{
+                    fontSize: 28,
+                    fontWeight: "700",
+                    color: T.text,
+                    marginTop: 2,
+                    fontFamily: FONT.heading,
+                  }}
+                >
                   {followingCount}
                 </Text>
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={{ fontSize: 13, color: T.textDim }}>Followers</Text>
-                <Text style={{ fontSize: 28, fontWeight: "900", color: T.text, marginTop: 2 }}>
+                <Text
+                  style={{
+                    fontSize: 28,
+                    fontWeight: "700",
+                    color: T.text,
+                    marginTop: 2,
+                    fontFamily: FONT.heading,
+                  }}
+                >
                   {followersCount}
                 </Text>
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={{ fontSize: 13, color: T.textDim }}>Teams</Text>
-                <Text style={{ fontSize: 28, fontWeight: "900", color: T.text, marginTop: 2 }}>
+                <Text
+                  style={{
+                    fontSize: 28,
+                    fontWeight: "700",
+                    color: T.text,
+                    marginTop: 2,
+                    fontFamily: FONT.heading,
+                  }}
+                >
                   {teamsCount}
                 </Text>
               </View>
@@ -954,9 +1006,10 @@ const Profile = () => {
                   style={{
                     color: "#FFFFFF",
                     fontSize: 20,
-                    fontWeight: "900",
+                    fontWeight: "700",
                     letterSpacing: 1.2,
                     marginTop: -1,
+                    fontFamily: FONT.heading,
                   }}
                 >
                   PASS
@@ -1000,7 +1053,7 @@ const Profile = () => {
               <View style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
                 <Ionicons name="ticket-outline" size={36} color="#9AEA62" />
                 <View>
-                  <Text style={{ fontWeight: "600", color: T.text }}>My bookings</Text>
+                  <Text style={sideHeading(T.text)}>My bookings</Text>
                   <Text style={{ color: T.textMuted, fontSize: 12 }}>
                     Court tickets & reservations
                   </Text>
@@ -1025,7 +1078,7 @@ const Profile = () => {
               <View style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
                 <MaterialIcons name="family-restroom" size={40} color="#34D399" />
                 <View>
-                  <Text style={{ fontWeight: "600", color: T.text }}>Parent Portal</Text>
+                  <Text style={sideHeading(T.text)}>Parent Portal</Text>
                   <Text style={{ color: T.textMuted, fontSize: 12 }}>Follow your child's live matches</Text>
                 </View>
               </View>
@@ -1048,7 +1101,7 @@ const Profile = () => {
               <View style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
                 <MaterialIcons name="help-center" size={40} color="#FBBF24" />
                 <View>
-                  <Text style={{ fontWeight: "600", color: T.text }}>Help Center</Text>
+                  <Text style={sideHeading(T.text)}>Help Center</Text>
                   <Text style={{ color: T.textMuted, fontSize: 12 }}>AI-powered support</Text>
                 </View>
               </View>
@@ -1071,9 +1124,7 @@ const Profile = () => {
               <View style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
                 <MaterialIcons name="support-agent" size={35} color="#60A5FA" />
                 <View>
-                  <Text style={{ fontWeight: "600", color: T.text }}>
-                    Contact Support
-                  </Text>
+                  <Text style={sideHeading(T.text)}>Contact Support</Text>
                   <Text style={{ color: T.textMuted, fontSize: 12 }}>
                     Chat with our team
                   </Text>
@@ -1098,7 +1149,7 @@ const Profile = () => {
               >
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
                   <MaterialIcons name="description" size={35} color="#60A5FA" />
-                  <Text style={{ fontWeight: "600", color: T.text }}>Legal</Text>
+                  <Text style={sideHeading(T.text)}>Legal</Text>
                 </View>
                 <Ionicons
                   name={isLegalExpanded ? "chevron-up" : "chevron-forward"}
@@ -1138,13 +1189,10 @@ const Profile = () => {
             <View style={{ marginTop: 20 }}>
               <Text
                 style={{
-                  fontSize: 11,
-                  fontWeight: "700",
-                  color: T.textDim,
-                  letterSpacing: 0.8,
-                  textTransform: "uppercase",
-                  marginBottom: 8,
+                  ...sideHeading(T.text, 20),
+                  marginBottom: 10,
                   marginLeft: 4,
+                  fontFamily: FONT.heading,
                 }}
               >
                 Settings
@@ -1183,9 +1231,7 @@ const Profile = () => {
                       <Ionicons name="moon" size={20} color="#7C3AED" />
                     </View>
                     <View style={{ flex: 1 }}>
-                      <Text style={{ fontWeight: "600", color: T.text, fontSize: 15 }}>
-                        Appearance
-                      </Text>
+                      <Text style={sideHeading(T.text)}>Appearance</Text>
                       <Text style={{ fontSize: 12, color: T.textMuted, marginTop: 1 }}>
                         select your preffered mode
                       </Text>
@@ -1290,9 +1336,7 @@ const Profile = () => {
                       />
                     </View>
                     <View>
-                      <Text style={{ fontWeight: "600", color: T.text, fontSize: 15 }}>
-                        Notifications
-                      </Text>
+                      <Text style={sideHeading(T.text)}>Notifications</Text>
                       <Text style={{ fontSize: 12, color: T.textMuted, marginTop: 1 }}>
                         {notificationsEnabled ? "You will receive app alerts" : "All notifications are muted"}
                       </Text>
@@ -1330,9 +1374,7 @@ const Profile = () => {
                     <Ionicons name="trash-outline" size={20} color={T.dangerText} />
                   </View>
                   <View>
-                    <Text style={{ fontWeight: "600", color: T.dangerText, fontSize: 15 }}>
-                      Delete Account
-                    </Text>
+                    <Text style={sideHeading(T.dangerText)}>Delete Account</Text>
                     <Text style={{ fontSize: 12, color: T.textMuted, marginTop: 1 }}>
                       Permanently remove your account
                     </Text>
@@ -1351,7 +1393,12 @@ const Profile = () => {
                 backgroundColor: signingOut ? (isDark ? "#3F3F46" : "#9CA3AF") : "#22C55E",
               }}
             >
-              <Text style={{ color: "#fff", textAlign: "center", fontWeight: "600" }}>
+              <Text
+                style={{
+                  ...sideHeading("#fff", 16),
+                  textAlign: "center",
+                }}
+              >
                 {signingOut ? "Signing Out..." : "Sign Out"}
               </Text>
             </TouchableOpacity>
@@ -1466,7 +1513,9 @@ const Profile = () => {
               backgroundColor: T.surface,
             }}
           >
-            <Text style={{ fontSize: 20, fontWeight: "700", color: T.text }}>Edit Profile</Text>
+            <Text style={{ ...sideHeading(T.text, 22), fontFamily: FONT.heading }}>
+              Edit Profile
+            </Text>
             <TouchableOpacity onPress={closeEditModal}>
               <Ionicons name="close" size={24} color={T.text} />
             </TouchableOpacity>
@@ -1668,17 +1717,7 @@ const Profile = () => {
                     paddingBottom: 10,
                   }}
                 >
-                  <Text
-                    style={{
-                      fontSize: 13,
-                      fontWeight: "700",
-                      color: T.textDim,
-                      textTransform: "uppercase",
-                      letterSpacing: 0.6,
-                    }}
-                  >
-                    Suggested avatars
-                  </Text>
+                  <Text style={sideHeading(T.textDim, 14)}>Suggested avatars</Text>
                 </View>
 
                 {/* Preset grid */}

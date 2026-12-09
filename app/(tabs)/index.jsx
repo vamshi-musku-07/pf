@@ -1,8 +1,7 @@
-import { Ionicons, MaterialIcons } from "@expo/vector-icons";
+import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import Loading from "@/components/Loading";
 import { SPORTS_LIST, HOME_PICK_SPORT_ICONS, HOME_PICK_SPORT_ICONS_DARK } from "@/constants/sports";
-import { LinearGradient } from "expo-linear-gradient";
 import { showToast } from "@/context/ToastContext";
 import { useVideoPlayer } from "expo-video";
 import { useEffect, useRef, useState, useCallback } from "react";
@@ -28,13 +27,16 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect } from "expo-router";
 import { useInvitations } from "@/hooks/useInvitations";
 import { useBackendAuth } from "@/context/BackendAuthContext";
-import { useHomeScrollY } from "@/context/HomeScrollContext";
 import { useRefresh } from "@/hooks/useRefresh";
 import { acceptInvitationAPI } from "@/services/PlayerApi";
 import { logoRequireMap } from "@/app/team/tabs/helpers";
 import LottieView from "lottie-react-native";
 import HomeUpcomingGamesSection from "@/components/HomeUpcomingGamesSection";
 import HomeTournamentsSection from "@/components/HomeTournamentsSection";
+import HomeHeroCardStack from "@/components/HomeHeroCardStack";
+import HomeScrollingHeader from "@/components/HomeScrollingHeader";
+import HomeHeroTopGradient from "@/components/HomeHeroTopGradient";
+import { HERO_ACCENTS } from "@/constants/homeHeroAccents";
 import { BACK_TO_HOME } from "@/lib/navigationBack";
 import { useAppearance } from "@/context/AppearanceContext";
 import { fonts } from "@/constants/typography";
@@ -50,6 +52,15 @@ const FONT = {
   bodySemi: fonts.semiBold,
   bodyBold: fonts.bold,
 };
+
+/** Lime accents + aside art for section titles (transparent PNGs). */
+const HEADING_ACCENTS = {
+  exploreUnderline: require("../../assets/images/home-heading-accents/underline-explore-bold.png"),
+  sportUnderline: require("../../assets/images/home-heading-accents/underline-sport.png"),
+};
+
+const INVITES_EMPTY_ICON = require("../../assets/images/home-invitations-empty-3d.png");
+const LIME = "#9AEA62";
 
 const HOME_THEME = {
   light: {
@@ -91,39 +102,36 @@ const sportsDark = SPORTS_LIST.map((s) => ({
   ...s,
   icon: HOME_PICK_SPORT_ICONS_DARK[s.name] || HOME_PICK_SPORT_ICONS_DARK.Football,
 }));
-const FEATURE_ACTION_ICONS = {
-  splitBill: require("../../assets/images/feature-split-bill-3d.png"),
-  events: require("../../assets/images/feature-events-3d.png"),
-  courts: require("../../assets/images/feature-courts-3d.png"),
-};
-
+/** Same tile language as Courts “PLAY YOUR GAME” sport cards — one horizontal row. */
+const EXPLORE_CARD = Math.round(width * 0.3);
 const EXPLORE_ACTIONS = [
   {
     key: "splitBill",
     label: "Split Bill",
     pathname: "/tricount",
-    icon: FEATURE_ACTION_ICONS.splitBill,
     hint: "Share expenses with your team",
-    gradientLight: ["#B8F0D4", "#FFFFFF"],
-    gradientDark: ["#1A3A28", "#1C1C1E"],
+    image: require("../../assets/images/explore-card-split-v4.jpg"),
   },
   {
     key: "events",
     label: "Events",
     pathname: "/events",
-    icon: FEATURE_ACTION_ICONS.events,
     hint: "Find and join local sports events",
-    gradientLight: ["#D4C4F7", "#FFFFFF"],
-    gradientDark: ["#2A1B45", "#1C1C1E"],
+    image: require("../../assets/images/explore-card-events-v2.jpg"),
   },
   {
     key: "courts",
     label: "Courts",
     pathname: "/courts",
-    icon: FEATURE_ACTION_ICONS.courts,
     hint: "Find and book nearby sports courts",
-    gradientLight: ["#B7E4FF", "#FFFFFF"],
-    gradientDark: ["#143248", "#1C1C1E"],
+    image: require("../../assets/images/explore-card-courts-v2.jpg"),
+  },
+  {
+    key: "tournament",
+    label: "Tournament",
+    pathname: "/tournament",
+    hint: "Organise and join tournaments",
+    image: require("../../assets/images/explore-card-tournament-v8.jpg"),
   },
 ];
 const buildSportColumns = (list) =>
@@ -131,49 +139,37 @@ const buildSportColumns = (list) =>
     list.slice(index * 2, index * 2 + 2),
   );
 
-const HERO_SLIDES = [
+const HERO_CARDS = [
   {
-    key: "team",
-    title: "Level Up\nYour Play",
-    cta: "Create Your Team",
-    image: require("../../assets/images/home-hero-basketball.jpg"),
+    key: "defy",
+    image: require("../../assets/images/home-hero-level-up-2027.jpg"),
+  },
+  {
+    key: "create-team",
+    image: require("../../assets/images/home-hero-create-team-2027.jpg"),
   },
   {
     key: "courts",
-    title: "Book Your\nCourt",
-    cta: "Book Your Court",
-    image: require("../../assets/images/home-hero-courts.jpg"),
-    imagePosition: "right",
+    image: require("../../assets/images/home-hero-book-courts.jpg"),
   },
   {
-    key: "tournament",
-    title: "Organise a\nTournament",
-    cta: "Get Started",
-    image: require("../../assets/images/tournament-header-arena-3d.jpg"),
-  },
-  {
-    key: "events",
-    title: "Discover\nLocal Events",
-    cta: "Explore Events",
-    image: require("../../assets/images/home-hero-events.jpg"),
-    imagePosition: { right: "0%", top: "50%" },
-  },
-  {
-    key: "split",
-    title: "Split Bills\nWith Ease",
-    cta: "Split a Bill",
-    image: require("../../assets/images/home-hero-split.jpg"),
-    imagePosition: "right",
+    key: "live",
+    image: require("../../assets/images/home-hero-go-live.jpg"),
   },
 ];
 const HERO_CARD_W = width - 32;
+/** Match 1:1 hero art so top/bottom title text isn’t cropped. */
+const HERO_CARD_H = HERO_CARD_W;
+const HERO_STACK_PEEK = 16;
 
 // Decode featured tiles ASAP so the horizontal row feels instant.
 Asset.loadAsync([
   ...sportsLight.map((s) => s.icon),
   ...sportsDark.map((s) => s.icon),
-  ...Object.values(FEATURE_ACTION_ICONS),
-  ...HERO_SLIDES.map((s) => s.image),
+  ...EXPLORE_ACTIONS.map((c) => c.image),
+  ...Object.values(HEADING_ACCENTS),
+  ...HERO_CARDS.map((c) => c.image),
+  INVITES_EMPTY_ICON,
 ]).catch(() => {});
 
 const resolveInvitationLogoSource = (teamLogo) => {
@@ -208,12 +204,20 @@ const S = StyleSheet.create({
   safe: { flex: 1, backgroundColor: "#f8f9fa" },
   scroll: { flex: 1 },
   scrollContent: { paddingBottom: 150 },
+  heroWrap: {
+    paddingHorizontal: 16,
+    paddingTop: 18,
+    backgroundColor: "transparent",
+  },
+  /** Explore + Pick a Sport — transparent so accent wash shows through */
+  upperSections: {
+    paddingHorizontal: 16,
+    backgroundColor: "transparent",
+  },
   container: {
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
     backgroundColor: "#f8f9fa",
     paddingHorizontal: 16,
-    paddingTop: 100,
+    paddingTop: 8,
   },
 
   // Hero card
@@ -244,53 +248,11 @@ const S = StyleSheet.create({
   },
   heroSlide: {
     width: HERO_CARD_W,
-    height: 214,
-    borderRadius: 16,
+    height: HERO_CARD_H,
+    borderRadius: 28,
     overflow: "hidden",
     justifyContent: "center",
     backgroundColor: "#111827",
-  },
-  heroSlideImage: { ...StyleSheet.absoluteFillObject },
-  heroSlideOverlay: { ...StyleSheet.absoluteFillObject },
-  heroSlideContent: { padding: 20 },
-  heroCtaPill: {
-    marginTop: 16,
-    alignSelf: "flex-start",
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 8,
-    paddingLeft: 16,
-    paddingRight: 6,
-    paddingVertical: 6,
-    borderRadius: 999,
-    backgroundColor: "#9AEA62",
-  },
-  heroDots: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 12,
-    flexDirection: "row",
-    justifyContent: "center",
-    alignItems: "center",
-    gap: 6,
-  },
-  heroDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: "rgba(255,255,255,0.5)",
-  },
-  heroDotActive: {
-    width: 18,
-    backgroundColor: "#FFFFFF",
-  },
-  heroTitle: {
-    color: "#f3f4f6",
-    textTransform: "uppercase",
-    fontFamily: FONT.heading,
-    fontSize: 30,
   },
   heroCtaRow: {
     marginTop: 28,
@@ -324,7 +286,7 @@ const S = StyleSheet.create({
   heroLottie: { position: "absolute", right: -56, bottom: -28 },
 
   // Sport card
-  sportsSection: { paddingTop: 28, paddingBottom: 16 },
+  sportsSection: { paddingTop: 22, paddingBottom: 16 },
   sportsHeadingRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -342,6 +304,66 @@ const S = StyleSheet.create({
     letterSpacing: 1.4,
     color: "#64748B",
     textTransform: "uppercase",
+  },
+  sectionHeading: {
+    marginBottom: 14,
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    gap: 12,
+  },
+  sectionHeadingMain: {
+    flex: 1,
+    minWidth: 0,
+    paddingRight: 4,
+  },
+  sectionHeadingTitleBlock: {
+    alignSelf: "flex-start",
+  },
+  sectionHeadingTitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  sectionHeadingTitleAccessory: {
+    marginTop: -2,
+  },
+  sectionHeadingTitle: {
+    fontSize: 22,
+    fontFamily: FONT.heading,
+    letterSpacing: 0.2,
+    lineHeight: 28,
+  },
+  sectionHeadingUnderline: {
+    height: 16,
+    marginTop: 2,
+    marginLeft: 0,
+  },
+  sectionHeadingRule: {
+    width: 28,
+    height: 3,
+    borderRadius: 999,
+    backgroundColor: "#9AEA62",
+    marginTop: 8,
+  },
+  sectionHeadingSubtitle: {
+    marginTop: 6,
+    fontSize: 13,
+    fontFamily: FONT.bodySemi,
+    lineHeight: 18,
+  },
+  sectionHeadingRight: {
+    paddingTop: 0,
+  },
+  sectionHeadingPill: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  sectionHeadingPillText: {
+    fontSize: 12,
+    fontFamily: FONT.bodySemi,
   },
   sportsFadeWrapper: { position: "relative" },
   sportsFadeEdge: {
@@ -419,8 +441,60 @@ const S = StyleSheet.create({
     backgroundColor: "#ffffff",
   },
   viewAllText: { color: "#374151", fontFamily: FONT.bodySemi, fontSize: 12 },
-  emptyInvite: { alignItems: "center", paddingVertical: 24 },
-  emptyInviteText: { color: "#9ca3af", fontSize: 20, fontFamily: FONT.bodySemi },
+  emptyInvite: {
+    alignItems: "center",
+    justifyContent: "center",
+    paddingTop: 22,
+    paddingBottom: 20,
+    paddingHorizontal: 20,
+    borderRadius: 20,
+    borderWidth: 1,
+  },
+  emptyInviteArt: {
+    width: 108,
+    height: 108,
+    marginBottom: 4,
+  },
+  emptyInviteEyebrow: {
+    marginTop: 4,
+    fontSize: 11,
+    letterSpacing: 1.3,
+    fontFamily: FONT.bodySemi,
+    textTransform: "uppercase",
+  },
+  emptyInviteTitle: {
+    marginTop: 4,
+    fontSize: 22,
+    lineHeight: 28,
+    fontFamily: FONT.heading,
+    letterSpacing: 0.2,
+    textAlign: "center",
+  },
+  emptyInviteBody: {
+    marginTop: 8,
+    fontSize: 13,
+    lineHeight: 19,
+    fontFamily: FONT.body,
+    textAlign: "center",
+    maxWidth: 280,
+  },
+  emptyInviteBtn: {
+    marginTop: 16,
+    backgroundColor: LIME,
+    borderRadius: 14,
+    paddingVertical: 12,
+    paddingHorizontal: 18,
+    minWidth: 180,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+  },
+  emptyInviteBtnText: {
+    fontFamily: FONT.bodyBold,
+    fontSize: 14,
+    color: "#111827",
+  },
 
   // Invitation card
   inviteCard: {
@@ -510,52 +584,68 @@ const S = StyleSheet.create({
   },
   inviteActionText: { color: "#ffffff", fontFamily: FONT.bodyBold, fontSize: 12 },
 
-  // Explore category grid (grocery-card style)
+  // Explore — Courts “PLAY YOUR GAME” card style (one scrolling row)
   featureSection: { paddingTop: 18, paddingBottom: 4 },
   exploreRow: {
-    flexDirection: "row",
-    gap: 12,
+    gap: 10,
+    paddingRight: 8,
   },
-  exploreCard: {
-    flex: 1,
-    aspectRatio: 1.12,
-    borderRadius: 16,
+  exploreSportCard: {
+    width: EXPLORE_CARD,
+    height: EXPLORE_CARD,
+    borderRadius: 18,
     overflow: "hidden",
-    backgroundColor: "#FFFFFF",
-    shadowColor: "#94A3B8",
-    shadowOpacity: 0.28,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 3,
+    backgroundColor: "#111111",
   },
-  exploreCardGradient: {
-    ...StyleSheet.absoluteFillObject,
-  },
-  exploreCardInner: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingTop: 8,
-    paddingBottom: 8,
-    paddingHorizontal: 4,
-  },
-  exploreIconWrap: {
-    flex: 1,
+  exploreSportImage: {
     width: "100%",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  exploreIconImage: {
-    width: "78%",
-    height: "78%",
-  },
-  exploreLabel: {
-    fontSize: 12,
-    fontFamily: FONT.bodyBold,
-    textAlign: "center",
-    marginTop: 2,
+    height: "100%",
   },
 });
+
+/**
+ * Home section title — left stack + optional right action (same rhythm as Invitations).
+ */
+function HomeSectionHeading({
+  label,
+  subtitle,
+  underline,
+  underlineWidth = 64,
+  titleColor,
+  subtitleColor,
+  titleAccessory,
+  right,
+}) {
+  return (
+    <View style={S.sectionHeading}>
+      <View style={S.sectionHeadingMain}>
+        <View style={S.sectionHeadingTitleBlock}>
+          <View style={S.sectionHeadingTitleRow}>
+            <Text style={[S.sectionHeadingTitle, { color: titleColor }]}>{label}</Text>
+            {titleAccessory ? (
+              <View style={S.sectionHeadingTitleAccessory}>{titleAccessory}</View>
+            ) : null}
+          </View>
+          {underline ? (
+            <ExpoImage
+              source={underline}
+              style={[S.sectionHeadingUnderline, { width: underlineWidth }]}
+              contentFit="contain"
+              cachePolicy="memory-disk"
+              transition={0}
+            />
+          ) : (
+            <View style={S.sectionHeadingRule} />
+          )}
+        </View>
+        {subtitle ? (
+          <Text style={[S.sectionHeadingSubtitle, { color: subtitleColor }]}>{subtitle}</Text>
+        ) : null}
+      </View>
+      {right ? <View style={S.sectionHeadingRight}>{right}</View> : null}
+    </View>
+  );
+}
 
 // ─── Invitations skeleton ────────────────────────────────────────────────────
 function InvitationsSkeleton() {
@@ -602,7 +692,6 @@ const Index = () => {
   const { isDark } = useAppearance();
   const T = isDark ? HOME_THEME.dark : HOME_THEME.light;
   const sportColumns = buildSportColumns(isDark ? sportsDark : sportsLight);
-  const homeScrollY = useHomeScrollY();
   const { invitations, isLoading: invitationsLoading, fetchInvitations } = useInvitations();
   const upcomingRefreshRef = useRef(null);
   const handleUpcomingReady = useCallback(({ refresh }) => {
@@ -739,79 +828,6 @@ const Index = () => {
       router.push({ pathname: "/(tabs)/CreateTeam", params: { sport: sportName } });
     },
     [router],
-  );
-
-  const heroRef = useRef(null);
-  const [heroIndex, setHeroIndex] = useState(0);
-
-  const handleHeroPress = useCallback(
-    (key) => {
-      if (key === "team") goToCreateTeam();
-      else if (key === "courts")
-        router.push({ pathname: "/courts", params: { backTo: BACK_TO_HOME } });
-      else if (key === "tournament")
-        router.push({ pathname: "/tournament", params: { backTo: BACK_TO_HOME } });
-      else if (key === "split")
-        router.push({ pathname: "/tricount", params: { backTo: BACK_TO_HOME } });
-      else router.push({ pathname: "/events", params: { backTo: BACK_TO_HOME } });
-    },
-    [goToCreateTeam, router],
-  );
-
-  useEffect(() => {
-    const id = setInterval(() => {
-      setHeroIndex((prev) => {
-        const next = (prev + 1) % HERO_SLIDES.length;
-        heroRef.current?.scrollToOffset({ offset: next * HERO_CARD_W, animated: true });
-        return next;
-      });
-    }, 4000);
-    return () => clearInterval(id);
-  }, []);
-
-  const renderHeroSlide = useCallback(
-    ({ item }) => (
-      <TouchableOpacity
-        activeOpacity={0.9}
-        onPress={() => handleHeroPress(item.key)}
-        style={[
-          S.heroSlide,
-          {
-            borderWidth: isDark ? 1 : 0,
-            borderColor: isDark ? "#2A2A2E" : "transparent",
-            backgroundColor: isDark ? "#111827" : "#0B1220",
-          },
-        ]}
-        accessibilityRole="button"
-        accessibilityLabel={item.cta}
-      >
-        <ExpoImage
-          source={item.image}
-          style={S.heroSlideImage}
-          contentFit="cover"
-          contentPosition={item.imagePosition || "center"}
-          cachePolicy="memory-disk"
-          recyclingKey={`hero-${item.key}`}
-          transition={0}
-        />
-        <LinearGradient
-          colors={["rgba(10,14,25,0.88)", "rgba(10,14,25,0.35)", "rgba(10,14,25,0.15)"]}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 0 }}
-          style={S.heroSlideOverlay}
-        />
-        <View style={S.heroSlideContent}>
-          <Text style={S.heroTitle}>{item.title}</Text>
-          <View style={S.heroCtaPill}>
-            <Text style={S.heroCtaText}>{item.cta}</Text>
-            <View style={S.heroCtaBtn}>
-              <MaterialIcons name="arrow-outward" size={18} color="white" />
-            </View>
-          </View>
-        </View>
-      </TouchableOpacity>
-    ),
-    [handleHeroPress, isDark],
   );
 
   const animStyle = {
@@ -991,24 +1007,17 @@ const Index = () => {
   if (loading) return <Loading />;
 
   return (
-    <SafeAreaView style={[S.safe, { backgroundColor: T.bg }]} edges={["top"]}>
+    <SafeAreaView style={[S.safe, { backgroundColor: "transparent" }]} edges={[]}>
       <StatusBar
+        translucent
         barStyle={isDark ? "light-content" : "dark-content"}
-        backgroundColor={T.bg}
+        backgroundColor="transparent"
       />
       <Animated.ScrollView
-        style={S.scroll}
-        contentContainerStyle={S.scrollContent}
+        style={[S.scroll, { backgroundColor: "transparent" }]}
+        contentContainerStyle={[S.scrollContent, { backgroundColor: "transparent" }]}
         showsVerticalScrollIndicator={false}
         scrollEventThrottle={16}
-        onScroll={
-          homeScrollY
-            ? Animated.event(
-                [{ nativeEvent: { contentOffset: { y: homeScrollY } } }],
-                { useNativeDriver: true },
-              )
-            : undefined
-        }
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -1018,54 +1027,37 @@ const Index = () => {
           />
         }
       >
-        <View style={[S.container, { backgroundColor: T.bg }]}>
-
-          
-
-
- 
-          {/* Hero Carousel */}
-          <View>
-            <FlatList
-              key={`hero-carousel-${isDark ? "d" : "l"}`}
-              ref={heroRef}
-              data={HERO_SLIDES}
-              keyExtractor={(item) => item.key}
-              renderItem={renderHeroSlide}
-              extraData={isDark}
-              horizontal
-              pagingEnabled
-              showsHorizontalScrollIndicator={false}
-              onMomentumScrollEnd={(e) =>
-                setHeroIndex(Math.round(e.nativeEvent.contentOffset.x / HERO_CARD_W))
-              }
-              getItemLayout={(_, index) => ({
-                length: HERO_CARD_W,
-                offset: HERO_CARD_W * index,
-                index,
-              })}
+        <View style={{ position: "relative", backgroundColor: "transparent" }}>
+          <HomeHeroTopGradient accents={HERO_ACCENTS} isDark={isDark} />
+          <HomeScrollingHeader />
+          {/* Hero sits on the accent wash — no opaque page bg behind it */}
+          <View style={S.heroWrap}>
+            <HomeHeroCardStack
+              cards={HERO_CARDS}
+              width={HERO_CARD_W}
+              height={HERO_CARD_H}
+              peek={HERO_STACK_PEEK}
+              isDark={isDark}
+              onFrontPress={goToCreateTeam}
             />
-            <View style={S.heroDots}>
-              {HERO_SLIDES.map((slide, i) => (
-                <View
-                  key={slide.key}
-                  style={[S.heroDot, i === heroIndex && S.heroDotActive]}
-                />
-              ))}
-            </View>
           </View>
 
-
-
+          <View style={S.upperSections}>
           {/* Explore */}
           <View className="mb-3" style={S.featureSection}>
-            <View style={S.sportsHeadingRow}>
-              <View style={[S.sportsHeadingLine, { backgroundColor: T.headingLine }]} />
-              <Text style={[S.sportsHeadingText, { color: T.textDim }]}>Explore</Text>
-              <View style={[S.sportsHeadingLine, { backgroundColor: T.headingLine }]} />
-            </View>
+            <HomeSectionHeading
+              label="Explore"
+              underline={HEADING_ACCENTS.exploreUnderline}
+              underlineWidth={86}
+              titleColor={T.text}
+              subtitleColor={T.textMuted}
+            />
 
-            <View style={S.exploreRow}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={S.exploreRow}
+            >
               {EXPLORE_ACTIONS.map((action) => (
                 <TouchableOpacity
                   key={action.key}
@@ -1075,42 +1067,23 @@ const Index = () => {
                       params: { backTo: BACK_TO_HOME },
                     })
                   }
-                  activeOpacity={0.82}
-                  style={[
-                    S.exploreCard,
-                    isDark && {
-                      backgroundColor: T.exploreCardEnd,
-                      shadowColor: "#000",
-                      shadowOpacity: 0.35,
-                    },
-                  ]}
+                  activeOpacity={0.9}
+                  style={S.exploreSportCard}
                   accessibilityLabel={action.label}
                   accessibilityRole="button"
                   accessibilityHint={action.hint}
                 >
-                  <LinearGradient
-                    colors={isDark ? action.gradientDark : action.gradientLight}
-                    start={{ x: 0.5, y: 0 }}
-                    end={{ x: 0.5, y: 1 }}
-                    style={S.exploreCardGradient}
+                  <ExpoImage
+                    source={action.image}
+                    style={S.exploreSportImage}
+                    contentFit="cover"
+                    cachePolicy="memory-disk"
+                    recyclingKey={`explore-play-${action.key}`}
+                    transition={0}
                   />
-                  <View style={S.exploreCardInner}>
-                    <View style={S.exploreIconWrap}>
-                      <ExpoImage
-                        source={action.icon}
-                        style={S.exploreIconImage}
-                        contentFit="contain"
-                        cachePolicy="memory-disk"
-                        transition={0}
-                      />
-                    </View>
-                    <Text style={[S.exploreLabel, { color: T.featureTitle }]} numberOfLines={1}>
-                      {action.label}
-                    </Text>
-                  </View>
                 </TouchableOpacity>
               ))}
-            </View>
+            </ScrollView>
           </View>
 
    
@@ -1118,11 +1091,14 @@ const Index = () => {
 
           {/* Featured Games */}
           <View style={S.sportsSection}>
-            <View style={S.sportsHeadingRow}>
-              <View style={[S.sportsHeadingLine, { backgroundColor: T.headingLine }]} />
-              <Text style={[S.sportsHeadingText, { color: T.textDim }]}>Pick a Sport</Text>
-              <View style={[S.sportsHeadingLine, { backgroundColor: T.headingLine }]} />
-            </View>
+            <HomeSectionHeading
+              label="Pick a Sport"
+              subtitle="Start a team in your game"
+              underline={HEADING_ACCENTS.sportUnderline}
+              underlineWidth={72}
+              titleColor={T.text}
+              subtitleColor={T.textMuted}
+            />
 
             <View style={S.sportsFadeWrapper}>
               <FlatList
@@ -1142,14 +1118,9 @@ const Index = () => {
               />
             </View>
           </View>
+          </View>
 
-
-
-          
-
-
-
-
+          <View style={[S.container, { backgroundColor: T.bg }]}>
           <HomeUpcomingGamesSection
             isSignedIn={isSignedIn}
             onReady={handleUpcomingReady}
@@ -1164,7 +1135,9 @@ const Index = () => {
           <View style={S.inviteSection}>
             <View style={S.inviteHeader}>
               <View>
-                <Text style={{ color: T.text, fontFamily: FONT.heading, fontSize: 20 }}>Invitations</Text>
+                <Text style={{ color: T.text, fontFamily: FONT.heading, fontSize: 20 }}>
+                  Invitations
+                </Text>
                 <Text style={[S.inviteSubtitle, { color: T.inviteSubtitle }]}>
                   {invitationCards.filter((i) => !i.isAccepted).length > 0
                     ? `You have ${invitationCards.filter((i) => !i.isAccepted).length} pending invitation${invitationCards.filter((i) => !i.isAccepted).length === 1 ? "" : "s"}`
@@ -1198,17 +1171,41 @@ const Index = () => {
                 ))}
               </View>
             ) : (
-              <View style={S.emptyInvite}>
-                <Text style={[S.emptyInviteText, { color: T.emptyInvite }]}>No invitations yet</Text>
+              <View
+                style={[
+                  S.emptyInvite,
+                  {
+                    backgroundColor: isDark ? T.surface : "#FFFFFF",
+                    borderColor: isDark ? T.border : "#E8EBE4",
+                  },
+                ]}
+              >
+                <ExpoImage
+                  source={INVITES_EMPTY_ICON}
+                  style={S.emptyInviteArt}
+                  contentFit="contain"
+                  cachePolicy="memory-disk"
+                  transition={0}
+                />
+                <Text style={[S.emptyInviteEyebrow, { color: T.textMuted }]}>INBOX</Text>
+                <Text style={[S.emptyInviteTitle, { color: T.text }]}>
+                  No invitations yet
+                </Text>
+                <Text style={[S.emptyInviteBody, { color: T.textDim }]}>
+                  When a coach invites you to a team, it will land here ready to accept.
+                </Text>
+                <TouchableOpacity
+                  onPress={() => router.push("/(tabs)/invitations")}
+                  style={S.emptyInviteBtn}
+                  activeOpacity={0.85}
+                >
+                  <Ionicons name="mail-open-outline" size={16} color="#111827" />
+                  <Text style={S.emptyInviteBtnText}>Open invitations</Text>
+                </TouchableOpacity>
               </View>
             )}
           </View>
-
-
-
-
-    
-
+          </View>
         </View>
       </Animated.ScrollView>
     </SafeAreaView>

@@ -17,11 +17,14 @@ import {
   Pressable,
   RefreshControl,
   StatusBar,
+  StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
   View,
 } from "react-native";
+import { Image as ExpoImage } from "expo-image";
+import { Swipeable } from "react-native-gesture-handler";
 import { useAppearance } from "@/context/AppearanceContext";
 import { getAppTheme } from "@/constants/appearanceTheme";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -29,62 +32,249 @@ import { useFocusEffect, useRouter } from "expo-router";
 import { useBackendAuth } from "@/context/BackendAuthContext";
 import { getTeamsAPI, deleteTeamAPI } from "@/services/TeamApi";
 import { getUserInvitationsAPI } from "@/services/PlayerApi";
+import { fonts } from "@/constants/typography";
 
 const PAGE_LIMIT = 10;
+const LIME = "#9AEA62";
+const TEAMS_EMPTY_ICON = require("../../assets/images/team-empty-members-3d.png");
+
+const FONT = {
+  heading: fonts.oswaldBold,
+  body: fonts.regular,
+  bodyMedium: fonts.medium,
+  bodySemi: fonts.semiBold,
+  bodyBold: fonts.bold,
+};
 
 const sportIcons = CREATE_TEAM_SPORT_ICONS;
 const defaultIcon = CREATE_TEAM_SPORT_ICONS.Football;
 
-const TeamCard = ({ team, onLongPress, onPress, T, isDark }) => {
+const TeamCard = ({ team, onPress, onLongPress, onEdit, onDelete, canSwipe, T, isDark }) => {
   const scale = useRef(new Animated.Value(1)).current;
+  const swipeRef = useRef(null);
   const icon = sportIcons[team.sport] || defaultIcon;
-  const teamMetaLine = [team.sport, team.teamType || "Team", team.ageGroup]
-    .filter(Boolean)
-    .join(" • ");
+  const metaBits = [team.sport, team.teamType || "Team", team.ageGroup].filter(Boolean);
 
-  return (
+  const closeSwipe = () => swipeRef.current?.close?.();
+
+  const renderRightActions = () => (
+    <View style={S.swipeActions}>
+      <TouchableOpacity
+        style={S.swipeEdit}
+        activeOpacity={0.85}
+        onPress={() => {
+          closeSwipe();
+          onEdit?.(team);
+        }}
+        accessibilityLabel="Edit team"
+        accessibilityRole="button"
+      >
+        <Ionicons name="create-outline" size={20} color="#FFFFFF" />
+        <Text style={S.swipeActionText}>Edit</Text>
+      </TouchableOpacity>
+      <TouchableOpacity
+        style={S.swipeDelete}
+        activeOpacity={0.85}
+        onPress={() => {
+          closeSwipe();
+          onDelete?.(team);
+        }}
+        accessibilityLabel="Delete team"
+        accessibilityRole="button"
+      >
+        <Ionicons name="trash-outline" size={20} color="#FFFFFF" />
+        <Text style={S.swipeActionText}>Delete</Text>
+      </TouchableOpacity>
+    </View>
+  );
+
+  const card = (
     <Animated.View style={{ transform: [{ scale }] }}>
       <TouchableOpacity
-        activeOpacity={0.85}
+        activeOpacity={0.88}
         onPress={() => onPress(team)}
-        onPressIn={() => Animated.spring(scale, { toValue: 0.97, useNativeDriver: true, speed: 50 }).start()}
-        onPressOut={() => Animated.spring(scale, { toValue: 1, useNativeDriver: true, speed: 20 }).start()}
+        onPressIn={() =>
+          Animated.spring(scale, { toValue: 0.98, useNativeDriver: true, speed: 50 }).start()
+        }
+        onPressOut={() =>
+          Animated.spring(scale, { toValue: 1, useNativeDriver: true, speed: 20 }).start()
+        }
         onLongPress={onLongPress ? () => onLongPress(team) : undefined}
         delayLongPress={350}
-        style={{
-          padding: 16,
-          borderRadius: 12,
-          backgroundColor: T.surface,
-          flexDirection: "row",
-          alignItems: "center",
-          gap: 16,
-          width: "100%",
-          ...(isDark && { borderWidth: 1, borderColor: T.border }),
-        }}
+        style={[
+          S.card,
+          {
+            backgroundColor: T.surface,
+            borderColor: isDark ? T.border : "#ECEEF2",
+            shadowOpacity: isDark ? 0 : 0.06,
+            elevation: isDark ? 0 : 2,
+          },
+        ]}
         accessibilityLabel={`${team.teamName}, ${team.sport} team`}
         accessibilityRole="button"
-        accessibilityHint="Opens team dashboard"
+        accessibilityHint={
+          canSwipe
+            ? "Opens team dashboard. Swipe left for edit and delete"
+            : "Opens team dashboard"
+        }
       >
-        <View style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: isDark ? T.surfaceAlt : "#000", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
-          <Image source={icon} style={{ width: 48, height: 48 }} resizeMode="contain" />
+        <View
+          style={[
+            S.cardIcon,
+            { backgroundColor: isDark ? T.surfaceAlt : "#111827" },
+          ]}
+        >
+          <Image source={icon} style={S.cardIconImg} resizeMode="contain" />
         </View>
-        <View style={{ flex: 1 }}>
-          <Text style={{ fontWeight: "700", fontSize: 17, textTransform: "uppercase", color: T.text }}>{team.teamName}</Text>
-          {teamMetaLine ? (
-            <Text style={{ fontWeight: "600", color: T.textDim }}>{teamMetaLine}</Text>
+
+        <View style={S.cardBody}>
+          <Text style={[S.cardTitle, { color: T.textDim }]} numberOfLines={1}>
+            {team.teamName}
+          </Text>
+          {metaBits.length ? (
+            <View style={S.metaRow}>
+              {metaBits.map((bit, i) => (
+                <View key={`${bit}-${i}`} style={S.metaChip}>
+                  {i > 0 ? (
+                    <Text style={[S.metaDot, { color: T.textMuted }]}>·</Text>
+                  ) : null}
+                  <Text style={[S.metaText, { color: T.textDim }]} numberOfLines={1}>
+                    {bit}
+                  </Text>
+                </View>
+              ))}
+            </View>
           ) : null}
-          <MarqueeText
-            style={{ color: T.textMuted, fontSize: 14 }}
-            containerStyle={{ flex: 1 }}
-          >
-            {team.location}
-          </MarqueeText>
+          {team.location ? (
+            <View style={S.locationRow}>
+              <Ionicons name="location-outline" size={13} color={T.textMuted} />
+              <MarqueeText
+                style={[S.locationText, { color: T.textMuted }]}
+                containerStyle={{ flex: 1 }}
+              >
+                {team.location}
+              </MarqueeText>
+            </View>
+          ) : null}
         </View>
-        <Ionicons name="chevron-forward" size={22} color={T.iconMuted} />
+
+        <View style={[S.cardChevron, { backgroundColor: isDark ? T.surfaceAlt : "#F3F4F6" }]}>
+          <Ionicons name="chevron-forward" size={16} color={T.iconMuted} />
+        </View>
       </TouchableOpacity>
     </Animated.View>
   );
+
+  if (!canSwipe) return card;
+
+  return (
+    <Swipeable
+      ref={swipeRef}
+      renderRightActions={renderRightActions}
+      overshootRight={false}
+      friction={2}
+      rightThreshold={40}
+    >
+      {card}
+    </Swipeable>
+  );
 };
+
+function TeamsEmptyState({
+  search,
+  teamMode,
+  isSignedIn,
+  T,
+  isDark,
+  onCreate,
+  onInvites,
+  onClearSearch,
+}) {
+  if (!isSignedIn) {
+    return (
+      <View style={[S.emptyCard, { backgroundColor: T.surface, borderColor: T.border }]}>
+        <View style={[S.emptyIconBadge, { backgroundColor: "rgba(154,234,98,0.16)" }]}>
+          <Ionicons name="lock-closed-outline" size={24} color={LIME} />
+        </View>
+        <Text style={[S.emptyTitle, { color: T.text }]}>Sign in to manage teams</Text>
+        <Text style={[S.emptyBody, { color: T.textDim }]}>
+          Your owned and joined teams will appear here once you’re signed in.
+        </Text>
+      </View>
+    );
+  }
+
+  if (search) {
+    return (
+      <View style={[S.emptyCard, { backgroundColor: T.surface, borderColor: T.border }]}>
+        <View style={[S.emptyIconBadge, { backgroundColor: isDark ? T.surfaceAlt : "#F3F4F6" }]}>
+          <Ionicons name="search-outline" size={24} color={T.iconMuted} />
+        </View>
+        <Text style={[S.emptyTitle, { color: T.text }]}>No matches</Text>
+        <Text style={[S.emptyBody, { color: T.textDim }]}>
+          Nothing turned up for “{search}”. Try another name, sport, or location.
+        </Text>
+        <TouchableOpacity
+          onPress={onClearSearch}
+          style={[S.emptySecondaryBtn, { borderColor: T.border }]}
+          activeOpacity={0.85}
+        >
+          <Text style={[S.emptySecondaryText, { color: T.text }]}>Clear search</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
+
+  const isJoined = teamMode === "joined";
+
+  return (
+    <View style={[S.emptyCard, { backgroundColor: T.surface, borderColor: T.border }]}>
+      <ExpoImage
+        source={TEAMS_EMPTY_ICON}
+        style={S.emptyArt}
+        contentFit="contain"
+        cachePolicy="memory-disk"
+        transition={0}
+      />
+      <Text style={[S.emptyEyebrow, { color: T.textMuted }]}>
+        {isJoined ? "JOINED TEAMS" : "YOUR TEAMS"}
+      </Text>
+      <Text style={[S.emptyTitle, { color: T.text }]}>
+        {isJoined ? "You haven’t joined a team" : "Build your first team"}
+      </Text>
+      <Text style={[S.emptyBody, { color: T.textDim }]}>
+        {isJoined
+          ? "Accept an invitation and your squads will land here."
+          : "Create a team to schedule games, invite players, and keep match day organised."}
+      </Text>
+      <TouchableOpacity
+        onPress={isJoined ? onInvites : onCreate}
+        style={S.emptyPrimaryBtn}
+        activeOpacity={0.85}
+      >
+        <Ionicons
+          name={isJoined ? "mail-outline" : "add"}
+          size={17}
+          color="#111827"
+        />
+        <Text style={S.emptyPrimaryText}>
+          {isJoined ? "Check invitations" : "Create a team"}
+        </Text>
+      </TouchableOpacity>
+      {!isJoined ? (
+        <TouchableOpacity
+          onPress={onInvites}
+          style={[S.emptySecondaryBtn, { borderColor: T.border }]}
+          activeOpacity={0.85}
+        >
+          <Text style={[S.emptySecondaryText, { color: T.text }]}>
+            View invitations
+          </Text>
+        </TouchableOpacity>
+      ) : null}
+    </View>
+  );
+}
 
 const Teams = () => {
   const insets = useSafeAreaInsets();
@@ -114,12 +304,13 @@ const Teams = () => {
     const normalizedSearch = searchStr.trim().toLowerCase();
 
     return (invitations || [])
-      .filter((inv) =>
-        inv.isAccepted &&
-        inv.teamId &&
-        inv.isActive !== false &&
-        !inv.isRemoved &&
-        !inv.teamDeleted
+      .filter(
+        (inv) =>
+          inv.isAccepted &&
+          inv.teamId &&
+          inv.isActive !== false &&
+          !inv.isRemoved &&
+          !inv.teamDeleted,
       )
       .map((inv) => ({
         _id: inv.teamId,
@@ -140,50 +331,56 @@ const Teams = () => {
       });
   }, []);
 
-  // Fetch a specific page
-  const fetchPage = useCallback(async (pageNum, searchStr, append = false) => {
-    if (!isSignedIn) return;
-    try {
-      const params = { page: pageNum, limit: PAGE_LIMIT };
-      if (searchStr && searchStr.trim()) params.search = searchStr.trim();
-      const result = await getTeamsAPI(params);
-      const fetched = result.data || result.teams || [];
-      const pagination = result.pagination || {};
-      setHasNextPage(pagination.hasNextPage || false);
-      setTotal(pagination.total || fetched.length);
-      setTeams((prev) => append ? [...prev, ...fetched] : fetched);
-      setPage(pageNum);
-      // Save to cache only for the first page with no search query.
-      // This is what gets shown instantly on the next visit.
-      if (pageNum === 1 && !searchStr) {
-        saveTeamsList(fetched);
+  const fetchPage = useCallback(
+    async (pageNum, searchStr, append = false) => {
+      if (!isSignedIn) return;
+      try {
+        const params = { page: pageNum, limit: PAGE_LIMIT };
+        if (searchStr && searchStr.trim()) params.search = searchStr.trim();
+        const result = await getTeamsAPI(params);
+        const fetched = result.data || result.teams || [];
+        const pagination = result.pagination || {};
+        setHasNextPage(pagination.hasNextPage || false);
+        setTotal(pagination.total || fetched.length);
+        setTeams((prev) => (append ? [...prev, ...fetched] : fetched));
+        setPage(pageNum);
+        if (pageNum === 1 && !searchStr) {
+          saveTeamsList(fetched);
+        }
+      } catch {
+        if (!append) setTeams([]);
       }
-    } catch {
-      if (!append) setTeams([]);
-    }
-  }, [isSignedIn]);
+    },
+    [isSignedIn],
+  );
 
-  const fetchJoinedTeams = useCallback(async (searchStr = "") => {
-    if (!isSignedIn) return;
-    try {
-      const result = await getUserInvitationsAPI();
-      const fetched = mapJoinedTeams(result.data || [], searchStr);
-      setTeams(fetched);
-      setTotal(fetched.length);
-      setHasNextPage(false);
-      setPage(1);
-    } catch {
+  const fetchJoinedTeams = useCallback(
+    async (searchStr = "") => {
+      if (!isSignedIn) return;
+      try {
+        const result = await getUserInvitationsAPI();
+        const fetched = mapJoinedTeams(result.data || [], searchStr);
+        setTeams(fetched);
+        setTotal(fetched.length);
+        setHasNextPage(false);
+        setPage(1);
+      } catch {
+        setTeams([]);
+        setTotal(0);
+        setHasNextPage(false);
+      }
+    },
+    [isSignedIn, mapJoinedTeams],
+  );
+
+  const initialLoad = useCallback(async () => {
+    if (!isSignedIn) {
       setTeams([]);
       setTotal(0);
-      setHasNextPage(false);
+      setLoading(false);
+      return;
     }
-  }, [isSignedIn, mapJoinedTeams]);
 
-  // Initial load & focus refresh
-  const initialLoad = useCallback(async () => {
-    if (!isSignedIn) return;
-
-    // Try to show cached data instantly — user sees real team names right away.
     if (teamMode === "joined") {
       setLoading(true);
       await fetchJoinedTeams(search);
@@ -195,21 +392,20 @@ const Teams = () => {
     if (cached) {
       setTeams(cached);
       setLoading(false);
-      // Silently refresh in background — list updates without any spinner.
       fetchPage(1, search, false);
     } else {
-      // No cache yet (first launch) — show skeleton until data arrives.
       setLoading(true);
       await fetchPage(1, search, false);
       setLoading(false);
     }
   }, [isSignedIn, search, fetchPage, fetchJoinedTeams, teamMode]);
 
-  useFocusEffect(useCallback(() => {
-    initialLoad();
-  }, [initialLoad]));
+  useFocusEffect(
+    useCallback(() => {
+      initialLoad();
+    }, [initialLoad]),
+  );
 
-  // Pull-to-refresh
   const onRefresh = async () => {
     setRefreshing(true);
     if (teamMode === "joined") {
@@ -220,7 +416,6 @@ const Teams = () => {
     setRefreshing(false);
   };
 
-  // Load more (next page)
   const loadMore = async () => {
     if (teamMode === "joined" || loadingMore || !hasNextPage) return;
     setLoadingMore(true);
@@ -228,7 +423,6 @@ const Teams = () => {
     setLoadingMore(false);
   };
 
-  // Debounced search — sends to backend
   const handleSearchChange = (text) => {
     setSearchInput(text);
     if (searchTimer.current) clearTimeout(searchTimer.current);
@@ -244,6 +438,8 @@ const Teams = () => {
     }, 400);
   };
 
+  const clearSearch = () => handleSearchChange("");
+
   const switchTeamMode = async (nextMode) => {
     if (nextMode === teamMode) return;
     setTeamMode(nextMode);
@@ -257,66 +453,80 @@ const Teams = () => {
     setLoading(false);
   };
 
-  const handleTeamPress = useCallback((team) => {
-    router.push({ pathname: `/team/${team._id}`, params: { backTo: "/(tabs)/teams" } });
-  }, [router]);
+  const handleTeamPress = useCallback(
+    (team) => {
+      router.push({ pathname: `/team/${team._id}`, params: { backTo: "/(tabs)/teams" } });
+    },
+    [router],
+  );
 
-  const openMenu = (team) => { setSelectedTeam(team); setMenuVisible(true); };
+  const openMenu = (team) => {
+    setSelectedTeam(team);
+    setMenuVisible(true);
+  };
   const closeMenu = () => setMenuVisible(false);
+
+  const editTeam = useCallback(
+    (team) => {
+      if (!team?._id) return;
+      router.push({
+        pathname: "/(tabs)/CreateTeam",
+        params: { mode: "edit", teamId: team._id },
+      });
+    },
+    [router],
+  );
+
+  const deleteTeam = useCallback((team) => {
+    if (!team?._id) return;
+    Alert.alert(
+      "Delete Team",
+      `Are you sure you want to delete "${team?.teamName}"? This cannot be undone.`,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Delete",
+          style: "destructive",
+          onPress: async () => {
+            setDeleting(true);
+            try {
+              await deleteTeamAPI(team._id);
+              setTeams((prev) => prev.filter((t) => t._id !== team._id));
+              setTotal((prev) => Math.max(0, prev - 1));
+              await removeTeamFromCache(team._id);
+              await clearUpcomingCache();
+            } catch (err) {
+              showToast(err?.response?.data?.message || "Failed to delete team", "error");
+            } finally {
+              setDeleting(false);
+            }
+          },
+        },
+      ],
+    );
+  }, []);
 
   const handleUpdatePress = () => {
     const team = selectedTeam;
     closeMenu();
     setSelectedTeam(null);
-
     if (!team?._id) return;
-
-    setTimeout(() => {
-      router.push({
-        pathname: "/(tabs)/CreateTeam",
-        params: { mode: "edit", teamId: team._id },
-      });
-    }, 120);
+    setTimeout(() => editTeam(team), 120);
   };
 
   const handleDeletePress = () => {
     const team = selectedTeam;
     closeMenu();
     setTimeout(() => {
-      Alert.alert(
-        "Delete Team",
-        `Are you sure you want to delete "${team?.teamName}"? This cannot be undone.`,
-        [
-          { text: "Cancel", style: "cancel", onPress: () => setSelectedTeam(null) },
-          {
-            text: "Delete",
-            style: "destructive",
-            onPress: async () => {
-              if (!team?._id) return;
-              setDeleting(true);
-              try {
-                await deleteTeamAPI(team._id);
-                setTeams((prev) => prev.filter((t) => t._id !== team._id));
-                setTotal((prev) => Math.max(0, prev - 1));
-                await removeTeamFromCache(team._id);
-                await clearUpcomingCache();
-              } catch (err) {
-                showToast(err?.response?.data?.message || "Failed to delete team", "error");
-              } finally {
-                setDeleting(false);
-                setSelectedTeam(null);
-              }
-            },
-          },
-        ]
-      );
+      setSelectedTeam(null);
+      deleteTeam(team);
     }, 300);
   };
 
   const renderFooter = () => {
     if (loadingMore) {
       return (
-        <View style={{ paddingVertical: 16, alignItems: "center" }}>
+        <View style={S.footerLoader}>
           <ActivityIndicator color={T.text} />
         </View>
       );
@@ -325,98 +535,125 @@ const Teams = () => {
       return (
         <TouchableOpacity
           onPress={loadMore}
-          style={{
-            marginTop: 8,
-            marginBottom: 16,
-            backgroundColor: T.surface,
-            borderRadius: 12,
-            paddingVertical: 13,
-            alignItems: "center",
-            borderWidth: 1,
-            borderColor: T.border,
-          }}
+          style={[S.loadMoreBtn, { backgroundColor: T.surface, borderColor: T.border }]}
+          activeOpacity={0.85}
         >
-          <Text style={{ color: T.text, fontWeight: "700", fontSize: 14 }}>Load More</Text>
+          <Text style={[S.loadMoreText, { color: T.text }]}>Load more</Text>
         </TouchableOpacity>
       );
     }
-    return <View style={{ height: 150 }} />;
+    return <View style={{ height: 140 }} />;
   };
 
   return (
-    <View style={{ backgroundColor: T.bg, flex: 1, paddingTop: 40, padding: 20 }}>
+    <View style={[S.screen, { backgroundColor: T.bg, paddingTop: insets.top + 8 }]}>
       <StatusBar barStyle={T.statusBar} />
-      {/* Search Bar */}
-      <View style={{ marginBottom: 16, flexDirection: "row", alignItems: "center", gap: 12 }}>
-        <View style={{
-          flex: 1,
-          flexDirection: "row",
-          alignItems: "center",
-          backgroundColor: T.inputBg,
-          borderRadius: 16,
-          paddingHorizontal: 16,
-          height: 56,
-          borderWidth: 1,
-          borderColor: T.inputBorder,
-        }}>
-          <Ionicons name="search" size={20} color={T.iconMuted} />
+
+      <View style={S.header}>
+        <View style={{ flex: 1 }}>
+          <Text style={[S.headerTitle, { color: T.text }]}>Teams</Text>
+          <Text style={[S.headerSubtitle, { color: T.textDim }]}>
+            Manage squads you own or have joined
+          </Text>
+        </View>
+        <TouchableOpacity
+          onPress={() =>
+            router.push({ pathname: "/(tabs)/CreateTeam", params: { backTo: "/(tabs)/teams" } })
+          }
+          style={S.createFab}
+          activeOpacity={0.85}
+          accessibilityLabel="Create a team"
+        >
+          <Ionicons name="add" size={22} color="#111827" />
+        </TouchableOpacity>
+      </View>
+
+      <View style={S.toolbar}>
+        <View
+          style={[
+            S.searchBar,
+            { backgroundColor: T.inputBg, borderColor: T.inputBorder },
+          ]}
+        >
+          <Ionicons name="search" size={18} color={T.iconMuted} />
           <TextInput
-            style={{ flex: 1, marginLeft: 12, color: T.text, fontWeight: "500" }}
-            placeholder="Search teams..."
+            style={[S.searchInput, { color: T.text }]}
+            placeholder="Search by name or sport"
             placeholderTextColor={T.textMuted}
             value={searchInput}
             onChangeText={handleSearchChange}
           />
-          {searchInput.length > 0 && (
-            <TouchableOpacity onPress={() => handleSearchChange("")}>
-              <Ionicons name="close-circle" size={20} color={T.iconMuted} />
+          {searchInput.length > 0 ? (
+            <TouchableOpacity onPress={clearSearch} hitSlop={10}>
+              <Ionicons name="close-circle" size={18} color={T.iconMuted} />
             </TouchableOpacity>
-          )}
+          ) : null}
         </View>
         <TouchableOpacity
-          onPress={() => router.push({ pathname: "/tournament", params: { backTo: "/(tabs)/teams" } })}
-          style={{ width: 56, height: 56, borderRadius: 18, backgroundColor: "#081126", alignItems: "center", justifyContent: "center" }}
+          onPress={() =>
+            router.push({ pathname: "/tournament", params: { backTo: "/(tabs)/teams" } })
+          }
+          style={[
+            S.trophyBtn,
+            {
+              backgroundColor: isDark ? "#111827" : "#111827",
+              borderColor: isDark ? "#2A2A2E" : "#111827",
+            },
+          ]}
           accessibilityLabel="Tournaments"
+          activeOpacity={0.85}
         >
-          <Ionicons name="trophy" size={22} color="#BAF072" />
+          <Ionicons name="trophy" size={20} color={LIME} />
         </TouchableOpacity>
       </View>
 
-      <View style={{ alignItems: "flex-end", marginBottom: 12 }}>
-        <View style={{ flexDirection: "row", backgroundColor: T.segmentBg, borderRadius: 14, padding: 4 }}>
-          {[
-            { key: "owned", label: "Your Teams" },
-            { key: "joined", label: "Joined Teams" },
-          ].map((item) => {
-            const active = teamMode === item.key;
-            return (
-              <TouchableOpacity
-                key={item.key}
-                onPress={() => switchTeamMode(item.key)}
-                style={{
-                  paddingHorizontal: 14,
-                  paddingVertical: 9,
-                  borderRadius: 10,
-                  backgroundColor: active ? (isDark ? "#081126" : T.segmentActive) : "transparent",
-                }}
+      <View style={[S.segmentWrap, { backgroundColor: T.segmentBg }]}>
+        {[
+          { key: "owned", label: "Your teams" },
+          { key: "joined", label: "Joined" },
+        ].map((item) => {
+          const active = teamMode === item.key;
+          return (
+            <TouchableOpacity
+              key={item.key}
+              onPress={() => switchTeamMode(item.key)}
+              style={[
+                S.segmentBtn,
+                active && {
+                  backgroundColor: isDark ? "#111827" : "#FFFFFF",
+                  borderColor: isDark ? LIME : "transparent",
+                  borderWidth: isDark ? 1 : 0,
+                  shadowOpacity: isDark ? 0 : 0.06,
+                  elevation: isDark ? 0 : 2,
+                },
+              ]}
+              activeOpacity={0.85}
+            >
+              <Text
+                style={[
+                  S.segmentLabel,
+                  {
+                    color: active ? (isDark ? LIME : T.text) : T.textMuted,
+                    fontFamily: FONT.heading,
+                  },
+                ]}
               >
-                <Text style={{ color: active ? (isDark ? "#9AEA62" : T.segmentActiveText) : T.textMuted, fontSize: 12, fontWeight: "800" }}>
-                  {item.label}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
+                {item.label}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
       </View>
 
-      {/* Count pill */}
-      {!loading && total > 0 && (
-        <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 8 }}>
-          <Text style={{ color: T.textMuted, fontSize: 13 }}>
-            {teams.length} of {total} team{total !== 1 ? "s" : ""}
-            {search ? ` for "${search}"` : ""}
-          </Text>
-        </View>
+      {!loading && total > 0 ? (
+        <Text style={[S.countLine, { color: T.textMuted }]}>
+          Showing {teams.length}
+          {total !== teams.length ? ` of ${total}` : ""} team
+          {total !== 1 ? "s" : ""}
+          {search ? ` for “${search}”` : ""}
+        </Text>
+      ) : (
+        <View style={{ height: 8 }} />
       )}
 
       {loading ? (
@@ -426,27 +663,47 @@ const Teams = () => {
           data={teams}
           keyExtractor={(item) => item._id || item.teamName}
           renderItem={({ item }) => (
-            <TeamCard team={item} onLongPress={teamMode === "owned" ? openMenu : undefined} onPress={handleTeamPress} T={T} isDark={isDark} />
+            <TeamCard
+              team={item}
+              onPress={handleTeamPress}
+              onLongPress={teamMode === "owned" ? openMenu : undefined}
+              onEdit={editTeam}
+              onDelete={deleteTeam}
+              canSwipe={teamMode === "owned"}
+              T={T}
+              isDark={isDark}
+            />
           )}
-          contentContainerStyle={{ gap: 12 }}
+          contentContainerStyle={S.listContent}
           showsVerticalScrollIndicator={false}
           maxToRenderPerBatch={10}
           updateCellsBatchingPeriod={50}
           removeClippedSubviews={Platform.OS === "android"}
           windowSize={7}
           refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[T.refresh]} tintColor={T.refresh} />
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              colors={[T.refresh]}
+              tintColor={T.refresh}
+            />
           }
           ListEmptyComponent={
-            <View style={{ alignItems: "center", marginTop: 40 }}>
-              <Text style={{ color: T.textMuted, fontSize: 16 }}>
-                {search
-                  ? `No teams found for "${search}"`
-                  : teamMode === "joined"
-                    ? "No joined teams found"
-                    : "No teams found"}
-              </Text>
-            </View>
+            <TeamsEmptyState
+              search={search}
+              teamMode={teamMode}
+              isSignedIn={isSignedIn}
+              T={T}
+              isDark={isDark}
+              onCreate={() =>
+                router.push({
+                  pathname: "/(tabs)/CreateTeam",
+                  params: { backTo: "/(tabs)/teams" },
+                })
+              }
+              onInvites={() => router.push("/(tabs)/invitations")}
+              onClearSearch={clearSearch}
+            />
           }
           ListFooterComponent={renderFooter}
           onEndReached={loadMore}
@@ -454,38 +711,422 @@ const Teams = () => {
         />
       )}
 
-      {/* ── Bottom Sheet Modal ── */}
       <Modal visible={menuVisible} transparent animationType="slide" onRequestClose={closeMenu}>
-        <Pressable onPress={closeMenu} style={{ flex: 1, backgroundColor: "" }} />
-        <View style={{ backgroundColor: T.surface, borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingBottom: insets.bottom + 12, borderTopWidth: 1, borderColor: T.border }}>
-          <View style={{ width: 38, height: 4, borderRadius: 2, backgroundColor: T.borderSubtle, alignSelf: "center", marginTop: 10, marginBottom: 14 }} />
-          <View style={{ paddingHorizontal: 20, paddingBottom: 14, borderBottomWidth: 1, borderColor: T.borderSubtle, marginBottom: 6 }}>
-            <Text style={{ color: T.textMuted, fontSize: 11, fontWeight: "600", letterSpacing: 1, textTransform: "uppercase" }}>Selected Team</Text>
-            <Text style={{ color: T.text, fontSize: 16, fontWeight: "800", marginTop: 3 }}>{selectedTeam?.teamName}</Text>
+        <Pressable onPress={closeMenu} style={S.modalScrim} />
+        <View
+          style={[
+            S.sheet,
+            {
+              backgroundColor: T.surface,
+              borderColor: T.border,
+              paddingBottom: insets.bottom + 12,
+            },
+          ]}
+        >
+          <View style={[S.sheetHandle, { backgroundColor: T.borderSubtle }]} />
+          <View style={[S.sheetHeader, { borderColor: T.borderSubtle }]}>
+            <Text style={[S.sheetEyebrow, { color: T.textMuted }]}>SELECTED TEAM</Text>
+            <Text style={[S.sheetTitle, { color: T.text }]}>{selectedTeam?.teamName}</Text>
           </View>
-          <TouchableOpacity onPress={handleUpdatePress} activeOpacity={0.7} style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 20, paddingVertical: 16, gap: 14 }}>
-            <View style={{ width: 38, height: 38, borderRadius: 12, backgroundColor: "rgba(154,234,98,0.12)", alignItems: "center", justifyContent: "center" }}>
-              <Ionicons name="create-outline" size={19} color="#9AEA62" />
+          <TouchableOpacity
+            onPress={handleUpdatePress}
+            activeOpacity={0.7}
+            style={S.sheetRow}
+          >
+            <View style={S.sheetIconLime}>
+              <Ionicons name="create-outline" size={19} color={LIME} />
             </View>
-            <Text style={{ color: T.text, fontSize: 15, fontWeight: "600" }}>Update</Text>
+            <Text style={[S.sheetRowText, { color: T.text }]}>Update</Text>
           </TouchableOpacity>
-          <View style={{ height: 1, backgroundColor: T.borderSubtle, marginHorizontal: 20 }} />
-          <TouchableOpacity onPress={handleDeletePress} activeOpacity={0.7} style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 20, paddingVertical: 16, gap: 14 }}>
-            <View style={{ width: 38, height: 38, borderRadius: 12, backgroundColor: "rgba(239,68,68,0.12)", alignItems: "center", justifyContent: "center" }}>
+          <View style={[S.sheetDivider, { backgroundColor: T.borderSubtle }]} />
+          <TouchableOpacity
+            onPress={handleDeletePress}
+            activeOpacity={0.7}
+            style={S.sheetRow}
+            disabled={deleting}
+          >
+            <View style={S.sheetIconDanger}>
               <Ionicons name="trash-outline" size={19} color="#EF4444" />
             </View>
-            <Text style={{ color: "#EF4444", fontSize: 15, fontWeight: "600" }}>Delete</Text>
+            <Text style={S.sheetDangerText}>Delete</Text>
           </TouchableOpacity>
-          <View style={{ paddingHorizontal: 20, paddingTop: 4 }}>
-            <TouchableOpacity onPress={closeMenu} activeOpacity={0.7} style={{ backgroundColor: T.surfaceAlt, borderRadius: 14, paddingVertical: 14, alignItems: "center", borderWidth: 1, borderColor: T.border }}>
-              <Text style={{ color: T.textMuted, fontWeight: "700", fontSize: 14 }}>Cancel</Text>
+          <View style={S.sheetCancelWrap}>
+            <TouchableOpacity
+              onPress={closeMenu}
+              activeOpacity={0.7}
+              style={[
+                S.sheetCancel,
+                { backgroundColor: T.surfaceAlt, borderColor: T.border },
+              ]}
+            >
+              <Text style={[S.sheetCancelText, { color: T.textMuted }]}>Cancel</Text>
             </TouchableOpacity>
           </View>
         </View>
       </Modal>
-
     </View>
   );
 };
+
+const S = StyleSheet.create({
+  screen: {
+    flex: 1,
+    paddingHorizontal: 20,
+  },
+  header: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    marginBottom: 16,
+  },
+  headerTitle: {
+    fontFamily: FONT.heading,
+    fontSize: 30,
+    letterSpacing: 0.3,
+    lineHeight: 36,
+  },
+  headerSubtitle: {
+    marginTop: 2,
+    fontFamily: FONT.body,
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  createFab: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    backgroundColor: LIME,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  toolbar: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    marginBottom: 14,
+  },
+  searchBar: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    height: 48,
+    borderWidth: 1,
+    gap: 10,
+  },
+  searchInput: {
+    flex: 1,
+    fontFamily: FONT.bodyMedium,
+    fontSize: 14,
+    paddingVertical: 0,
+  },
+  trophyBtn: {
+    width: 48,
+    height: 48,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+  },
+  segmentWrap: {
+    flexDirection: "row",
+    borderRadius: 14,
+    padding: 4,
+    marginBottom: 10,
+    gap: 4,
+  },
+  segmentBtn: {
+    flex: 1,
+    paddingVertical: 10,
+    borderRadius: 11,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  segmentLabel: {
+    fontSize: 13,
+  },
+  countLine: {
+    fontFamily: FONT.body,
+    fontSize: 12,
+    marginBottom: 10,
+  },
+  listContent: {
+    gap: 10,
+    paddingBottom: 8,
+  },
+  card: {
+    paddingVertical: 14,
+    paddingHorizontal: 14,
+    borderRadius: 16,
+    backgroundColor: "#FFFFFF",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+    borderWidth: 1,
+    shadowColor: "#000",
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+  },
+  swipeActions: {
+    flexDirection: "row",
+    alignItems: "stretch",
+    marginBottom: 0,
+  },
+  swipeEdit: {
+    width: 76,
+    backgroundColor: "#111827",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 4,
+    borderTopLeftRadius: 16,
+    borderBottomLeftRadius: 16,
+  },
+  swipeDelete: {
+    width: 76,
+    backgroundColor: "#EF4444",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 4,
+    borderTopRightRadius: 16,
+    borderBottomRightRadius: 16,
+  },
+  swipeActionText: {
+    color: "#FFFFFF",
+    fontFamily: FONT.heading,
+    fontSize: 12,
+  },
+  cardIcon: {
+    width: 52,
+    height: 52,
+    borderRadius: 16,
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+  },
+  cardIconImg: {
+    width: 40,
+    height: 40,
+  },
+  cardBody: {
+    flex: 1,
+    minWidth: 0,
+    gap: 3,
+  },
+  cardTitle: {
+    fontFamily: FONT.heading,
+    fontSize: 16,
+    letterSpacing: 0.1,
+  },
+  metaRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+  },
+  metaChip: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  metaDot: {
+    marginHorizontal: 5,
+    fontSize: 12,
+  },
+  metaText: {
+    fontFamily: FONT.bodySemi,
+    fontSize: 12,
+  },
+  locationRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    marginTop: 1,
+  },
+  locationText: {
+    fontFamily: FONT.body,
+    fontSize: 12,
+  },
+  cardChevron: {
+    width: 28,
+    height: 28,
+    borderRadius: 9,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  emptyCard: {
+    marginTop: 18,
+    position: "relative",
+    overflow: "hidden",
+    borderRadius: 20,
+    borderWidth: 1,
+    paddingTop: 28,
+    paddingBottom: 24,
+    paddingHorizontal: 22,
+    alignItems: "center",
+  },
+  emptyIconBadge: {
+    width: 56,
+    height: 56,
+    borderRadius: 18,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 6,
+  },
+  emptyArt: {
+    width: 104,
+    height: 104,
+    marginBottom: 4,
+  },
+  emptyEyebrow: {
+    marginTop: 4,
+    fontFamily: FONT.bodySemi,
+    fontSize: 11,
+    letterSpacing: 1.3,
+  },
+  emptyTitle: {
+    marginTop: 4,
+    fontFamily: FONT.heading,
+    fontSize: 24,
+    lineHeight: 30,
+    textAlign: "center",
+    letterSpacing: 0.2,
+  },
+  emptyBody: {
+    marginTop: 8,
+    fontFamily: FONT.body,
+    fontSize: 13,
+    lineHeight: 19,
+    textAlign: "center",
+    maxWidth: 280,
+  },
+  emptyPrimaryBtn: {
+    marginTop: 18,
+    backgroundColor: LIME,
+    borderRadius: 14,
+    paddingVertical: 12,
+    paddingHorizontal: 18,
+    minWidth: 200,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+  },
+  emptyPrimaryText: {
+    fontFamily: FONT.bodyBold,
+    fontSize: 14,
+    color: "#111827",
+  },
+  emptySecondaryBtn: {
+    marginTop: 10,
+    borderRadius: 14,
+    borderWidth: 1,
+    paddingVertical: 11,
+    paddingHorizontal: 18,
+    minWidth: 200,
+    alignItems: "center",
+  },
+  emptySecondaryText: {
+    fontFamily: FONT.bodySemi,
+    fontSize: 14,
+  },
+  footerLoader: {
+    paddingVertical: 16,
+    alignItems: "center",
+  },
+  loadMoreBtn: {
+    marginTop: 8,
+    marginBottom: 16,
+    borderRadius: 14,
+    paddingVertical: 13,
+    alignItems: "center",
+    borderWidth: 1,
+  },
+  loadMoreText: {
+    fontFamily: FONT.bodyBold,
+    fontSize: 14,
+  },
+  modalScrim: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.45)",
+  },
+  sheet: {
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
+    borderTopWidth: 1,
+  },
+  sheetHandle: {
+    width: 38,
+    height: 4,
+    borderRadius: 2,
+    alignSelf: "center",
+    marginTop: 10,
+    marginBottom: 14,
+  },
+  sheetHeader: {
+    paddingHorizontal: 20,
+    paddingBottom: 14,
+    borderBottomWidth: 1,
+    marginBottom: 6,
+  },
+  sheetEyebrow: {
+    fontFamily: FONT.bodySemi,
+    fontSize: 11,
+    letterSpacing: 1,
+  },
+  sheetTitle: {
+    fontFamily: FONT.bodyBold,
+    fontSize: 16,
+    marginTop: 3,
+  },
+  sheetRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 20,
+    paddingVertical: 16,
+    gap: 14,
+  },
+  sheetIconLime: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: "rgba(154,234,98,0.12)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  sheetIconDanger: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: "rgba(239,68,68,0.12)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  sheetRowText: {
+    fontFamily: FONT.bodySemi,
+    fontSize: 15,
+  },
+  sheetDangerText: {
+    fontFamily: FONT.bodySemi,
+    fontSize: 15,
+    color: "#EF4444",
+  },
+  sheetDivider: {
+    height: 1,
+    marginHorizontal: 20,
+  },
+  sheetCancelWrap: {
+    paddingHorizontal: 20,
+    paddingTop: 4,
+  },
+  sheetCancel: {
+    borderRadius: 14,
+    paddingVertical: 14,
+    alignItems: "center",
+    borderWidth: 1,
+  },
+  sheetCancelText: {
+    fontFamily: FONT.bodyBold,
+    fontSize: 14,
+  },
+});
 
 export default Teams;

@@ -99,16 +99,16 @@ export const useInvitations = () => {
     setIsLoading(!invitationsCache.hasValue);
     setError(null);
 
-    invitationsRequest = getUserInvitationsAPI()
-      .then((result) => {
-        const data = result.data || [];
-        return setInvitationsCache(data);
-      })
-      .finally(() => {
-        invitationsRequest = null;
-      });
-
     try {
+      invitationsRequest = getUserInvitationsAPI()
+        .then((result) => {
+          const data = result?.data || [];
+          return setInvitationsCache(data);
+        })
+        .finally(() => {
+          invitationsRequest = null;
+        });
+
       const data = filterDismissedInvitations(await invitationsRequest);
       setInvitations(data);
       return data;
@@ -116,7 +116,8 @@ export const useInvitations = () => {
       setError(
         err.response?.data?.message || err.message || "Failed to fetch invitations"
       );
-      throw err;
+      setInvitations(invitationsCache.hasValue ? invitationsCache.data : []);
+      return invitationsCache.hasValue ? invitationsCache.data : [];
     } finally {
       setIsLoading(false);
     }

@@ -1,8 +1,10 @@
 import { Text, View } from "react-native";
 import { Image as ExpoImage } from "expo-image";
 import { Ionicons } from "@expo/vector-icons";
+import { FONT } from "../teamTypography";
 
-  
+export { FONT };
+
 // ---- Shared constants ----
 export const quickCreateLogos = [
   { id: 1, name: "Eagle", source: require("../../../assets/team-logos/boxer.webp") },
@@ -122,8 +124,11 @@ export function PlayerAvatar({ player, size = 48 }) {
       className="bg-gray-200 items-center justify-center"
     >
       <Text
-        className="text-gray-500 font-bold"
-        style={{ fontSize: size * 0.3 }}
+        style={{
+          fontSize: size * 0.3,
+          color: "#6B7280",
+          fontFamily: FONT.bodyBold,
+        }}
       >
         {(player.firstName || "?")[0]}
         {(player.lastName || "")[0]}
@@ -136,9 +141,16 @@ export function InfoItem({ icon, label, value }) {
   return (
     <View className="flex-row items-center gap-2 w-1/2 mb-2">
       <Ionicons name={icon} size={15} color="#9CA3AF" />
-      <Text className="text-gray-500 text-xs">{label}:</Text>
+      <Text style={{ color: "#6B7280", fontSize: 12, fontFamily: FONT.body }}>
+        {label}:
+      </Text>
       <Text
-        className="text-gray-800 text-xs font-semibold flex-1"
+        style={{
+          color: "#1F2937",
+          fontSize: 12,
+          fontFamily: FONT.bodySemi,
+          flex: 1,
+        }}
         numberOfLines={1}
       >
         {value || "\u2014"}
@@ -150,7 +162,7 @@ export function InfoItem({ icon, label, value }) {
 export function Badge({ text, bg, color }) {
   return (
     <View className="px-2.5 py-1 rounded-full" style={{ backgroundColor: bg }}>
-      <Text style={{ color }} className="text-xs font-semibold">
+      <Text style={{ color, fontSize: 12, fontFamily: FONT.bodySemi }}>
         {text}
       </Text>
     </View>
@@ -184,16 +196,26 @@ export function EventRow({ event, isLast }) {
     >
       <EventIcon type={event.eventType} />
       <View className="flex-1">
-        <Text className="font-semibold text-gray-900 capitalize">
+        <Text
+          style={{
+            color: "#111827",
+            fontFamily: FONT.headingSemi,
+            fontSize: 14,
+            textTransform: "capitalize",
+          }}
+        >
           {event.title || event.eventType || "Event"}
         </Text>
-        <Text className="text-gray-500 text-xs">
+        <Text style={{ color: "#6B7280", fontSize: 12, fontFamily: FONT.body }}>
           {formatDate(event.date || event.startDate)}
           {event.time ? ` \u2022 ${event.time}` : ""}
         </Text>
       </View>
       {event.location && (
-        <Text className="text-gray-400 text-xs max-w-[80px]" numberOfLines={1}>
+        <Text
+          style={{ color: "#9CA3AF", fontSize: 12, fontFamily: FONT.body, maxWidth: 80 }}
+          numberOfLines={1}
+        >
           {event.location}
         </Text>
       )}
@@ -206,21 +228,34 @@ export function GameScoreRow({ game, teamName, isDark = false }) {
   return (
     <View className="flex-row items-center justify-between">
       <Text
-        className="font-bold text-gray-900 flex-1"
-        style={nameColor ? { color: nameColor } : undefined}
+        style={{
+          flex: 1,
+          color: nameColor || "#111827",
+          fontFamily: FONT.heading,
+          fontSize: 14,
+        }}
         numberOfLines={1}
       >
         {game.base?.team1Name || teamName}
       </Text>
       <Text
-        className="text-xl font-black text-gray-900 mx-3"
-        style={nameColor ? { color: nameColor } : undefined}
+        style={{
+          color: nameColor || "#111827",
+          fontFamily: FONT.heading,
+          fontSize: 20,
+          marginHorizontal: 12,
+        }}
       >
         {game.base?.score?.team1 ?? "-"} : {game.base?.score?.team2 ?? "-"}
       </Text>
       <Text
-        className="font-bold text-gray-900 flex-1 text-right"
-        style={nameColor ? { color: nameColor } : undefined}
+        style={{
+          flex: 1,
+          textAlign: "right",
+          color: nameColor || "#111827",
+          fontFamily: FONT.heading,
+          fontSize: 14,
+        }}
         numberOfLines={1}
       >
         {game.base?.team2Name || "Opponent"}
@@ -232,10 +267,19 @@ export function GameScoreRow({ game, teamName, isDark = false }) {
 export function StatCard({ label, value, color }) {
   return (
     <View className="flex-1 bg-white rounded-xl p-4 shadow-sm items-center">
-      <Text className="text-2xl font-black" style={{ color }}>
+      <Text style={{ color, fontSize: 24, fontFamily: FONT.heading }}>
         {value}
       </Text>
-      <Text className="text-gray-500 text-xs font-semibold mt-1">{label}</Text>
+      <Text
+        style={{
+          color: "#6B7280",
+          fontSize: 12,
+          fontFamily: FONT.bodySemi,
+          marginTop: 4,
+        }}
+      >
+        {label}
+      </Text>
     </View>
   );
 }
@@ -248,8 +292,11 @@ export function LegendDot({ color, label, isDark = false }) {
         style={{ backgroundColor: color }}
       />
       <Text
-        className="text-gray-500 text-xs"
-        style={isDark ? { color: "#A1A1AA" } : undefined}
+        style={{
+          color: isDark ? "#A1A1AA" : "#6B7280",
+          fontSize: 12,
+          fontFamily: FONT.body,
+        }}
       >
         {label}
       </Text>

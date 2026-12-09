@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as ImagePicker from "expo-image-picker";
 import { ensurePhotoLibraryAccess } from "@/lib/photoLibraryAccess";
 import { Image as ExpoImage } from "expo-image";
-import Svg, { Defs, Ellipse, RadialGradient, Stop } from "react-native-svg";
 import {
   ActivityIndicator,
   Alert,
@@ -25,6 +24,30 @@ import { goBackTo } from "@/lib/navigationBack";
 import { CREATE_TEAM_SPORT_ICONS } from "@/constants/sports";
 import { useAppearance } from "@/context/AppearanceContext";
 import { getAppTheme } from "@/constants/appearanceTheme";
+import { fonts } from "@/constants/typography";
+
+const stepHeadingStyle = (color) => ({
+  color,
+  fontFamily: fonts.oswaldBold,
+  fontSize: 20,
+  marginBottom: 4,
+});
+
+const optionLabelStyle = (color, extra = {}) => ({
+  color,
+  fontFamily: fonts.oswaldBold,
+  fontSize: 15,
+  marginLeft: 12,
+  ...extra,
+});
+
+const selectedSurface = (isDark) => (isDark ? "#3A3A3E" : "#1F2937");
+const selectedBorder = (isDark) => (isDark ? "#4B5563" : "#111827");
+const optionCardStyle = (selected, isDark, T) => ({
+  backgroundColor: selected ? selectedSurface(isDark) : T.surface,
+  borderWidth: 2,
+  borderColor: selected ? selectedBorder(isDark) : T.border,
+});
 
 // Premium 3D object icons used for the first creation step.
 const sportOptions = [
@@ -353,7 +376,7 @@ const CreateTeam = () => {
       case 0:
         return (
           <View>
-            <Text style={{ color: T.text }} className="text-lg font-bold mb-1">Select your sport</Text>
+            <Text style={stepHeadingStyle(T.text)}>Select your sport</Text>
             <Text style={{ color: T.textDim }} className="text-sm mb-5">Choose the sport your team plays</Text>
             <View className="flex-row flex-wrap justify-between">
               {sportOptions.map((s) => {
@@ -363,93 +386,58 @@ const CreateTeam = () => {
                     key={s.name}
                     onPress={() => setSport(s.name)}
                     activeOpacity={0.82}
-                    className="w-[23%] items-center mb-4 rounded-2xl"
+                    className="w-[23%] items-center mb-3 rounded-2xl"
                     style={{
-                      backgroundColor: T.surface,
+                      backgroundColor: selected
+                        ? (isDark ? "#3A3A3E" : "#1F2937")
+                        : T.surface,
                       borderWidth: 2,
-                      borderColor: selected ? "#9AEA62" : (isDark ? `${s.accent}35` : T.border),
-                      height: 80,
-                      marginTop: 26,
-                      shadowColor: s.accent,
-                      shadowOpacity: selected ? 0.18 : (isDark ? 0.08 : 0.04),
-                      shadowRadius: selected ? 9 : 5,
+                      borderColor: selected
+                        ? (isDark ? "#4B5563" : "#111827")
+                        : (isDark ? `${s.accent}35` : T.border),
+                      height: 108,
+                      overflow: "hidden",
+                      shadowColor: selected ? "#000" : s.accent,
+                      shadowOpacity: selected ? 0.2 : (isDark ? 0.08 : 0.04),
+                      shadowRadius: selected ? 8 : 5,
                       shadowOffset: { width: 0, height: 4 },
                       elevation: selected ? 4 : 2,
                     }}
                   >
-                    <Svg
-                      width="125%"
-                      height={76}
-                      viewBox="0 0 100 76"
-                      pointerEvents="none"
-                      style={{ position: "absolute", top: -17 }}
-                    >
-                      <Defs>
-                        <RadialGradient
-                          id={`sport-glow-${s.name}`}
-                          cx="40%"
-                          cy="42%"
-                          r="60%"
-                        >
-                          <Stop
-                            offset="0%"
-                            stopColor={s.accent}
-                            stopOpacity={selected ? (isDark ? 0.46 : 0.32) : (isDark ? 0.34 : 0.22)}
-                          />
-                          <Stop offset="48%" stopColor={s.accent} stopOpacity={isDark ? 0.16 : 0.08} />
-                          <Stop offset="100%" stopColor={s.accent} stopOpacity="0" />
-                        </RadialGradient>
-                      </Defs>
-                      <Ellipse
-                        cx="50"
-                        cy="36"
-                        rx="46"
-                        ry="31"
-                        fill={`url(#sport-glow-${s.name})`}
-                      />
-                    </Svg>
                     <View
                       style={{
-                        position: "absolute",
-                        top: -35,
-                        width: 74,
-                        height: 74,
+                        flex: 1,
+                        width: "100%",
                         alignItems: "center",
                         justifyContent: "center",
-                        backgroundColor: "transparent",
-                        shadowColor: s.accent,
-                        shadowOpacity: selected ? 0.3 : 0.2,
-                        shadowRadius: 9,
-                        shadowOffset: { width: 0, height: 5 },
+                        paddingTop: 10,
+                        paddingBottom: 8,
+                        paddingHorizontal: 4,
                       }}
                     >
                       <ExpoImage
                         source={s.icon}
-                        style={{ width: "100%", height: "100%" }}
+                        style={{ width: 52, height: 52 }}
                         contentFit="contain"
                         cachePolicy="memory-disk"
                         transition={0}
                       />
+                      <Text
+                        numberOfLines={1}
+                        style={{
+                          marginTop: 6,
+                          color: selected ? "#FFFFFF" : T.text,
+                          fontFamily: fonts.oswaldBold,
+                          fontSize: 11,
+                        }}
+                      >
+                        {s.name === "TableTennis"
+                          ? "Table Tennis"
+                          : s.name === "IceHockey"
+                            ? "Ice Hockey"
+                            : s.name}
+                      </Text>
                     </View>
-                    <Text
-                      numberOfLines={1}
-                      style={{
-                        marginTop: 50,
-                        color: selected ? "#BAF072" : T.text,
-                      }}
-                      className="text-[10px] font-bold"
-                    >
-                      {s.name === "TableTennis"
-                        ? "Table Tennis"
-                        : s.name === "IceHockey"
-                          ? "Ice Hockey"
-                          : s.name}
-                    </Text>
-                    {selected ? (
-                      <View className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-[#BAF072] items-center justify-center">
-                        <Ionicons name="checkmark" size={14} color="#0B1324" />
-                      </View>
-                    ) : null}
                   </TouchableOpacity>
                 );
               })}
@@ -461,35 +449,28 @@ const CreateTeam = () => {
       case 1:
         return (
           <View>
-            <Text style={{ color: T.text }} className="text-lg font-bold mb-1">Team type</Text>
+            <Text style={stepHeadingStyle(T.text)}>Team type</Text>
             <Text style={{ color: T.textDim }} className="text-sm mb-5">What kind of team is this?</Text>
-            {teamTypeOptions.map((t) => (
+            {teamTypeOptions.map((t) => {
+              const selected = teamType === t.name;
+              return (
               <TouchableOpacity
                 key={t.name}
                 onPress={() => setTeamType(t.name)}
                 className="flex-row items-center p-4 mb-3 rounded-xl"
-                style={{
-                  backgroundColor: teamType === t.name ? (isDark ? "#1A3A1F" : "#dcfce7") : T.surface,
-                  borderWidth: 2,
-                  borderColor: teamType === t.name ? "#16a34a" : T.border,
-                }}
+                style={optionCardStyle(selected, isDark, T)}
               >
                 <Ionicons
                   name={t.icon}
                   size={24}
-                  color={teamType === t.name ? "#16a34a" : T.textDim}
+                  color={selected ? "#FFFFFF" : T.textDim}
                 />
-                <Text
-                  style={{ color: teamType === t.name ? "#16a34a" : T.text }}
-                  className="text-[15px] ml-3 font-semibold"
-                >
+                <Text style={optionLabelStyle(selected ? "#FFFFFF" : T.text)}>
                   {t.name}
                 </Text>
-                {teamType === t.name && (
-                  <Ionicons name="checkmark-circle" size={22} color="#16a34a" style={{ marginLeft: "auto" }} />
-                )}
               </TouchableOpacity>
-            ))}
+              );
+            })}
           </View>
         );
 
@@ -497,35 +478,28 @@ const CreateTeam = () => {
       case 2:
         return (
           <View>
-            <Text style={{ color: T.text }} className="text-lg font-bold mb-1">Age group</Text>
+            <Text style={stepHeadingStyle(T.text)}>Age group</Text>
             <Text style={{ color: T.textDim }} className="text-sm mb-5">Select the age range for your team</Text>
-            {ageGroupOptions.map((a) => (
+            {ageGroupOptions.map((a) => {
+              const selected = ageGroup === a.name;
+              return (
               <TouchableOpacity
                 key={a.name}
                 onPress={() => setAgeGroup(a.name)}
                 className="flex-row items-center p-4 mb-3 rounded-xl"
-                style={{
-                  backgroundColor: ageGroup === a.name ? (isDark ? "#1A3A1F" : "#dcfce7") : T.surface,
-                  borderWidth: 2,
-                  borderColor: ageGroup === a.name ? "#16a34a" : T.border,
-                }}
+                style={optionCardStyle(selected, isDark, T)}
               >
                 <Ionicons
                   name={a.icon}
                   size={24}
-                  color={ageGroup === a.name ? "#16a34a" : T.textDim}
+                  color={selected ? "#FFFFFF" : T.textDim}
                 />
-                <Text
-                  style={{ color: ageGroup === a.name ? "#16a34a" : T.text }}
-                  className="text-[15px] ml-3 font-semibold"
-                >
+                <Text style={optionLabelStyle(selected ? "#FFFFFF" : T.text)}>
                   {a.name}
                 </Text>
-                {ageGroup === a.name && (
-                  <Ionicons name="checkmark-circle" size={22} color="#16a34a" style={{ marginLeft: "auto" }} />
-                )}
               </TouchableOpacity>
-            ))}
+              );
+            })}
           </View>
         );
 
@@ -533,7 +507,7 @@ const CreateTeam = () => {
       case 3:
         return (
           <View>
-            <Text style={{ color: T.text }} className="text-lg font-bold mb-1">Location</Text>
+            <Text style={stepHeadingStyle(T.text)}>Location</Text>
             <Text style={{ color: T.textDim }} className="text-sm mb-5">Where is your team based?</Text>
             <GooglePlacesInput
               key={`location-${formKey}`}
@@ -553,7 +527,7 @@ const CreateTeam = () => {
       case 4:
         return (
           <View>
-            <Text style={{ color: T.text }} className="text-lg font-bold mb-1">Team name</Text>
+            <Text style={stepHeadingStyle(T.text)}>Team name</Text>
             <Text style={{ color: T.textDim }} className="text-sm mb-5">Choose a name for your team (min 3 characters)</Text>
             <View className="flex-row items-center rounded-xl px-4 h-13" style={{ backgroundColor: T.surface, borderWidth: 2, borderColor: T.border }}>
               <Ionicons name="people-outline" size={20} color={T.textDim} style={{ marginRight: 10 }} />
@@ -574,35 +548,28 @@ const CreateTeam = () => {
       case 5:
         return (
           <View>
-            <Text style={{ color: T.text }} className="text-lg font-bold mb-1">Season</Text>
+            <Text style={stepHeadingStyle(T.text)}>Season</Text>
             <Text style={{ color: T.textDim }} className="text-sm mb-5">Which season is this team for?</Text>
-            {seasonOptions.map((s) => (
+            {seasonOptions.map((s) => {
+              const selected = season === s.name;
+              return (
               <TouchableOpacity
                 key={s.name}
                 onPress={() => setSeason(s.name)}
                 className="flex-row items-center p-4 mb-3 rounded-xl"
-                style={{
-                  backgroundColor: season === s.name ? (isDark ? "#1A3A1F" : "#dcfce7") : T.surface,
-                  borderWidth: 2,
-                  borderColor: season === s.name ? "#16a34a" : T.border,
-                }}
+                style={optionCardStyle(selected, isDark, T)}
               >
                 <Ionicons
                   name={s.icon}
                   size={24}
-                  color={season === s.name ? "#16a34a" : T.textDim}
+                  color={selected ? "#FFFFFF" : T.textDim}
                 />
-                <Text
-                  style={{ color: season === s.name ? "#16a34a" : T.text }}
-                  className="text-[15px] ml-3 font-semibold"
-                >
+                <Text style={optionLabelStyle(selected ? "#FFFFFF" : T.text)}>
                   {s.name}
                 </Text>
-                {season === s.name && (
-                  <Ionicons name="checkmark-circle" size={22} color="#16a34a" style={{ marginLeft: "auto" }} />
-                )}
               </TouchableOpacity>
-            ))}
+              );
+            })}
           </View>
         );
 
@@ -610,7 +577,7 @@ const CreateTeam = () => {
       case 6:
         return (
           <View>
-            <Text style={{ color: T.text }} className="text-lg font-bold mb-1">Team logo</Text>
+            <Text style={stepHeadingStyle(T.text)}>Team logo</Text>
             <Text style={{ color: T.textDim }} className="text-sm mb-5">Pick a mascot or upload your own team logo</Text>
             <TouchableOpacity
               onPress={pickCustomTeamLogo}
@@ -618,7 +585,16 @@ const CreateTeam = () => {
               style={{ backgroundColor: T.surface, borderColor: T.border }}
             >
               <Ionicons name="cloud-upload-outline" size={20} color={T.text} />
-              <Text style={{ color: T.text }} className="font-semibold ml-2">Browse from device</Text>
+              <Text
+                style={{
+                  color: T.text,
+                  fontFamily: fonts.oswaldBold,
+                  fontSize: 15,
+                  marginLeft: 8,
+                }}
+              >
+                Browse from device
+              </Text>
             </TouchableOpacity>
 
             {customTeamLogo ? (
@@ -626,7 +602,9 @@ const CreateTeam = () => {
                 <View className="flex-row items-center">
                   <Image source={{ uri: customTeamLogo.uri }} style={{ width: 56, height: 56, borderRadius: 28 }} />
                   <View className="flex-1 ml-3">
-                    <Text className="text-sm font-bold text-green-700">Custom logo selected</Text>
+                    <Text style={{ color: "#15803D", fontFamily: fonts.oswaldBold, fontSize: 14 }}>
+                      Custom logo selected
+                    </Text>
                     <Text style={{ color: T.textDim }} className="text-xs">This uploaded image will be used for your team.</Text>
                   </View>
                   <TouchableOpacity
@@ -648,7 +626,9 @@ const CreateTeam = () => {
                 <View className="flex-row items-center">
                   <Image source={{ uri: teamlogo }} style={{ width: 56, height: 56, borderRadius: 28 }} />
                   <View className="flex-1 ml-3">
-                    <Text className="text-sm font-bold text-green-700">Current uploaded logo</Text>
+                    <Text style={{ color: "#15803D", fontFamily: fonts.oswaldBold, fontSize: 14 }}>
+                      Current uploaded logo
+                    </Text>
                     <Text style={{ color: T.textDim }} className="text-xs">Keep this logo or browse to replace it.</Text>
                   </View>
                 </View>
@@ -656,7 +636,9 @@ const CreateTeam = () => {
             ) : null}
 
             <View className="flex-row flex-wrap justify-between">
-              {teamLogoOptions.map((logo) => (
+              {teamLogoOptions.map((logo) => {
+                const selected = teamlogo === logo.path;
+                return (
                 <TouchableOpacity
                   key={logo.name}
                   onPress={() => {
@@ -664,21 +646,22 @@ const CreateTeam = () => {
                     setTeamlogo(logo.path);
                   }}
                   className="w-[31%] items-center p-3 mb-3 rounded-xl"
-                  style={{
-                    backgroundColor: teamlogo === logo.path ? (isDark ? "#1A3A1F" : "#dcfce7") : T.surface,
-                    borderWidth: 2,
-                    borderColor: teamlogo === logo.path ? "#16a34a" : T.border,
-                  }}
+                  style={optionCardStyle(selected, isDark, T)}
                 >
                   <Image source={logo.image} style={{ width: 56, height: 56 }} resizeMode="contain" />
                   <Text
-                    style={{ color: teamlogo === logo.path ? "#16a34a" : T.text }}
-                    className="text-xs mt-2 font-semibold"
+                    style={{
+                      color: selected ? "#FFFFFF" : T.text,
+                      fontFamily: fonts.oswaldBold,
+                      fontSize: 12,
+                      marginTop: 8,
+                    }}
                   >
                     {logo.name}
                   </Text>
                 </TouchableOpacity>
-              ))}
+                );
+              })}
             </View>
           </View>
         );

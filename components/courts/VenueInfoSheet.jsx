@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useHomeTheme } from "./usePlayTheme";
-import Text, { fonts } from "./PlayText";
+import Text, { FONT } from "./PlayText";
 
 const CANCELLATION = [
   "You can cancel more than 2 hours before the slot start time for a full refund, including the convenience fee",
@@ -91,7 +91,7 @@ export default function VenueInfoSheet({ type, onClose }) {
           style={[
             styles.sheet,
             {
-              backgroundColor: isDark ? colors.sheetElevated || "#1C1C1E" : "#FFFFFF",
+              backgroundColor: colors.sheetElevated,
               paddingBottom: Math.max(insets.bottom, 20) },
           ]}
         >
@@ -182,7 +182,9 @@ const styles = StyleSheet.create({
     gap: 12 },
   title: {
     flex: 1,
-    fontSize: 22 },
+    fontSize: 22,
+    fontFamily: FONT.heading,
+    letterSpacing: 0.2 },
   closeHit: {
     padding: 4 },
   list: {

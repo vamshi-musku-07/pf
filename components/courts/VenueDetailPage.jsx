@@ -4,6 +4,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useState } from "react";
 import {
   Dimensions,
+  FlatList,
   Image,
   Linking,
   Modal,
@@ -14,7 +15,7 @@ import {
   View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import SaveBookmarkButton from "./SaveBookmarkButton";
-import Text from "./PlayText";
+import Text, { FONT } from "./PlayText";
 import VenueInfoSheet from "./VenueInfoSheet";
 import { useVenueDetail } from "./VenueDetailContext";
 import { useHomeTheme } from "./usePlayTheme";
@@ -23,8 +24,11 @@ const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get("window");
 const MEDIA_HEIGHT = Math.min(SCREEN_WIDTH * 0.92, SCREEN_HEIGHT * 0.46);
 const SHEET_OVERLAP = 28;
 const H_PAD = 20;
-const GALLERY_GAP = 10;
-const GALLERY_SIZE = (SCREEN_WIDTH - H_PAD * 2 - GALLERY_GAP) / 2;
+const GALLERY_GAP = 6;
+const GALLERY_INNER = SCREEN_WIDTH - H_PAD * 2;
+const GALLERY_MOSAIC_H = Math.round(GALLERY_INNER * 0.72);
+const GALLERY_HALF = (GALLERY_INNER - GALLERY_GAP) / 2;
+const GALLERY_THUMB = 56;
 
 function photoSlides(venue) {
   if (venue.photos?.length) return venue.photos;
@@ -57,11 +61,12 @@ function sportChoices(venue) {
 
 export default function VenueDetailPage({ venue }) {
   const insets = useSafeAreaInsets();
-  const { colors, dark, isDark } = useHomeTheme();
+  const { colors, isDark } = useHomeTheme();
   const { openSlots } = useVenueDetail();
   const [sheet, setSheet] = useState(null);
   const [photoIndex, setPhotoIndex] = useState(0);
   const [sportOpen, setSportOpen] = useState(false);
+  const [galleryViewer, setGalleryViewer] = useState(null);
 
   if (!venue) return null;
 
@@ -109,7 +114,7 @@ export default function VenueDetailPage({ venue }) {
   };
 
   return (
-    <View style={[styles.page, dark({ backgroundColor: colors.bg })]}>
+    <View style={[styles.page, { backgroundColor: colors.bg }]}>
       <ScrollView
         style={styles.scrollView}
         contentContainerStyle={styles.scrollContent}
@@ -143,7 +148,11 @@ export default function VenueDetailPage({ venue }) {
             <Image source={photos[0]} style={styles.heroSlide} resizeMode="cover" />
           ) : null}
           <LinearGradient
-            colors={["rgba(0,0,0,0.35)", "transparent", "rgba(0,0,0,0.15)"]}
+            colors={
+              isDark
+                ? ["rgba(0,0,0,0.55)", "transparent", "rgba(10,10,12,0.55)"]
+                : ["rgba(0,0,0,0.35)", "transparent", "rgba(0,0,0,0.15)"]
+            }
             locations={[0, 0.45, 1]}
             style={StyleSheet.absoluteFill}
             pointerEvents="none"
@@ -162,17 +171,20 @@ export default function VenueDetailPage({ venue }) {
         <View
           style={[
             styles.sheetBody,
-            { minHeight: SCREEN_HEIGHT - MEDIA_HEIGHT, paddingBottom: footerHeight + 24 },
-            dark({ backgroundColor: colors.sheet }),
+            {
+              minHeight: SCREEN_HEIGHT - MEDIA_HEIGHT,
+              paddingBottom: footerHeight + 24,
+              backgroundColor: colors.sheet,
+            },
           ]}
         >
           <View style={styles.handleWrap}>
-            <View style={[styles.handle, dark({ backgroundColor: colors.borderStrong })]} />
+            <View style={[styles.handle, { backgroundColor: colors.borderStrong }]} />
           </View>
 
           <View style={styles.sheetContent}>
             <View style={styles.titleRow}>
-              <Text style={[styles.title, dark({ color: colors.text })]} numberOfLines={2}>
+              <Text style={[styles.title, { color: colors.text }]} numberOfLines={2}>
                 {venue.name}
               </Text>
               <View style={styles.rating}>
@@ -181,50 +193,56 @@ export default function VenueDetailPage({ venue }) {
                   <Ionicons name="star" size={10} color="#FFFFFF" />
                 </View>
                 <Text style={styles.ratingBrand}>Google</Text>
-                <Text style={[styles.ratingCount, dark({ color: colors.textMuted })]}>
+                <Text style={[styles.ratingCount, { color: colors.textMuted }]}>
                   {venue.ratings}
                 </Text>
               </View>
             </View>
 
-            <Text style={[styles.address, dark({ color: colors.textSecondary })]}>
+            <Text style={[styles.address, { color: colors.textSecondary }]}>
               {venue.distance} • {venue.address}
             </Text>
 
             <View style={styles.actionRow}>
               <Pressable
                 onPress={handleDirections}
-                style={[styles.actionBtn, dark({ borderColor: colors.border, backgroundColor: colors.surface })]}
+                style={[
+                  styles.actionBtn,
+                  { borderColor: colors.border, backgroundColor: colors.surface },
+                ]}
                 className="active:opacity-80"
               >
                 <Ionicons name="navigate-outline" size={16} color={colors.text} />
-                <Text style={[styles.actionText, dark({ color: colors.text })]}>Directions</Text>
+                <Text style={[styles.actionText, { color: colors.text }]}>Directions</Text>
               </Pressable>
             </View>
 
-            <Text style={[styles.sectionLabel, dark({ color: colors.textMuted })]}>{sportLabel}</Text>
+            <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>{sportLabel}</Text>
             <View style={styles.sportRow}>
               {sports.map((sport) => (
                 <View
                   key={sport}
-                  style={[styles.sportChip, dark({ borderColor: colors.border, backgroundColor: colors.surface })]}
+                  style={[
+                    styles.sportChip,
+                    { borderColor: colors.border, backgroundColor: colors.surface },
+                  ]}
                 >
                   <Ionicons name="grid-outline" size={16} color={colors.text} />
-                  <Text style={[styles.sportChipText, dark({ color: colors.text })]}>{sport}</Text>
+                  <Text style={[styles.sportChipText, { color: colors.text }]}>{sport}</Text>
                 </View>
               ))}
             </View>
 
             {venue.amenities?.length ? (
               <>
-            <Text style={[styles.sectionLabel, dark({ color: colors.textMuted })]}>
+            <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
               AMENITIES AVAILABLE
             </Text>
             <View style={styles.amenityGrid}>
               {venue.amenities.map((item) => (
                 <View key={item.label} style={styles.amenity}>
                   <Ionicons name={item.icon} size={18} color={colors.textSecondary} />
-                  <Text style={[styles.amenityText, dark({ color: colors.text })]}>{item.label}</Text>
+                  <Text style={[styles.amenityText, { color: colors.text }]}>{item.label}</Text>
                 </View>
               ))}
             </View>
@@ -232,33 +250,94 @@ export default function VenueDetailPage({ venue }) {
             ) : null}
 
             {venue.gallery?.length ? (
-              <>
-            <Text style={[styles.sectionLabel, dark({ color: colors.textMuted })]}>GALLERY</Text>
-            <View style={styles.gallery}>
-              <View style={styles.galleryTop}>
-                {venue.gallery.slice(0, 2).map((image, index) => (
-                  <Image
-                    key={`top-${index}`}
-                    source={image}
-                    style={styles.galleryImage}
-                    resizeMode="cover"
-                  />
-                ))}
+              <View style={styles.gallerySection}>
+                <View style={styles.galleryHead}>
+                  <View>
+                    <Text style={[styles.sectionLabelTight, { color: colors.textMuted }]}>
+                      GALLERY
+                    </Text>
+                    <Text style={[styles.galleryCount, { color: colors.textSecondary }]}>
+                      {venue.gallery.length} photo{venue.gallery.length === 1 ? "" : "s"}
+                    </Text>
+                  </View>
+                  {venue.gallery.length > 1 ? (
+                    <Pressable
+                      onPress={() => setGalleryViewer({ index: 0 })}
+                      hitSlop={8}
+                      style={styles.gallerySeeAll}
+                      className="active:opacity-70"
+                    >
+                      <Text style={[styles.gallerySeeAllText, { color: colors.text }]}>
+                        See all
+                      </Text>
+                      <Ionicons name="chevron-forward" size={14} color={colors.text} />
+                    </Pressable>
+                  ) : null}
+                </View>
+
+                {venue.gallery.length === 1 ? (
+                  <Pressable
+                    onPress={() => setGalleryViewer({ index: 0 })}
+                    style={[styles.gallerySoloWrap, { backgroundColor: colors.galleryBone }]}
+                    className="active:opacity-95"
+                  >
+                    <Image source={venue.gallery[0]} style={styles.gallerySolo} resizeMode="cover" />
+                  </Pressable>
+                ) : venue.gallery.length === 2 ? (
+                  <View style={styles.galleryPair}>
+                    {venue.gallery.slice(0, 2).map((image, index) => (
+                      <Pressable
+                        key={`pair-${index}`}
+                        onPress={() => setGalleryViewer({ index })}
+                        style={[styles.galleryPairTile, { backgroundColor: colors.galleryBone }]}
+                        className="active:opacity-95"
+                      >
+                        <Image source={image} style={styles.galleryFill} resizeMode="cover" />
+                      </Pressable>
+                    ))}
+                  </View>
+                ) : (
+                  <View style={styles.galleryMosaic}>
+                    <Pressable
+                      onPress={() => setGalleryViewer({ index: 0 })}
+                      style={[styles.galleryHero, { backgroundColor: colors.galleryBone }]}
+                      className="active:opacity-95"
+                    >
+                      <Image source={venue.gallery[0]} style={styles.galleryFill} resizeMode="cover" />
+                    </Pressable>
+                    <View style={styles.galleryStack}>
+                      <Pressable
+                        onPress={() => setGalleryViewer({ index: 1 })}
+                        style={[styles.galleryStackTile, { backgroundColor: colors.galleryBone }]}
+                        className="active:opacity-95"
+                      >
+                        <Image source={venue.gallery[1]} style={styles.galleryFill} resizeMode="cover" />
+                      </Pressable>
+                      <Pressable
+                        onPress={() => setGalleryViewer({ index: 2 })}
+                        style={[styles.galleryStackTile, { backgroundColor: colors.galleryBone }]}
+                        className="active:opacity-95"
+                      >
+                        <Image source={venue.gallery[2]} style={styles.galleryFill} resizeMode="cover" />
+                        {venue.gallery.length > 3 ? (
+                          <View style={styles.galleryMore}>
+                            <Text style={styles.galleryMoreText}>+{venue.gallery.length - 3}</Text>
+                          </View>
+                        ) : null}
+                      </Pressable>
+                    </View>
+                  </View>
+                )}
               </View>
-              {venue.gallery[2] ? (
-                <Image source={venue.gallery[2]} style={styles.galleryImage} resizeMode="cover" />
-              ) : null}
-            </View>
-              </>
             ) : null}
 
             {policies.length ? (
               <>
-            <Text style={[styles.sectionLabel, dark({ color: colors.textMuted })]}>MORE</Text>
+            <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>MORE</Text>
             <View
               style={[
                 styles.policyCard,
-                dark({ borderColor: colors.border, backgroundColor: colors.surface }),
+                { borderColor: colors.border, backgroundColor: colors.surface },
               ]}
             >
               {policies.map((policy, index) => (
@@ -268,13 +347,13 @@ export default function VenueDetailPage({ venue }) {
                     style={[
                       styles.policyRow,
                       index > 0 && styles.policyDivider,
-                      index > 0 && dark({ borderTopColor: colors.border }),
+                      index > 0 && { borderTopColor: colors.border },
                     ]}
                     className="active:opacity-80"
                   >
                     <Ionicons name={policy.icon} size={18} color={colors.textSecondary} />
                     <View style={styles.policyCopy}>
-                      <Text style={[styles.policyTitle, dark({ color: colors.text })]}>
+                      <Text style={[styles.policyTitle, { color: colors.text }]}>
                         {policy.title}
                       </Text>
                     </View>
@@ -311,25 +390,112 @@ export default function VenueDetailPage({ venue }) {
       <View
         style={[
           styles.footerDock,
-          { paddingBottom: footerBottom },
-          dark({ backgroundColor: colors.surface, borderTopColor: colors.border }),
+          {
+            paddingBottom: footerBottom,
+            backgroundColor: colors.surface,
+            borderTopColor: colors.border,
+          },
         ]}
       >
         <View style={styles.footerBar}>
           {manySports ? null : (
-            <Text style={[styles.footerSport, dark({ color: colors.text })]} numberOfLines={1}>
+            <Text style={[styles.footerSport, { color: colors.text }]} numberOfLines={1}>
               {primarySport}
             </Text>
           )}
           <Pressable
-            style={[styles.bookBtn, manySports && styles.bookBtnFull, dark({ backgroundColor: colors.cta })]}
+            style={[
+              styles.bookBtn,
+              manySports && styles.bookBtnFull,
+              { backgroundColor: colors.cta },
+            ]}
             className="active:opacity-90"
             onPress={() => (manySports ? setSportOpen(true) : book())}
           >
-            <Text style={[styles.bookBtnText, dark({ color: colors.ctaText })]}>Book slots</Text>
+            <Text style={[styles.bookBtnText, { color: colors.ctaText }]}>Book slots</Text>
           </Pressable>
         </View>
       </View>
+      <Modal
+        visible={galleryViewer != null && Boolean(venue.gallery?.length)}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => setGalleryViewer(null)}
+      >
+        <View style={styles.galleryViewer}>
+          <View style={[styles.galleryViewerBar, { paddingTop: insets.top + 10 }]}>
+            <Pressable
+              onPress={() => setGalleryViewer(null)}
+              hitSlop={12}
+              style={styles.galleryCloseBtn}
+            >
+              <Ionicons name="close" size={22} color="#FFFFFF" />
+            </Pressable>
+            <View style={styles.galleryCounterPill}>
+              <Text style={styles.galleryCounter}>
+                {(galleryViewer?.index ?? 0) + 1} / {venue.gallery?.length || 0}
+              </Text>
+            </View>
+            <View style={{ width: 40 }} />
+          </View>
+          <FlatList
+            key={`gallery-${galleryViewer?.index ?? 0}`}
+            style={styles.galleryList}
+            data={venue.gallery || []}
+            horizontal
+            pagingEnabled
+            showsHorizontalScrollIndicator={false}
+            initialScrollIndex={galleryViewer?.index ?? 0}
+            getItemLayout={(_, index) => ({
+              length: SCREEN_WIDTH,
+              offset: SCREEN_WIDTH * index,
+              index,
+            })}
+            onMomentumScrollEnd={(event) => {
+              const index = Math.round(event.nativeEvent.contentOffset.x / SCREEN_WIDTH);
+              setGalleryViewer({
+                index: Math.max(0, Math.min(index, (venue.gallery?.length || 1) - 1)),
+              });
+            }}
+            keyExtractor={(_, index) => `gallery-full-${index}`}
+            renderItem={({ item }) => (
+              <View style={styles.gallerySlide}>
+                <Image source={item} style={styles.galleryFullImage} resizeMode="contain" />
+              </View>
+            )}
+          />
+          {(venue.gallery?.length || 0) > 1 ? (
+            <View style={[styles.galleryFilm, { paddingBottom: Math.max(insets.bottom, 16) }]}>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.galleryFilmRow}
+              >
+                {venue.gallery.map((image, index) => {
+                  const active = index === (galleryViewer?.index ?? 0);
+                  return (
+                    <Pressable
+                      key={`thumb-${index}`}
+                      onPress={() => setGalleryViewer({ index })}
+                      style={[
+                        styles.galleryThumb,
+                        {
+                          borderColor: active ? "#FFFFFF" : "transparent",
+                          opacity: active ? 1 : 0.55,
+                        },
+                      ]}
+                    >
+                      <Image source={image} style={styles.galleryFill} resizeMode="cover" />
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            </View>
+          ) : null}
+        </View>
+      </Modal>
+
       <Modal
         visible={sportOpen}
         transparent
@@ -345,7 +511,7 @@ export default function VenueDetailPage({ venue }) {
           <View
             style={[
               styles.sportSheet,
-              { paddingBottom: footerBottom, backgroundColor: isDark ? colors.sheet : "#FFFFFF" },
+              { paddingBottom: footerBottom, backgroundColor: colors.sheetElevated },
             ]}
           >
             <View style={styles.sportHead}>
@@ -360,7 +526,7 @@ export default function VenueDetailPage({ venue }) {
                   key={item.sport}
                   style={[
                     styles.sportCard,
-                    { backgroundColor: isDark ? colors.surfaceMuted : "#F3F4F6" },
+                    { backgroundColor: colors.surfaceMuted },
                   ]}
                   onPress={() => book(item.sport)}
                 >
@@ -383,8 +549,7 @@ export default function VenueDetailPage({ venue }) {
 const styles = StyleSheet.create({
   page: {
     width: SCREEN_WIDTH,
-    flex: 1,
-    backgroundColor: "#FFFFFF" },
+    flex: 1 },
   mediaLayer: {
     overflow: "hidden",
     backgroundColor: "#111111" },
@@ -416,7 +581,6 @@ const styles = StyleSheet.create({
     flexGrow: 1 },
   sheetBody: {
     marginTop: -SHEET_OVERLAP,
-    backgroundColor: "#FFFFFF",
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     overflow: "hidden" },
@@ -426,8 +590,7 @@ const styles = StyleSheet.create({
   handle: {
     width: 40,
     height: 4,
-    borderRadius: 999,
-    backgroundColor: "#D1D5DB" },
+    borderRadius: 999 },
   sheetContent: {
     paddingHorizontal: H_PAD,
     paddingTop: 8 },
@@ -440,7 +603,8 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 22,
     lineHeight: 28,
-    color: "#111827" },
+    fontFamily: FONT.heading,
+    letterSpacing: 0.2 },
   rating: {
     alignItems: "flex-end" },
   ratingScore: {
@@ -460,13 +624,11 @@ const styles = StyleSheet.create({
     fontSize: 11 },
   ratingCount: {
     marginTop: 1,
-    fontSize: 11,
-    color: "#9CA3AF" },
+    fontSize: 11 },
   address: {
     marginTop: 8,
     fontSize: 13,
-    lineHeight: 18,
-    color: "#6B7280" },
+    lineHeight: 18 },
   actionRow: {
     flexDirection: "row",
     gap: 10,
@@ -476,20 +638,21 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 6,
     borderWidth: 1,
-    borderColor: "#E5E7EB",
     borderRadius: 999,
     paddingHorizontal: 14,
-    paddingVertical: 8,
-    backgroundColor: "#FFFFFF" },
+    paddingVertical: 8 },
   actionText: {
-    fontSize: 13,
-    color: "#111827" },
+    fontSize: 13 },
   sectionLabel: {
     marginTop: 22,
     marginBottom: 12,
     fontSize: 12,
     letterSpacing: 1.1,
-    color: "#9CA3AF" },
+    fontFamily: FONT.headingSemi },
+  sectionLabelTight: {
+    fontSize: 12,
+    letterSpacing: 1.1,
+    fontFamily: FONT.headingSemi },
   sportRow: {
     flexDirection: "row",
     flexWrap: "wrap",
@@ -499,14 +662,13 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 8,
     borderWidth: 1,
-    borderColor: "#E5E7EB",
     borderRadius: 14,
     paddingHorizontal: 12,
-    paddingVertical: 10,
-    backgroundColor: "#FFFFFF" },
+    paddingVertical: 10 },
   sportChipText: {
     fontSize: 14,
-    color: "#111827" },
+    fontFamily: FONT.headingSemi,
+    letterSpacing: 0.15 },
   amenityGrid: {
     flexDirection: "row",
     flexWrap: "wrap",
@@ -517,23 +679,129 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 10 },
   amenityText: {
-    fontSize: 14,
-    color: "#111827" },
-  gallery: {
-    gap: GALLERY_GAP },
-  galleryTop: {
+    fontSize: 14 },
+  gallerySection: {
+    marginTop: 22 },
+  galleryHead: {
+    flexDirection: "row",
+    alignItems: "flex-end",
+    justifyContent: "space-between",
+    marginBottom: 12 },
+  galleryCount: {
+    marginTop: 4,
+    fontSize: 13 },
+  gallerySeeAll: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 2,
+    paddingBottom: 2 },
+  gallerySeeAllText: {
+    fontSize: 14 },
+  gallerySoloWrap: {
+    width: GALLERY_INNER,
+    height: Math.round(GALLERY_INNER * 0.62),
+    borderRadius: 18,
+    overflow: "hidden" },
+  gallerySolo: {
+    width: "100%",
+    height: "100%" },
+  galleryPair: {
     flexDirection: "row",
     gap: GALLERY_GAP },
-  galleryImage: {
-    width: GALLERY_SIZE,
-    height: GALLERY_SIZE * 0.86,
+  galleryPairTile: {
+    width: GALLERY_HALF,
+    height: Math.round(GALLERY_HALF * 1.15),
     borderRadius: 16,
-    backgroundColor: "#E5E7EB" },
+    overflow: "hidden" },
+  galleryMosaic: {
+    flexDirection: "row",
+    height: GALLERY_MOSAIC_H,
+    gap: GALLERY_GAP },
+  galleryHero: {
+    flex: 1.35,
+    borderRadius: 18,
+    overflow: "hidden" },
+  galleryStack: {
+    flex: 1,
+    gap: GALLERY_GAP },
+  galleryStackTile: {
+    flex: 1,
+    borderRadius: 16,
+    overflow: "hidden" },
+  galleryFill: {
+    width: "100%",
+    height: "100%" },
+  galleryMore: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: "rgba(0,0,0,0.48)",
+    alignItems: "center",
+    justifyContent: "center" },
+  galleryMoreText: {
+    color: "#FFFFFF",
+    fontSize: 22,
+    letterSpacing: 0.4 },
+  galleryViewer: {
+    flex: 1,
+    backgroundColor: "#000000" },
+  galleryViewerBar: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 2,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 14,
+    paddingBottom: 10 },
+  galleryCloseBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(255,255,255,0.16)" },
+  galleryCounterPill: {
+    minWidth: 64,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 999,
+    backgroundColor: "rgba(255,255,255,0.14)",
+    alignItems: "center" },
+  galleryCounter: {
+    color: "#FFFFFF",
+    fontSize: 13 },
+  galleryList: {
+    flex: 1 },
+  gallerySlide: {
+    width: SCREEN_WIDTH,
+    height: SCREEN_HEIGHT,
+    justifyContent: "center",
+    alignItems: "center",
+    paddingBottom: 96 },
+  galleryFullImage: {
+    width: SCREEN_WIDTH,
+    height: SCREEN_HEIGHT * 0.68 },
+  galleryFilm: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
+    paddingTop: 12,
+    backgroundColor: "rgba(0,0,0,0.55)" },
+  galleryFilmRow: {
+    paddingHorizontal: 16,
+    gap: 8 },
+  galleryThumb: {
+    width: GALLERY_THUMB,
+    height: GALLERY_THUMB,
+    borderRadius: 12,
+    overflow: "hidden",
+    borderWidth: 2,
+    backgroundColor: "#1A1A1A" },
   policyCard: {
     borderWidth: 1,
-    borderColor: "#E5E7EB",
     borderRadius: 16,
-    backgroundColor: "#FFFFFF",
     overflow: "hidden" },
   policyRow: {
     flexDirection: "row",
@@ -542,18 +810,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 14 },
   policyDivider: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: "#E5E7EB" },
+    borderTopWidth: StyleSheet.hairlineWidth },
   policyCopy: {
     flex: 1 },
   policyTitle: {
     fontSize: 14,
-    color: "#111827" },
+    fontFamily: FONT.headingSemi,
+    letterSpacing: 0.15 },
   policyBody: {
     marginTop: 4,
     fontSize: 13,
-    lineHeight: 18,
-    color: "#6B7280" },
+    lineHeight: 18 },
   topActions: {
     position: "absolute",
     top: 0,
@@ -579,9 +846,7 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     zIndex: 5,
-    backgroundColor: "#FFFFFF",
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: "#E5E7EB" },
+    borderTopWidth: StyleSheet.hairlineWidth },
   footerBar: {
     flexDirection: "row",
     alignItems: "center",
@@ -592,10 +857,10 @@ const styles = StyleSheet.create({
   footerSport: {
     flex: 1,
     fontSize: 16,
-    color: "#111827" },
+    fontFamily: FONT.headingSemi,
+    letterSpacing: 0.2 },
   bookBtn: {
     borderRadius: 999,
-    backgroundColor: "#111111",
     paddingHorizontal: 28,
     paddingVertical: 14 },
   bookBtnFull: {
@@ -618,7 +883,9 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     marginBottom: 16 },
   sportTitle: {
-    fontSize: 18 },
+    fontSize: 18,
+    fontFamily: FONT.heading,
+    letterSpacing: 0.2 },
   sportGrid: {
     flexDirection: "row",
     flexWrap: "wrap",
@@ -630,7 +897,9 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     gap: 6 },
   sportName: {
-    fontSize: 16 },
+    fontSize: 16,
+    fontFamily: FONT.headingSemi,
+    letterSpacing: 0.15 },
   sportMeta: {
     flexDirection: "row",
     alignItems: "center",
@@ -639,4 +908,4 @@ const styles = StyleSheet.create({
     fontSize: 13 },
   bookBtnText: {
     fontSize: 15,
-    color: "#FFFFFF" } });
+    fontFamily: FONT.bodyBold } });

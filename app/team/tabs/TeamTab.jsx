@@ -20,7 +20,7 @@ import { createTeamJoinLink } from "@/lib/shareLinks";
 import { TEAM_EMPTY_ICONS, TEAM_EMPTY_ICON_STYLE } from "@/constants/teamEmptyIcons";
 import { useAppearance } from "@/context/AppearanceContext";
 import { getAppTheme } from "@/constants/appearanceTheme";
-import { roleBadge, PlayerAvatar, Badge } from "./helpers";
+import { roleBadge, PlayerAvatar, Badge, FONT } from "./helpers";
 import useKeyboardInset from "@/hooks/useKeyboardInset";
 import { FOOTBALL_PLAYER_POSITIONS, normalizeFootballPositionCode } from "@/components/game/footballFormations";
 
@@ -767,10 +767,7 @@ export default function TeamTab({
         <PlayerAvatar player={p} size={48} />
         <View className="flex-1 ml-3">
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-            <Text
-              className="font-bold text-gray-900"
-              style={isDark ? { color: T.text } : undefined}
-            >
+            <Text className="text-gray-900" style={isDark ? { color: T.text, fontFamily: FONT.bodyBold } : { fontFamily: FONT.bodyBold }}>
               {p.firstName} {p.lastName}
             </Text>
             {isManager && <Ionicons name="shield-checkmark" size={14} color="#6366F1" />}
@@ -781,10 +778,7 @@ export default function TeamTab({
               style={{ backgroundColor: badge.bg, flexDirection: "row", alignItems: "center", gap: 3 }}
             >
               {isManager && <Ionicons name="shield-checkmark" size={10} color={badge.text} />}
-              <Text
-                style={{ color: badge.text }}
-                className="text-xs font-semibold"
-              >
+              <Text style={{ fontFamily: FONT.bodySemi, color: badge.text }} className="text-xs">
                 {badge.label}
               </Text>
             </View>
@@ -823,16 +817,10 @@ export default function TeamTab({
               className={`px-2 h-10 rounded-xl items-center justify-center ${isDark ? "" : "bg-gray-100"}`}
               style={isDark ? { backgroundColor: T.surfaceAlt } : undefined}
             >
-              <Text
-                className="font-bold text-gray-700 text-xs"
-                style={isDark ? { color: T.textDim } : undefined}
-              >
+              <Text className="text-gray-700 text-xs" style={isDark ? { color: T.textDim, fontFamily: FONT.headingSemi } : { fontFamily: FONT.headingSemi }}>
                 ELO
               </Text>
-              <Text
-                className="font-bold text-gray-700 text-xs"
-                style={isDark ? { color: T.text } : undefined}
-              >
+              <Text className="text-gray-700 text-xs" style={isDark ? { color: T.text, fontFamily: FONT.headingSemi } : { fontFamily: FONT.headingSemi }}>
                 {p.chessRating}
               </Text>
             </View>
@@ -843,10 +831,7 @@ export default function TeamTab({
               className={`w-10 h-10 rounded-xl items-center justify-center ${isDark ? "" : "bg-gray-100"}`}
               style={isDark ? { backgroundColor: T.surfaceAlt } : undefined}
             >
-              <Text
-                className="font-bold text-gray-700"
-                style={isDark ? { color: T.text } : undefined}
-              >
+              <Text className="text-gray-700" style={isDark ? { color: T.text, fontFamily: FONT.bodyBold } : { fontFamily: FONT.bodyBold }}>
                 #{p.jerseyNumber}
               </Text>
             </View>
@@ -891,10 +876,7 @@ export default function TeamTab({
       {/* Header */}
       <View className="flex-row items-center justify-between px-4 pt-4 pb-2">
         <View>
-          <Text
-            className="text-lg font-bold text-gray-900"
-            style={isDark ? { color: T.text } : undefined}
-          >
+          <Text className="text-lg text-gray-900" style={isDark ? { color: T.text, fontFamily: FONT.heading } : { fontFamily: FONT.heading }}>
             {isShowingOpponent ? "Roster" : "Roster"} (
             {allMembers.length})
           </Text>
@@ -915,7 +897,7 @@ export default function TeamTab({
                 }}
               >
                 <Text
-                  style={{ fontSize: 10, fontWeight: "500", color: "#60A5FA" }}
+                  style={{ fontFamily: FONT.bodyMedium, fontSize: 10, color: "#60A5FA" }}
                 >
                   {opponentTeamData.teamName}
                 </Text>
@@ -938,7 +920,7 @@ export default function TeamTab({
                 className="bg-[#9AEA62] px-3 py-3 rounded-sm flex-row items-center gap-1"
               >
                 <Ionicons name="share-social-outline" size={16} color="#081126" />
-                <Text className="text-[#081126] font-bold text-sm">Invite</Text>
+                <Text className="text-[#081126] text-sm" style={{ fontFamily: FONT.bodyBold }}>Invite</Text>
               </TouchableOpacity>
             )}
             <TouchableOpacity
@@ -972,8 +954,8 @@ export default function TeamTab({
             >
               <Ionicons name="person-add" size={16} color={isDark ? "#F5F5F7" : "#9AEA62"} />
               <Text
-                className={`font-bold text-sm ${isDark ? "" : "text-[#9AEA62]"}`}
-                style={isDark ? { color: "#F5F5F7" } : undefined}
+                className={`text-sm ${isDark ? "" : "text-[#9AEA62]"}`}
+                style={isDark ? { color: "#F5F5F7", fontFamily: FONT.bodyBold } : { fontFamily: FONT.bodyBold }}
               >
                 Add Member
               </Text>
@@ -1018,14 +1000,12 @@ export default function TeamTab({
             >
               <Text
                 numberOfLines={1}
-                style={{
-                  fontSize: 13, fontWeight: "800",
+                style={{ fontFamily: FONT.bodyBold, fontSize: 13,
                   color:
                     activeRoster === "myTeam"
                       ? (isDark ? "#F5F5F7" : "#9AEA62")
                       : (isDark ? "#71717A" : "#94A3B8"),
-                  flexShrink: 1,
-                }}
+                  flexShrink: 1, }}
               >
                 {team?.teamName || "My Team"}
               </Text>
@@ -1059,14 +1039,12 @@ export default function TeamTab({
             >
               <Text
                 numberOfLines={1}
-                style={{
-                  fontSize: 13, fontWeight: "800",
+                style={{ fontFamily: FONT.bodyBold, fontSize: 13,
                   color:
                     activeRoster === "opponent"
                       ? (isDark ? "#F5F5F7" : "#9AEA62")
                       : (isDark ? "#71717A" : "#94A3B8"),
-                  flexShrink: 1,
-                }}
+                  flexShrink: 1, }}
               >
                 {opponentTeamData?.teamName || "Opponent"}
               </Text>
@@ -1140,7 +1118,7 @@ export default function TeamTab({
               onPress={openAdd}
               className="mt-4 bg-[#9AEA62] px-6 py-3 rounded-xl"
             >
-              <Text className="text-[#081126] font-bold">Add First Member</Text>
+              <Text className="text-[#081126]" style={{ fontFamily: FONT.bodyBold }}>Add First Member</Text>
             </TouchableOpacity>
           )}
         </ScrollView>
@@ -1182,7 +1160,7 @@ export default function TeamTab({
               <View style={{ paddingHorizontal: 24, paddingTop: 12, paddingBottom: 8, flexShrink: 0 }}>
               <View className="flex-row items-center justify-between">
                 <View>
-                  <Text style={{ fontSize: 20, fontWeight: "800", color: isDark ? T.text : "#081126" }}>
+                  <Text style={{ fontFamily: FONT.heading, fontSize: 20, color: isDark ? T.text : "#081126" }}>
                     {editingPlayer ? "Edit Member" : "Add Member"}
                   </Text>
                   <Text style={{ fontSize: 12, color: isDark ? T.textMuted : "#9CA3AF", marginTop: 2 }}>
@@ -1248,14 +1226,14 @@ export default function TeamTab({
                       style={{ flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: "#081126", paddingHorizontal: 14, paddingVertical: 8, borderRadius: 10 }}
                     >
                       <Ionicons name="camera-outline" size={16} color="#9AEA62" />
-                      <Text style={{ color: "#9AEA62", fontWeight: "700", fontSize: 12 }}>Camera</Text>
+                      <Text style={{ fontFamily: FONT.bodyBold, color: "#9AEA62", fontSize: 12 }}>Camera</Text>
                     </TouchableOpacity>
                     <TouchableOpacity
                       onPress={pickPlayerImage}
                       style={{ flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: isDark ? T.surfaceAlt : "#F1F5F9", paddingHorizontal: 14, paddingVertical: 8, borderRadius: 10 }}
                     >
                       <Ionicons name="image-outline" size={16} color={isDark ? T.textDim : "#374151"} />
-                      <Text style={{ color: isDark ? T.textDim : "#374151", fontWeight: "700", fontSize: 12 }}>Gallery</Text>
+                      <Text style={{ fontFamily: FONT.bodyBold, color: isDark ? T.textDim : "#374151", fontSize: 12 }}>Gallery</Text>
                     </TouchableOpacity>
                   </View>
                 </View>
@@ -1269,12 +1247,9 @@ export default function TeamTab({
                     style={{ padding: 12, borderRadius: 8, marginBottom: 12 }}
                   >
                     <Text
-                      style={{
-                        fontSize: 13,
-                        fontWeight: "500",
+                      style={{ fontFamily: FONT.bodyMedium, fontSize: 13,
                         color: isDark ? T.text : "#111827",
-                        marginBottom: 8,
-                      }}
+                        marginBottom: 8, }}
                     >
                       Adding player to:
                     </Text>
@@ -1322,14 +1297,11 @@ export default function TeamTab({
                           }}
                         >
                           <Text
-                            style={{
-                              fontSize: 13,
-                              fontWeight: "600",
+                            style={{ fontFamily: FONT.bodySemi, fontSize: 13,
                               color:
                                 modalSelectedTeamId === opt.id
                                   ? "#eaedf4"
-                                  : (isDark ? T.textMuted : "#97999c"),
-                            }}
+                                  : (isDark ? T.textMuted : "#97999c"), }}
                             numberOfLines={1}
                           >
                             {opt.name}
@@ -1348,10 +1320,7 @@ export default function TeamTab({
 
               <View className="flex-row gap-3 mb-3">
                 <View className="flex-1">
-                  <Text
-                    className="text-gray-500 text-xs font-bold mb-1"
-                    style={isDark ? { color: T.textMuted } : undefined}
-                  >
+                  <Text className="text-gray-500 text-xs mb-1" style={isDark ? { color: T.textMuted, fontFamily: FONT.headingSemi } : { fontFamily: FONT.headingSemi }}>
                     FIRST NAME *
                   </Text>
                   <TextInput
@@ -1363,6 +1332,7 @@ export default function TeamTab({
                     placeholder="First name"
                     placeholderTextColor={isDark ? T.textMuted : "#9CA3AF"}
                     style={{
+                      fontFamily: FONT.body,
                       backgroundColor: isDark ? T.inputBg : "#F3F4F6",
                       borderRadius: 12,
                       paddingHorizontal: 16,
@@ -1377,10 +1347,7 @@ export default function TeamTab({
                   ) : null}
                 </View>
                 <View className="flex-1">
-                  <Text
-                    className="text-gray-500 text-xs font-bold mb-1"
-                    style={isDark ? { color: T.textMuted } : undefined}
-                  >
+                  <Text className="text-gray-500 text-xs mb-1" style={isDark ? { color: T.textMuted, fontFamily: FONT.headingSemi } : { fontFamily: FONT.headingSemi }}>
                     LAST NAME
                   </Text>
                   <TextInput
@@ -1390,6 +1357,7 @@ export default function TeamTab({
                       if (formErrors.lastName || formErrors.submit) clearFieldError("lastName");
                     }}
                     style={{
+                      fontFamily: FONT.body,
                       backgroundColor: isDark ? T.inputBg : "#F3F4F6",
                       borderRadius: 12,
                       paddingHorizontal: 16,
@@ -1412,27 +1380,21 @@ export default function TeamTab({
                   {isChessTeam ? (
                     <>
                       <View className="flex-1">
-                        <Text
-                          className="text-gray-500 text-xs font-bold mb-1"
-                          style={isDark ? { color: T.textMuted } : undefined}
-                        >
+                        <Text className="text-gray-500 text-xs mb-1" style={isDark ? { color: T.textMuted, fontFamily: FONT.headingSemi } : { fontFamily: FONT.headingSemi }}>
                           ELO RATING
                         </Text>
                         <TextInput
                           value={form.chessRating}
                           onChangeText={(v) => setForm({ ...form, chessRating: v })}
                           className={isDark ? "rounded-xl px-4 py-3" : "bg-gray-100 rounded-xl px-4 py-3"}
-                          style={isDark ? { backgroundColor: T.inputBg, color: T.text } : { color: "#111827" }}
+                          style={isDark ? { backgroundColor: T.inputBg, color: T.text, fontFamily: FONT.body } : { color: "#111827", fontFamily: FONT.body }}
                           placeholder="e.g. 1200"
                           placeholderTextColor={isDark ? T.textMuted : "#9CA3AF"}
                           keyboardType="number-pad"
                         />
                       </View>
                       <View className="flex-1">
-                        <Text
-                          className="text-gray-500 text-xs font-bold mb-1"
-                          style={isDark ? { color: T.textMuted } : undefined}
-                        >
+                        <Text className="text-gray-500 text-xs mb-1" style={isDark ? { color: T.textMuted, fontFamily: FONT.headingSemi } : { fontFamily: FONT.headingSemi }}>
                           PREFERRED COLOR
                         </Text>
                         <View className="flex-row gap-1">
@@ -1448,7 +1410,7 @@ export default function TeamTab({
                                 backgroundColor: form.preferredColor === c ? "#081126" : (isDark ? T.inputBg : "#F3F4F6"),
                               }}
                             >
-                              <Text style={{ fontSize: 12, fontWeight: "700", color: form.preferredColor === c ? "#9AEA62" : (isDark ? T.textDim : "#6B7280"), textTransform: "capitalize" }}>
+                              <Text style={{ fontFamily: FONT.bodyBold, fontSize: 12, color: form.preferredColor === c ? "#9AEA62" : (isDark ? T.textDim : "#6B7280"), textTransform: "capitalize" }}>
                                 {c === "white" ? "♔" : c === "black" ? "♚" : "Any"}
                               </Text>
                             </TouchableOpacity>
@@ -1459,10 +1421,7 @@ export default function TeamTab({
                   ) : isFootballTeam ? (
                     <>
                       <View style={{ marginBottom: 12 }}>
-                        <Text
-                          className="text-gray-500 text-xs font-bold mb-1"
-                          style={isDark ? { color: T.textMuted } : undefined}
-                        >
+                        <Text className="text-gray-500 text-xs mb-1" style={isDark ? { color: T.textMuted, fontFamily: FONT.headingSemi } : { fontFamily: FONT.headingSemi }}>
                           POSITION {form.position ? `· ${form.position}` : ""}
                         </Text>
                         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
@@ -1488,13 +1447,10 @@ export default function TeamTab({
                                 }}
                               >
                                 <Text
-                                  style={{
-                                    fontSize: 12,
-                                    fontWeight: "800",
+                                  style={{ fontFamily: FONT.bodyBold, fontSize: 12,
                                     color: active
                                       ? "#9AEA62"
-                                      : (isDark ? T.textDim : "#374151"),
-                                  }}
+                                      : (isDark ? T.textDim : "#374151"), }}
                                 >
                                   {opt.code}
                                 </Text>
@@ -1513,10 +1469,7 @@ export default function TeamTab({
                         )}
                       </View>
                       <View style={{ maxWidth: 140 }}>
-                        <Text
-                          className="text-gray-500 text-xs font-bold mb-1"
-                          style={isDark ? { color: T.textMuted } : undefined}
-                        >
+                        <Text className="text-gray-500 text-xs mb-1" style={isDark ? { color: T.textMuted, fontFamily: FONT.headingSemi } : { fontFamily: FONT.headingSemi }}>
                           JERSEY #
                         </Text>
                         <TextInput
@@ -1529,6 +1482,7 @@ export default function TeamTab({
                           placeholderTextColor={isDark ? T.textMuted : "#9CA3AF"}
                           keyboardType="number-pad"
                           style={{
+                            fontFamily: FONT.body,
                             backgroundColor: isDark ? T.inputBg : "#F3F4F6",
                             borderRadius: 12,
                             paddingHorizontal: 16,
@@ -1546,26 +1500,20 @@ export default function TeamTab({
                   ) : (
                     <>
                       <View className="flex-1">
-                        <Text
-                          className="text-gray-500 text-xs font-bold mb-1"
-                          style={isDark ? { color: T.textMuted } : undefined}
-                        >
+                        <Text className="text-gray-500 text-xs mb-1" style={isDark ? { color: T.textMuted, fontFamily: FONT.headingSemi } : { fontFamily: FONT.headingSemi }}>
                           POSITION
                         </Text>
                         <TextInput
                           value={form.position}
                           onChangeText={(v) => setForm({ ...form, position: v })}
                           className={isDark ? "rounded-xl px-4 py-3" : "bg-gray-100 rounded-xl px-4 py-3"}
-                          style={isDark ? { backgroundColor: T.inputBg, color: T.text } : { color: "#111827" }}
+                          style={isDark ? { backgroundColor: T.inputBg, color: T.text, fontFamily: FONT.body } : { color: "#111827", fontFamily: FONT.body }}
                           placeholder="Position"
                           placeholderTextColor={isDark ? T.textMuted : "#9CA3AF"}
                         />
                       </View>
                       <View className="flex-1">
-                        <Text
-                          className="text-gray-500 text-xs font-bold mb-1"
-                          style={isDark ? { color: T.textMuted } : undefined}
-                        >
+                        <Text className="text-gray-500 text-xs mb-1" style={isDark ? { color: T.textMuted, fontFamily: FONT.headingSemi } : { fontFamily: FONT.headingSemi }}>
                           JERSEY #
                         </Text>
                         <TextInput
@@ -1578,6 +1526,7 @@ export default function TeamTab({
                           placeholderTextColor={isDark ? T.textMuted : "#9CA3AF"}
                           keyboardType="number-pad"
                           style={{
+                            fontFamily: FONT.body,
                             backgroundColor: isDark ? T.inputBg : "#F3F4F6",
                             borderRadius: 12,
                             paddingHorizontal: 16,
@@ -1601,10 +1550,7 @@ export default function TeamTab({
                   emailFieldY.current = e.nativeEvent.layout.y;
                 }}
               >
-                <Text
-                  className="text-gray-500 text-xs font-bold mb-1"
-                  style={isDark ? { color: T.textMuted } : undefined}
-                >
+                <Text className="text-gray-500 text-xs mb-1" style={isDark ? { color: T.textMuted, fontFamily: FONT.headingSemi } : { fontFamily: FONT.headingSemi }}>
                   CONTACT EMAIL
                 </Text>
                 <TextInput
@@ -1615,6 +1561,7 @@ export default function TeamTab({
                   }}
                   onFocus={() => scrollToFieldY(playerModalScrollRef, emailFieldY.current)}
                   style={{
+                    fontFamily: FONT.body,
                     backgroundColor: isDark ? T.inputBg : "#F3F4F6",
                     borderRadius: 12,
                     paddingHorizontal: 16,
@@ -1634,10 +1581,7 @@ export default function TeamTab({
                 ) : null}
               </View>
 
-              <Text
-                className="text-gray-500 text-xs font-bold mb-2"
-                style={isDark ? { color: T.textMuted } : undefined}
-              >
+              <Text className="text-gray-500 text-xs mb-2" style={isDark ? { color: T.textMuted, fontFamily: FONT.headingSemi } : { fontFamily: FONT.headingSemi }}>
                 ROLE
               </Text>
               <View className="flex-row gap-2 mb-2">
@@ -1648,10 +1592,7 @@ export default function TeamTab({
                     className="flex-1 py-2.5 rounded-xl items-center"
                     style={{ backgroundColor: form.role === r ? "#081126" : (isDark ? T.inputBg : "#F3F4F6") }}
                   >
-                    <Text
-                      style={{ color: form.role === r ? "#9AEA62" : (isDark ? T.textDim : "#6B7280") }}
-                      className="font-bold capitalize text-sm"
-                    >
+                    <Text style={{ fontFamily: FONT.bodyBold, color: form.role === r ? "#9AEA62" : (isDark ? T.textDim : "#6B7280") }} className="capitalize text-sm">
                       {r}
                     </Text>
                   </TouchableOpacity>
@@ -1698,7 +1639,7 @@ export default function TeamTab({
                   {saving ? (
                     <ActivityIndicator color="#081126" />
                   ) : (
-                    <Text className="text-[#081126] font-bold text-base">
+                    <Text className="text-[#081126] text-base" style={{ fontFamily: FONT.bodyBold }}>
                       {editingPlayer ? "Update" : "Add Member"}
                     </Text>
                   )}
@@ -1736,7 +1677,7 @@ export default function TeamTab({
             <View style={{ width: 52, height: 52, borderRadius: 26, backgroundColor: "#081126", alignItems: "center", justifyContent: "center", marginBottom: 12 }}>
               <Ionicons name="qr-code-outline" size={26} color="#9AEA62" />
             </View>
-            <Text style={{ color: isDark ? T.text : "#081126", fontSize: 20, fontWeight: "900", textAlign: "center" }}>
+            <Text style={{ fontFamily: FONT.heading, color: isDark ? T.text : "#081126", fontSize: 20, textAlign: "center" }}>
               Share Team Join QR
             </Text>
             <Text style={{ color: isDark ? T.textDim : "#6B7280", fontSize: 13, textAlign: "center", marginTop: 6, marginBottom: 18 }}>
@@ -1745,7 +1686,7 @@ export default function TeamTab({
 
             {inviteTeamOptions.length > 1 && (
               <View style={{ width: "100%", marginBottom: 18 }}>
-                <Text style={{ color: isDark ? T.textDim : "#374151", fontSize: 12, fontWeight: "800", marginBottom: 8 }}>
+                <Text style={{ fontFamily: FONT.bodyBold, color: isDark ? T.textDim : "#374151", fontSize: 12, marginBottom: 8 }}>
                   Invite players to
                 </Text>
                 <View style={{ flexDirection: "row", backgroundColor: isDark ? T.segmentBg : "#E5E7EB", borderRadius: 14, padding: 4, gap: 8 }}>
@@ -1770,11 +1711,8 @@ export default function TeamTab({
                         }}
                       >
                         <Text
-                          style={{
-                            color: isSelected ? option.accent : (isDark ? T.textDim : "#6B7280"),
-                            fontSize: 13,
-                            fontWeight: "700",
-                          }}
+                          style={{ fontFamily: FONT.bodyBold, color: isSelected ? option.accent : (isDark ? T.textDim : "#6B7280"),
+                            fontSize: 13, }}
                           numberOfLines={1}
                         >
                           {option.name}
@@ -1793,10 +1731,10 @@ export default function TeamTab({
             ) : joinShareUrl ? (
               <>
                 <View style={{ width: "100%", backgroundColor: isDark ? T.surfaceAlt : "#F8FAFC", borderRadius: 12, paddingHorizontal: 14, paddingVertical: 10, marginBottom: 14 }}>
-                  <Text style={{ color: isDark ? T.textMuted : "#6B7280", fontSize: 11, fontWeight: "700", marginBottom: 2 }}>
+                  <Text style={{ fontFamily: FONT.bodyBold, color: isDark ? T.textMuted : "#6B7280", fontSize: 11, marginBottom: 2 }}>
                     Selected team
                   </Text>
-                  <Text style={{ color: isDark ? T.text : "#081126", fontSize: 15, fontWeight: "800" }}>
+                  <Text style={{ fontFamily: FONT.bodyBold, color: isDark ? T.text : "#081126", fontSize: 15 }}>
                     {selectedInviteTeam?.name || team?.teamName || "My Team"}
                   </Text>
                 </View>
@@ -1804,7 +1742,7 @@ export default function TeamTab({
                   <QRCode value={joinShareUrl} size={190} />
                 </View>
                 <View style={{ width: "100%", backgroundColor: isDark ? T.surfaceAlt : "#F3F4F6", borderRadius: 12, padding: 12, marginTop: 16 }}>
-                  <Text style={{ color: isDark ? T.textDim : "#374151", fontSize: 12, fontWeight: "700", marginBottom: 4 }}>Join link</Text>
+                  <Text style={{ fontFamily: FONT.bodyBold, color: isDark ? T.textDim : "#374151", fontSize: 12, marginBottom: 4 }}>Join link</Text>
                   <Text style={{ color: isDark ? T.textMuted : "#6B7280", fontSize: 12 }} numberOfLines={3}>{joinShareUrl}</Text>
                 </View>
                 <TouchableOpacity
@@ -1812,11 +1750,11 @@ export default function TeamTab({
                   style={{ width: "100%", marginTop: 16, backgroundColor: "#9AEA62", borderRadius: 14, paddingVertical: 14, alignItems: "center", flexDirection: "row", justifyContent: "center", gap: 8 }}
                 >
                   <Ionicons name="share-social-outline" size={18} color="#081126" />
-                  <Text style={{ color: "#081126", fontWeight: "800", fontSize: 15 }}>Share Link</Text>
+                  <Text style={{ fontFamily: FONT.bodyBold, color: "#081126", fontSize: 15 }}>Share Link</Text>
                 </TouchableOpacity>
               </>
             ) : (
-              <Text style={{ color: isDark ? T.dangerText : "#EF4444", fontWeight: "700", paddingVertical: 24 }}>Could not create join link.</Text>
+              <Text style={{ fontFamily: FONT.bodyBold, color: isDark ? T.dangerText : "#EF4444", paddingVertical: 24 }}>Could not create join link.</Text>
             )}
         </BottomSheetScrollView>
       </BottomSheet>

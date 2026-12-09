@@ -8,7 +8,7 @@ import { useHomeTheme } from "./usePlayTheme";
 
 export default function VenueDetailScreen() {
   const insets = useSafeAreaInsets();
-  const { colors, dark } = useHomeTheme();
+  const { colors } = useHomeTheme();
   const { playlist, selectedIndex, closeVenue, slotsVenue, closeSlots } = useVenueDetail();
   const venue = playlist[selectedIndex];
 
@@ -24,7 +24,7 @@ export default function VenueDetailScreen() {
       statusBarTranslucent
       presentationStyle="fullScreen"
     >
-      <View style={[styles.root, dark({ backgroundColor: colors.bg })]}>
+      <View style={[styles.root, { backgroundColor: colors.bg }]}>
         <VenueDetailPage venue={venue} />
 
         {!slotsVenue ? (
@@ -46,8 +46,7 @@ export default function VenueDetailScreen() {
 
 const styles = StyleSheet.create({
   root: {
-    flex: 1,
-    backgroundColor: "#FFFFFF" },
+    flex: 1 },
   topBar: {
     position: "absolute",
     top: 0,

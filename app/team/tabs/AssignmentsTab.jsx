@@ -50,6 +50,7 @@ import { showLocalNotification } from "@/services/PushNotificationService";
 import useKeyboardInset from "@/hooks/useKeyboardInset";
 import { useAppearance } from "@/context/AppearanceContext";
 import { getAppTheme } from "@/constants/appearanceTheme";
+import { FONT } from "../teamTypography";
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 const ET_COLOR = { game: "#89d9a6", practice: "#708fd1", other: "#c9a276" };
@@ -247,19 +248,17 @@ function AssignmentCard({
 
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text
-              style={{
-                fontWeight: "800",
+              style={{ fontFamily: FONT.bodyBold,
                 fontSize: 15,
                 color: isDark ? T.text : "#0F172A",
-                lineHeight: 20,
-              }}
+                lineHeight: 20, }}
               numberOfLines={2}
             >
               {a.assignment}
             </Text>
             <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6, marginTop: 5 }}>
               <View style={{ paddingHorizontal: 8, paddingVertical: 2, borderRadius: 20, backgroundColor: bg }}>
-                <Text style={{ fontSize: 11, fontWeight: "700", color, textTransform: "capitalize" }}>
+                <Text style={{ fontFamily: FONT.bodyBold, fontSize: 11, color, textTransform: "capitalize" }}>
                   {a.eventType || "event"}
                 </Text>
               </View>
@@ -275,7 +274,7 @@ function AssignmentCard({
                 }}
               >
                 <Ionicons name={sc.icon} size={11} color={sc.text} />
-                <Text style={{ fontSize: 11, fontWeight: "700", color: sc.text }}>{sc.label}</Text>
+                <Text style={{ fontFamily: FONT.bodyBold, fontSize: 11, color: sc.text }}>{sc.label}</Text>
               </View>
             </View>
           </View>
@@ -325,22 +324,16 @@ function AssignmentCard({
             <PlayerAvatar player={fakePlayer} size={36} />
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text
-                style={{
-                  fontSize: 10,
-                  fontWeight: "700",
+                style={{ fontFamily: FONT.bodyBold, fontSize: 10,
                   color: isDark ? T.textMuted : "#94A3B8",
-                  letterSpacing: 0.6,
-                }}
+                  letterSpacing: 0.6, }}
               >
                 ASSIGNED TO
               </Text>
               <Text
-                style={{
-                  fontSize: 14,
-                  fontWeight: "700",
+                style={{ fontFamily: FONT.bodyBold, fontSize: 14,
                   color: isDark ? T.text : "#0F172A",
-                  marginTop: 1,
-                }}
+                  marginTop: 1, }}
                 numberOfLines={1}
               >
                 {a.assignedTo || "Unassigned"}
@@ -356,11 +349,8 @@ function AssignmentCard({
                 }}
               >
                 <Text
-                  style={{
-                    fontSize: 10,
-                    fontWeight: "800",
-                    color: isDark ? "#F5F5F7" : "#081126",
-                  }}
+                  style={{ fontFamily: FONT.bodyBold, fontSize: 10,
+                    color: isDark ? "#F5F5F7" : "#081126", }}
                 >
                   YOU
                 </Text>
@@ -381,27 +371,21 @@ function AssignmentCard({
             >
               <Ionicons name="calendar-outline" size={15} color={isDark ? T.textDim : "#64748B"} />
               <Text
-                style={{
-                  fontSize: 13,
-                  fontWeight: "600",
+                style={{ fontFamily: FONT.bodySemi, fontSize: 13,
                   color: isDark ? T.textDim : "#475569",
-                  flex: 1,
-                }}
+                  flex: 1, }}
                 numberOfLines={1}
               >
                 {linkedEvent.title || linkedEvent.eventType}
               </Text>
               {eventDate ? (
                 <Text
-                  style={{
-                    fontSize: 12,
-                    fontWeight: "600",
-                    color: isDark ? T.textMuted : "#94A3B8",
-                  }}
+                  style={{ fontFamily: FONT.bodySemi, fontSize: 12,
+                    color: isDark ? T.textMuted : "#94A3B8", }}
                 >
                   {eventDate}
                 </Text>
-              ) : null}
+              ) : null}}
             </View>
           )}
         </View>
@@ -410,13 +394,10 @@ function AssignmentCard({
         {a.items?.length > 0 && (
           <View style={{ marginTop: 10 }}>
             <Text
-              style={{
-                fontSize: 10,
-                fontWeight: "700",
+              style={{ fontFamily: FONT.bodyBold, fontSize: 10,
                 color: isDark ? T.textMuted : "#94A3B8",
                 letterSpacing: 0.6,
-                marginBottom: 6,
-              }}
+                marginBottom: 6, }}
             >
               ITEMS NEEDED
             </Text>
@@ -438,11 +419,8 @@ function AssignmentCard({
                 >
                   <Ionicons name="cube-outline" size={11} color={isDark ? T.textDim : "#64748B"} />
                   <Text
-                    style={{
-                      fontSize: 12,
-                      fontWeight: "600",
-                      color: isDark ? T.text : "#334155",
-                    }}
+                    style={{ fontFamily: FONT.bodySemi, fontSize: 12,
+                      color: isDark ? T.text : "#334155", }}
                   >
                     {item}
                   </Text>
@@ -484,15 +462,12 @@ function AssignmentCard({
             />
             <View style={{ flex: 1 }}>
               <Text
-                style={{
-                  fontSize: 10,
-                  fontWeight: "700",
+                style={{ fontFamily: FONT.bodyBold, fontSize: 10,
                   color:
                     isOwner && !isMyAssignment
                       ? (isDark ? "#FBBF24" : "#B45309")
                       : (isDark ? "#93C5FD" : "#0369A1"),
-                  marginBottom: 2,
-                }}
+                  marginBottom: 2, }}
               >
                 {isOwner && !isMyAssignment ? "NOTE FROM PLAYER" : "YOUR NOTE"}
               </Text>
@@ -510,7 +485,7 @@ function AssignmentCard({
               </Text>
             </View>
           </View>
-        ) : null}
+        ) : null}}
 
         {/* Actions — pending & mine */}
         {isMyAssignment && isPending && (
@@ -533,7 +508,7 @@ function AssignmentCard({
               }}
             >
               <Ionicons name="close-outline" size={16} color="#DC2626" />
-              <Text style={{ color: "#DC2626", fontWeight: "700", fontSize: 13 }}>Decline</Text>
+              <Text style={{ fontFamily: FONT.bodyBold, color: "#DC2626", fontSize: 13 }}>Decline</Text>
             </TouchableOpacity>
             <TouchableOpacity
               onPress={() => onRespond("confirmed")}
@@ -551,7 +526,7 @@ function AssignmentCard({
               }}
             >
               <Ionicons name="checkmark" size={16} color="#B7FF57" />
-              <Text style={{ color: "#B7FF57", fontWeight: "800", fontSize: 13 }}>Accept</Text>
+              <Text style={{ fontFamily: FONT.bodyBold, color: "#B7FF57", fontSize: 13 }}>Accept</Text>
             </TouchableOpacity>
           </View>
         )}
@@ -571,7 +546,7 @@ function AssignmentCard({
             }}
           >
             <Ionicons name={sc.icon} size={15} color={sc.text} />
-            <Text style={{ fontWeight: "700", fontSize: 13, color: sc.text }}>
+            <Text style={{ fontFamily: FONT.bodyBold, fontSize: 13, color: sc.text }}>
               You {a.status} this assignment
             </Text>
           </View>
@@ -1136,7 +1111,7 @@ export default function AssignmentsTab({
       >
         <View className="flex-row items-center justify-between mb-4">
           <View>
-            <Text className="text-xl font-bold" style={{ color: isDark ? T.text : "#111827" }}>Assignments</Text>
+            <Text className="text-xl" style={{ fontFamily: FONT.heading, color: isDark ? T.text : "#111827" }}>Assignments</Text>
             <Text className="text-sm mt-0.5" style={{ color: isDark ? T.textMuted : "#9CA3AF" }}>{assignments.length} total</Text>
           </View>
           {isOwner && (
@@ -1151,7 +1126,7 @@ export default function AssignmentsTab({
                 }
               >
                 <Ionicons name="sparkles" size={15} color={isDark ? T.text : "#081126"} />
-                <Text className="font-bold text-xs" style={{ color: isDark ? T.text : "#081126" }}>Auto-assign</Text>
+                <Text className="text-xs" style={{ fontFamily: FONT.headingSemi, color: isDark ? T.text : "#081126" }}>Auto-assign</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 onPress={openModal}
@@ -1159,7 +1134,7 @@ export default function AssignmentsTab({
                 style={{ backgroundColor: "#081126" }}
               >
                 <Ionicons name="add" size={16} color="#B7FF57" />
-                <Text className="font-bold text-sm" style={{ color: "#B7FF57" }}>Assign</Text>
+                <Text className="text-sm" style={{ fontFamily: FONT.bodyBold, color: "#B7FF57" }}>Assign</Text>
               </TouchableOpacity>
             </View>
           )}
@@ -1173,7 +1148,7 @@ export default function AssignmentsTab({
               className="flex-1 py-2 rounded-lg items-center"
               style={{ backgroundColor: filter === k ? "#081126" : "transparent" }}
             >
-              <Text className="font-semibold text-xs" style={{ color: filter === k ? "#B7FF57" : (isDark ? T.textDim : "#6B7280") }}>{l}</Text>
+              <Text className="text-xs" style={{ fontFamily: FONT.bodySemi, color: filter === k ? "#B7FF57" : (isDark ? T.textDim : "#6B7280") }}>{l}</Text>
             </TouchableOpacity>
           ))}
         </View>
@@ -1203,7 +1178,7 @@ export default function AssignmentsTab({
             cachePolicy="memory-disk"
             transition={0}
           />
-          <Text className="text-lg font-semibold" style={{ color: isDark ? T.textDim : "#6B7280" }}>No assignments</Text>
+          <Text className="text-lg" style={{ fontFamily: FONT.heading, color: isDark ? T.textDim : "#6B7280" }}>No assignments</Text>
           <Text className="text-sm mt-1" style={{ color: isDark ? T.textMuted : "#9CA3AF" }}>
             {filter !== "all" ? "Try a different filter" : "Nothing assigned yet"}
           </Text>
@@ -1213,7 +1188,7 @@ export default function AssignmentsTab({
               className="mt-5 px-7 py-3 rounded-xl"
               style={{ backgroundColor: "#B7FF57" }}
             >
-              <Text className="font-bold text-base" style={{ color: "#081126" }}>Create Assignment</Text>
+              <Text className="text-base" style={{ fontFamily: FONT.bodyBold, color: "#081126" }}>Create Assignment</Text>
             </TouchableOpacity>
           )}
         </ScrollView>
@@ -1297,25 +1272,23 @@ export default function AssignmentsTab({
                       <Ionicons name="checkmark-circle" size={22} color={isDark ? "#86EFAC" : "#16A34A"} />
                     </View>
                     <View>
-                      <Text className="text-lg font-bold" style={{ color: isDark ? T.text : "#111827" }}>Accept Assignment</Text>
+                      <Text className="text-lg" style={{ fontFamily: FONT.heading, color: isDark ? T.text : "#111827" }}>Accept Assignment</Text>
                       <Text className="text-xs" style={{ color: isDark ? T.textMuted : "#9CA3AF" }}>You can leave an optional note for your coach</Text>
                     </View>
                   </View>
-                  <Text className="text-xs font-bold mb-2" style={{ color: isDark ? T.textMuted : "#6B7280" }}>NOTE TO COACH (optional)</Text>
+                  <Text className="text-xs mb-2" style={{ fontFamily: FONT.headingSemi, color: isDark ? T.textMuted : "#6B7280" }}>NOTE TO COACH (optional)</Text>
                   <TextInput
                     value={noteText}
                     onChangeText={setNoteText}
                     placeholder="e.g. I'll be there 10 minutes early!"
                     placeholderTextColor={isDark ? T.textMuted : "#9CA3AF"}
                     className="rounded-xl px-4 py-3 mb-5"
-                    style={{
-                      backgroundColor: isDark ? T.inputBg : "#F9FAFB",
+                    style={{ fontFamily: FONT.body, backgroundColor: isDark ? T.inputBg : "#F9FAFB",
                       borderWidth: 1,
                       borderColor: isDark ? T.border : "#E5E7EB",
                       minHeight: 80,
                       textAlignVertical: "top",
-                      color: isDark ? T.text : "#1F2937",
-                    }}
+                      color: isDark ? T.text : "#1F2937", }}
                     multiline
                   />
                   <View className="flex-row gap-2">
@@ -1330,7 +1303,7 @@ export default function AssignmentsTab({
                         opacity: submittingRespond ? 0.6 : 1,
                       }}
                     >
-                      <Text className="font-bold text-sm" style={{ color: isDark ? T.text : "#4B5563" }}>Cancel</Text>
+                      <Text className="text-sm" style={{ fontFamily: FONT.bodyBold, color: isDark ? T.text : "#4B5563" }}>Cancel</Text>
                     </TouchableOpacity>
                     <TouchableOpacity
                       onPress={() => submitRespond(true)}
@@ -1346,7 +1319,7 @@ export default function AssignmentsTab({
                       {submittingRespond ? (
                         <ActivityIndicator size="small" color={isDark ? T.text : "#0284C7"} />
                       ) : (
-                        <Text className="font-bold text-sm" style={{ color: isDark ? T.text : "#0284C7" }}>Skip Note</Text>
+                        <Text className="text-sm" style={{ fontFamily: FONT.bodyBold, color: isDark ? T.text : "#0284C7" }}>Skip Note</Text>
                       )}
                     </TouchableOpacity>
                     <TouchableOpacity
@@ -1363,7 +1336,7 @@ export default function AssignmentsTab({
                       ) : (
                         <>
                           <Ionicons name="checkmark-circle-outline" size={16} color={isDark ? "#B7FF57" : "#fff"} />
-                          <Text className="font-bold text-sm" style={{ color: isDark ? "#B7FF57" : "#fff" }}>Accept</Text>
+                          <Text className="text-sm" style={{ fontFamily: FONT.bodyBold, color: isDark ? "#B7FF57" : "#fff" }}>Accept</Text>
                         </>
                       )}
                     </TouchableOpacity>
@@ -1379,25 +1352,23 @@ export default function AssignmentsTab({
                       <Ionicons name="close-circle" size={22} color="#DC2626" />
                     </View>
                     <View>
-                      <Text className="text-lg font-bold" style={{ color: isDark ? T.text : "#111827" }}>Decline Assignment</Text>
+                      <Text className="text-lg" style={{ fontFamily: FONT.heading, color: isDark ? T.text : "#111827" }}>Decline Assignment</Text>
                       <Text className="text-xs" style={{ color: isDark ? T.textMuted : "#9CA3AF" }}>Let your coach know why (recommended)</Text>
                     </View>
                   </View>
-                  <Text className="text-xs font-bold mb-2" style={{ color: isDark ? T.textMuted : "#6B7280" }}>REASON / NOTE (optional)</Text>
+                  <Text className="text-xs mb-2" style={{ fontFamily: FONT.headingSemi, color: isDark ? T.textMuted : "#6B7280" }}>REASON / NOTE (optional)</Text>
                   <TextInput
                     value={noteText}
                     onChangeText={setNoteText}
                     placeholder="e.g. I have a scheduling conflict that day"
                     placeholderTextColor={isDark ? T.textMuted : "#9CA3AF"}
                     className="rounded-xl px-4 py-3 mb-5"
-                    style={{
-                      backgroundColor: isDark ? T.inputBg : "#F9FAFB",
+                    style={{ fontFamily: FONT.body, backgroundColor: isDark ? T.inputBg : "#F9FAFB",
                       borderWidth: 1,
                       borderColor: isDark ? T.border : "#E5E7EB",
                       minHeight: 80,
                       textAlignVertical: "top",
-                      color: isDark ? T.text : "#1F2937",
-                    }}
+                      color: isDark ? T.text : "#1F2937", }}
                     multiline
                   />
                   <View className="flex-row gap-2">
@@ -1412,7 +1383,7 @@ export default function AssignmentsTab({
                         opacity: submittingRespond ? 0.6 : 1,
                       }}
                     >
-                      <Text className="font-bold text-sm" style={{ color: isDark ? T.text : "#4B5563" }}>Cancel</Text>
+                      <Text className="text-sm" style={{ fontFamily: FONT.bodyBold, color: isDark ? T.text : "#4B5563" }}>Cancel</Text>
                     </TouchableOpacity>
                     <TouchableOpacity
                       onPress={() => submitRespond(true)}
@@ -1428,7 +1399,7 @@ export default function AssignmentsTab({
                       {submittingRespond ? (
                         <ActivityIndicator size="small" color={isDark ? T.text : "#92400E"} />
                       ) : (
-                        <Text className="font-bold text-sm" style={{ color: isDark ? T.text : "#92400E" }}>Skip Note</Text>
+                        <Text className="text-sm" style={{ fontFamily: FONT.bodyBold, color: isDark ? T.text : "#92400E" }}>Skip Note</Text>
                       )}
                     </TouchableOpacity>
                     <TouchableOpacity
@@ -1442,7 +1413,7 @@ export default function AssignmentsTab({
                       ) : (
                         <>
                           <Ionicons name="close-circle-outline" size={16} color="#fff" />
-                          <Text className="text-white font-bold text-sm">Decline</Text>
+                          <Text className="text-white text-sm" style={{ fontFamily: FONT.bodyBold }}>Decline</Text>
                         </>
                       )}
                     </TouchableOpacity>
@@ -1481,7 +1452,7 @@ export default function AssignmentsTab({
         >
               <View className="flex-row items-center justify-between mb-5">
                 <View>
-                  <Text className="text-xl font-bold" style={{ color: isDark ? T.text : "#111827" }}>Edit Assignment</Text>
+                  <Text className="text-xl" style={{ fontFamily: FONT.heading, color: isDark ? T.text : "#111827" }}>Edit Assignment</Text>
                   <Text className="text-xs mt-0.5" style={{ color: isDark ? T.textMuted : "#9CA3AF" }}>{editingAssignment?.assignment}</Text>
                 </View>
                 <TouchableOpacity onPress={() => editSheetRef.current?.close()}>
@@ -1489,7 +1460,7 @@ export default function AssignmentsTab({
                 </TouchableOpacity>
               </View>
 
-              <Text className="text-xs font-bold mb-3" style={{ color: isDark ? T.textMuted : "#6B7280" }}>ASSIGNMENT TYPE *</Text>
+              <Text className="text-xs mb-3" style={{ fontFamily: FONT.headingSemi, color: isDark ? T.textMuted : "#6B7280" }}>ASSIGNMENT TYPE *</Text>
               <View className="flex-row flex-wrap gap-2 mb-4">
                 {assignmentOptions.map((opt) => {
                   const sel = editForm.assignmentType === opt.value;
@@ -1505,7 +1476,7 @@ export default function AssignmentsTab({
                       }}
                     >
                       <Ionicons name={opt.icon} size={14} color={sel ? "#B7FF57" : (isDark ? T.textMuted : "#9CA3AF")} />
-                      <Text className="text-xs font-semibold" style={{ color: sel ? "#B7FF57" : (isDark ? T.textDim : "#6B7280") }}>
+                      <Text className="text-xs" style={{ fontFamily: FONT.bodySemi, color: sel ? "#B7FF57" : (isDark ? T.textDim : "#6B7280") }}>
                         {opt.label}
                       </Text>
                     </TouchableOpacity>
@@ -1515,7 +1486,7 @@ export default function AssignmentsTab({
 
               {editForm.assignmentType === "custom" && (
                 <>
-                  <Text className="text-xs font-bold mb-1" style={{ color: isDark ? T.textMuted : "#6B7280" }}>CUSTOM TITLE *</Text>
+                  <Text className="text-xs mb-1" style={{ fontFamily: FONT.headingSemi, color: isDark ? T.textMuted : "#6B7280" }}>CUSTOM TITLE *</Text>
                   <TextInput
                     value={editForm.customTitle}
                     onChangeText={(v) => setEditForm({ ...editForm, customTitle: v })}
@@ -1523,6 +1494,7 @@ export default function AssignmentsTab({
                     placeholder="Assignment name"
                     placeholderTextColor={isDark ? T.textMuted : "#9CA3AF"}
                     style={{
+                      fontFamily: FONT.body,
                       backgroundColor: isDark ? T.inputBg : "#F3F4F6",
                       borderWidth: isDark ? 1 : 0,
                       borderColor: isDark ? T.border : undefined,
@@ -1532,7 +1504,7 @@ export default function AssignmentsTab({
                 </>
               )}
 
-              <Text className="text-xs font-bold mb-2" style={{ color: isDark ? T.textMuted : "#6B7280" }}>ITEMS NEEDED (optional)</Text>
+              <Text className="text-xs mb-2" style={{ fontFamily: FONT.headingSemi, color: isDark ? T.textMuted : "#6B7280" }}>ITEMS NEEDED (optional)</Text>
               {editForm.items.map((item, i) => (
                 <View key={i} className="flex-row items-center gap-2 mb-2">
                   <TextInput
@@ -1545,6 +1517,7 @@ export default function AssignmentsTab({
                     placeholder={`Item ${i + 1}`}
                     placeholderTextColor={isDark ? T.textMuted : "#9CA3AF"}
                     style={{
+                      fontFamily: FONT.body,
                       backgroundColor: isDark ? T.inputBg : "#F3F4F6",
                       borderWidth: isDark ? 1 : 0,
                       borderColor: isDark ? T.border : undefined,
@@ -1565,7 +1538,7 @@ export default function AssignmentsTab({
                 className="flex-row items-center gap-2 mb-5 py-2"
               >
                 <Ionicons name="add-circle-outline" size={18} color={isDark ? T.refresh : "#16A34A"} />
-                <Text className="font-semibold text-sm" style={{ color: isDark ? T.refresh : "#15803D" }}>Add item</Text>
+                <Text className="text-sm" style={{ fontFamily: FONT.bodySemi, color: isDark ? T.refresh : "#15803D" }}>Add item</Text>
               </TouchableOpacity>
 
               <TouchableOpacity
@@ -1577,7 +1550,7 @@ export default function AssignmentsTab({
                 {editSaving ? (
                   <ActivityIndicator color="#fff" />
                 ) : (
-                  <Text className="font-bold text-base text-white">Save Changes</Text>
+                  <Text className="text-base text-white" style={{ fontFamily: FONT.bodyBold }}>Save Changes</Text>
                 )}
               </TouchableOpacity>
         </BottomSheetScrollView>
@@ -1620,7 +1593,7 @@ export default function AssignmentsTab({
           >
             <View style={{ paddingHorizontal: 24, paddingTop: 16, paddingBottom: 8, flexShrink: 0 }}>
               <View className="flex-row items-center justify-between">
-                <Text className="text-xl font-bold" style={{ color: isDark ? T.text : "#111827" }}>New Assignment</Text>
+                <Text className="text-xl" style={{ fontFamily: FONT.heading, color: isDark ? T.text : "#111827" }}>New Assignment</Text>
                 {isCricketTeam ? (
                   <Text className="text-xs mt-1" style={{ color: isDark ? T.textDim : "#6B7280" }}>Cricket match-day duties — scorer, umpire, drinks & more</Text>
                 ) : null}
@@ -1648,7 +1621,7 @@ export default function AssignmentsTab({
               }}
             >
 
-                <Text className="text-xs font-bold mb-3" style={{ color: isDark ? T.textMuted : "#6B7280" }}>ASSIGNMENT TYPE *</Text>
+                <Text className="text-xs mb-3" style={{ fontFamily: FONT.headingSemi, color: isDark ? T.textMuted : "#6B7280" }}>ASSIGNMENT TYPE *</Text>
                 <View className="flex-row flex-wrap gap-2 mb-4">
                   {assignmentOptions.map((opt) => {
                     const sel = form.assignmentType === opt.value;
@@ -1664,7 +1637,7 @@ export default function AssignmentsTab({
                         }}
                       >
                         <Ionicons name={opt.icon} size={14} color={sel ? "#B7FF57" : (isDark ? T.textMuted : "#9CA3AF")} />
-                        <Text className="text-xs font-semibold" style={{ color: sel ? "#B7FF57" : (isDark ? T.textDim : "#6B7280") }}>
+                        <Text className="text-xs" style={{ fontFamily: FONT.bodySemi, color: sel ? "#B7FF57" : (isDark ? T.textDim : "#6B7280") }}>
                           {opt.label}
                         </Text>
                       </TouchableOpacity>
@@ -1674,7 +1647,7 @@ export default function AssignmentsTab({
 
                 {form.assignmentType === "custom" && (
                   <>
-                    <Text className="text-xs font-bold mb-1" style={{ color: isDark ? T.textMuted : "#6B7280" }}>CUSTOM TITLE *</Text>
+                    <Text className="text-xs mb-1" style={{ fontFamily: FONT.headingSemi, color: isDark ? T.textMuted : "#6B7280" }}>CUSTOM TITLE *</Text>
                     <TextInput
                       value={form.customTitle}
                       onChangeText={(v) => setForm({ ...form, customTitle: v })}
@@ -1682,6 +1655,7 @@ export default function AssignmentsTab({
                       placeholder="Enter assignment name"
                       placeholderTextColor={isDark ? T.textMuted : "#9CA3AF"}
                       style={{
+                        fontFamily: FONT.body,
                         backgroundColor: isDark ? T.inputBg : "#F3F4F6",
                         borderWidth: isDark ? 1 : 0,
                         borderColor: isDark ? T.border : undefined,
@@ -1691,7 +1665,7 @@ export default function AssignmentsTab({
                   </>
                 )}
 
-                <Text className="text-xs font-bold mb-2" style={{ color: isDark ? T.textMuted : "#6B7280" }}>ASSIGN TO *</Text>
+                <Text className="text-xs mb-2" style={{ fontFamily: FONT.headingSemi, color: isDark ? T.textMuted : "#6B7280" }}>ASSIGN TO *</Text>
                 <View
                   className="rounded-xl mb-4 overflow-hidden"
                   style={{
@@ -1724,7 +1698,7 @@ export default function AssignmentsTab({
                             <View className="flex-row items-center gap-3">
                               <PlayerAvatar player={p} size={32} />
                               <View>
-                                <Text className="font-semibold text-sm" style={{ color: sel ? "#B7FF57" : (isDark ? T.text : "#1E293B") }}>
+                                <Text className="text-sm" style={{ fontFamily: FONT.bodySemi, color: sel ? "#B7FF57" : (isDark ? T.text : "#1E293B") }}>
                                   {p.firstName} {p.lastName || " "}
                                 </Text>
                                 {p.position ? (
@@ -1740,7 +1714,7 @@ export default function AssignmentsTab({
                   </ScrollView>
                 </View>
 
-                <Text className="text-xs font-bold mb-2" style={{ color: isDark ? T.textMuted : "#6B7280" }}>LINK TO EVENT *</Text>
+                <Text className="text-xs mb-2" style={{ fontFamily: FONT.headingSemi, color: isDark ? T.textMuted : "#6B7280" }}>LINK TO EVENT *</Text>
                 <View
                   className="rounded-xl mb-4 overflow-hidden"
                   style={{
@@ -1783,7 +1757,7 @@ export default function AssignmentsTab({
                                 />
                               </View>
                               <View>
-                                <Text className="font-semibold text-sm" style={{ color: sel ? "#B7FF57" : (isDark ? T.text : "#1E293B") }}>
+                                <Text className="text-sm" style={{ fontFamily: FONT.bodySemi, color: sel ? "#B7FF57" : (isDark ? T.text : "#1E293B") }}>
                                   {ev.title || ev.eventType}
                                 </Text>
                                 <Text className="text-xs" style={{ color: sel ? "#B7FF57" : (isDark ? T.textMuted : "#94A3B8") }}>
@@ -1799,7 +1773,7 @@ export default function AssignmentsTab({
                   </ScrollView>
                 </View>
 
-                <Text className="text-xs font-bold mb-2" style={{ color: isDark ? T.textMuted : "#6B7280" }}>ITEMS NEEDED (optional)</Text>
+                <Text className="text-xs mb-2" style={{ fontFamily: FONT.headingSemi, color: isDark ? T.textMuted : "#6B7280" }}>ITEMS NEEDED (optional)</Text>
                 {form.items.map((item, i) => (
                   <View key={i} className="flex-row items-center gap-2 mb-2">
                     <TextInput
@@ -1812,6 +1786,7 @@ export default function AssignmentsTab({
                       placeholder={`Item ${i + 1}`}
                       placeholderTextColor={isDark ? T.textMuted : "#9CA3AF"}
                       style={{
+                        fontFamily: FONT.body,
                         backgroundColor: isDark ? T.inputBg : "#F3F4F6",
                         borderWidth: isDark ? 1 : 0,
                         borderColor: isDark ? T.border : undefined,
@@ -1832,7 +1807,7 @@ export default function AssignmentsTab({
                   className="flex-row items-center gap-2 mb-2 py-2"
                 >
                   <Ionicons name="add-circle-outline" size={18} color={isDark ? T.refresh : "#16A34A"} />
-                  <Text className="font-semibold text-sm" style={{ color: isDark ? T.refresh : "#15803D" }}>Add item</Text>
+                  <Text className="text-sm" style={{ fontFamily: FONT.bodySemi, color: isDark ? T.refresh : "#15803D" }}>Add item</Text>
                 </TouchableOpacity>
             </ScrollView>
 
@@ -1856,7 +1831,7 @@ export default function AssignmentsTab({
                 {saving ? (
                   <ActivityIndicator color="#081126" />
                 ) : (
-                  <Text className="font-bold text-base" style={{ color: "#081126" }}>Create Assignment</Text>
+                  <Text className="text-base" style={{ fontFamily: FONT.bodyBold, color: "#081126" }}>Create Assignment</Text>
                 )}
               </TouchableOpacity>
             </View>
@@ -1909,7 +1884,7 @@ export default function AssignmentsTab({
             <View style={{ paddingHorizontal: 24, paddingTop: 16, paddingBottom: 8 }}>
               <View className="flex-row items-center justify-between">
                 <View style={{ flex: 1, paddingRight: 12 }}>
-                  <Text className="text-xl font-bold" style={{ color: isDark ? T.text : "#111827" }}>Auto-assign fairly</Text>
+                  <Text className="text-xl" style={{ fontFamily: FONT.heading, color: isDark ? T.text : "#111827" }}>Auto-assign fairly</Text>
                   <Text className="text-xs mt-0.5" style={{ color: isDark ? T.textMuted : "#9CA3AF" }}>
                     Rotates duties fairly across games, practices & events (last 3 of same type)
                   </Text>
@@ -1934,7 +1909,7 @@ export default function AssignmentsTab({
             >
               {autoStep === "preview" ? (
                 <>
-                  <Text className="text-xs font-bold mb-2" style={{ color: isDark ? T.textMuted : "#6B7280" }}>SELECT EVENT</Text>
+                  <Text className="text-xs mb-2" style={{ fontFamily: FONT.headingSemi, color: isDark ? T.textMuted : "#6B7280" }}>SELECT EVENT</Text>
                   <View
                     className="rounded-xl mb-4 overflow-hidden"
                     style={{
@@ -1957,7 +1932,7 @@ export default function AssignmentsTab({
                             backgroundColor: sel ? "#081126" : "transparent",
                           }}
                         >
-                          <Text className="font-semibold text-sm" style={{ color: sel ? "#B7FF57" : (isDark ? T.text : "#1E293B") }}>
+                          <Text className="text-sm" style={{ fontFamily: FONT.bodySemi, color: sel ? "#B7FF57" : (isDark ? T.text : "#1E293B") }}>
                             {formatEventLabel(g)}
                           </Text>
                         </TouchableOpacity>
@@ -1965,7 +1940,7 @@ export default function AssignmentsTab({
                     })}
                   </View>
 
-                  <Text className="text-xs font-bold mb-2" style={{ color: isDark ? T.textMuted : "#6B7280" }}>PROPOSED DUTIES</Text>
+                  <Text className="text-xs mb-2" style={{ fontFamily: FONT.headingSemi, color: isDark ? T.textMuted : "#6B7280" }}>PROPOSED DUTIES</Text>
                   {autoPreview.picks.length === 0 ? (
                     <Text className="text-sm" style={{ color: isDark ? T.textMuted : "#9CA3AF" }}>No rotation duties available for this sport.</Text>
                   ) : (
@@ -1983,7 +1958,7 @@ export default function AssignmentsTab({
                       >
                         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
                           <View style={{ flex: 1, minWidth: 0 }}>
-                            <Text style={{ fontWeight: "800", fontSize: 14, color: isDark ? T.text : "#0F172A" }} numberOfLines={1}>
+                            <Text style={{ fontFamily: FONT.bodyBold, fontSize: 14, color: isDark ? T.text : "#0F172A" }} numberOfLines={1}>
                               {pick.dutyLabel}
                             </Text>
                             <Text style={{ color: isDark ? T.textMuted : "#94A3B8", fontSize: 11, marginTop: 3 }} numberOfLines={2}>
@@ -1998,7 +1973,7 @@ export default function AssignmentsTab({
                               backgroundColor: "#081126",
                             }}
                           >
-                            <Text style={{ fontWeight: "700", fontSize: 12, color: "#B7FF57" }} numberOfLines={1}>
+                            <Text style={{ fontFamily: FONT.bodyBold, fontSize: 12, color: "#B7FF57" }} numberOfLines={1}>
                               {pick.playerName}
                             </Text>
                           </View>
@@ -2009,7 +1984,7 @@ export default function AssignmentsTab({
                 </>
               ) : (
                 <>
-                  <Text className="text-xs font-bold mb-2" style={{ color: isDark ? T.textMuted : "#6B7280" }}>TEAM CHAT MESSAGE</Text>
+                  <Text className="text-xs mb-2" style={{ fontFamily: FONT.headingSemi, color: isDark ? T.textMuted : "#6B7280" }}>TEAM CHAT MESSAGE</Text>
                   <Text className="text-xs mb-2" style={{ color: isDark ? T.textMuted : "#9CA3AF" }}>
                     From {coachName} — edit before posting
                   </Text>
@@ -2023,6 +1998,7 @@ export default function AssignmentsTab({
                     className="rounded-xl px-4 py-3"
                     placeholderTextColor={isDark ? T.textMuted : "#9CA3AF"}
                     style={{
+                      fontFamily: FONT.body,
                       minHeight: 160,
                       textAlignVertical: "top",
                       borderWidth: 1,
@@ -2059,7 +2035,7 @@ export default function AssignmentsTab({
                   ) : (
                     <>
                       <Ionicons name="sparkles" size={18} color="#081126" />
-                      <Text className="font-bold text-base" style={{ color: "#081126" }}>
+                      <Text className="text-base" style={{ fontFamily: FONT.bodyBold, color: "#081126" }}>
                         Assign & generate message
                       </Text>
                     </>
@@ -2078,7 +2054,7 @@ export default function AssignmentsTab({
                     ) : (
                       <>
                         <Ionicons name="chatbubble-ellipses-outline" size={18} color="#B7FF57" />
-                        <Text className="font-bold text-base" style={{ color: "#B7FF57" }}>
+                        <Text className="text-base" style={{ fontFamily: FONT.bodyBold, color: "#B7FF57" }}>
                           Post to team chat
                         </Text>
                       </>
@@ -2093,7 +2069,7 @@ export default function AssignmentsTab({
                       borderColor: isDark ? T.border : undefined,
                     }}
                   >
-                    <Text className="font-semibold text-sm" style={{ color: isDark ? T.text : "#4B5563" }}>Done</Text>
+                    <Text className="text-sm" style={{ fontFamily: FONT.bodySemi, color: isDark ? T.text : "#4B5563" }}>Done</Text>
                   </TouchableOpacity>
                 </>
               )}

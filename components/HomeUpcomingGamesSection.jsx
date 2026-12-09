@@ -12,7 +12,8 @@ import { useRouter, useFocusEffect } from "expo-router";
 import { useHomeUpcomingGames } from "@/hooks/useHomeUpcomingGames";
 import { fonts } from "@/constants/typography";
 
-const UPCOMING_EMPTY_ICON = require("../assets/images/upcoming-empty-3d.png");
+const UPCOMING_EMPTY_ICON = require("../assets/images/upcoming-empty-calendar-3d.png");
+const LIME = "#9AEA62";
 
 const FONT = {
   heading: fonts.oswaldBold,
@@ -20,6 +21,10 @@ const FONT = {
   bodySemi: fonts.semiBold,
   bodyBold: fonts.bold,
 };
+
+function UpcomingTitle({ color }) {
+  return <Text style={[S.title, { color }]}>Upcoming</Text>;
+}
 
 function TeamLogo({ source, abbrev, size = 56, colors }) {
   return (
@@ -313,7 +318,11 @@ function UpcomingJoinedEventCard({ item, onPress, colors, isDark }) {
   );
 }
 
-export default function HomeUpcomingGamesSection({ onReady, isSignedIn = true, isDark = false }) {
+export default function HomeUpcomingGamesSection({
+  onReady,
+  isSignedIn = true,
+  isDark = false,
+}) {
   const colors = isDark
     ? {
         title: "#F5F5F7",
@@ -330,6 +339,7 @@ export default function HomeUpcomingGamesSection({ onReady, isSignedIn = true, i
         emptyBody: "#A1A1AA",
         emptyBox: "#1C1C1E",
         emptyBorder: "#2C2C2E",
+        emptySecondaryBorder: "#3F3F46",
         refreshBg: "#2C2C2E",
         refreshBorder: "#2C2C2E",
         refreshIcon: "#A1A1AA",
@@ -355,8 +365,9 @@ export default function HomeUpcomingGamesSection({ onReady, isSignedIn = true, i
         place: "#374151",
         emptyTitle: "#111827",
         emptyBody: "#6B7280",
-        emptyBox: "#F9FAFB",
-        emptyBorder: "#D1D5DB",
+        emptyBox: "#FFFFFF",
+        emptyBorder: "#E8EBE4",
+        emptySecondaryBorder: "#D1D5DB",
         refreshBg: "#FFFFFF",
         refreshBorder: "#E5E7EB",
         refreshIcon: "#6B7280",
@@ -406,8 +417,8 @@ export default function HomeUpcomingGamesSection({ onReady, isSignedIn = true, i
     [router],
   );
 
-  const openSchedule = useCallback(() => {
-    router.push("/(tabs)/teams");
+  const openCreateTeam = useCallback(() => {
+    router.push("/(tabs)/CreateTeam");
   }, [router]);
 
   const openEvents = useCallback(() => {
@@ -417,13 +428,26 @@ export default function HomeUpcomingGamesSection({ onReady, isSignedIn = true, i
   if (!isSignedIn) {
     return (
       <View style={S.section}>
-        <Text style={[S.title, { color: colors.title }]}>Upcoming</Text>
+        <UpcomingTitle color={colors.title} />
         <Text style={[S.subtitle, { color: colors.subtitle }]}>Games and joined events</Text>
-        <View style={[S.emptyBox, { marginTop: 12, backgroundColor: colors.emptyBox, borderColor: colors.emptyBorder }]}>
-          <Ionicons name="log-in-outline" size={34} color="#9CA3AF" />
-          <Text style={[S.emptyTitle, { color: colors.emptyTitle }]}>Sign in to view upcoming events</Text>
+        <View
+          style={[
+            S.emptyBox,
+            {
+              marginTop: 12,
+              backgroundColor: colors.emptyBox,
+              borderColor: colors.emptyBorder,
+            },
+          ]}
+        >
+          <View style={S.emptyIconWrap}>
+            <Ionicons name="lock-closed-outline" size={28} color={LIME} />
+          </View>
+          <Text style={[S.emptyTitle, { color: colors.emptyTitle }]}>
+            Sign in to see your schedule
+          </Text>
           <Text style={[S.emptyBody, { color: colors.emptyBody }]}>
-            Your games and events you join will appear here.
+            Team games and events you join will show up here.
           </Text>
         </View>
       </View>
@@ -434,7 +458,7 @@ export default function HomeUpcomingGamesSection({ onReady, isSignedIn = true, i
     <View style={S.section}>
       <View style={S.headerRow}>
         <View>
-          <Text style={[S.title, { color: colors.title }]}>Upcoming</Text>
+          <UpcomingTitle color={colors.title} />
           <Text style={[S.subtitle, { color: colors.subtitle }]}>Games and joined events</Text>
         </View>
         <TouchableOpacity
@@ -460,16 +484,34 @@ export default function HomeUpcomingGamesSection({ onReady, isSignedIn = true, i
           <CardSkeleton colors={colors} />
         </View>
       ) : error ? (
-        <View style={[S.emptyBox, { backgroundColor: colors.emptyBox, borderColor: colors.emptyBorder }]}>
-          <Ionicons name="cloud-offline-outline" size={32} color="#6B7280" />
-          <Text style={[S.emptyTitle, { color: colors.emptyTitle }]}>Could not load events</Text>
+        <View
+          style={[
+            S.emptyBox,
+            { backgroundColor: colors.emptyBox, borderColor: colors.emptyBorder },
+          ]}
+        >
+          <View style={S.emptyIconWrap}>
+            <Ionicons name="cloud-offline-outline" size={26} color="#6B7280" />
+          </View>
+          <Text style={[S.emptyTitle, { color: colors.emptyTitle }]}>
+            Couldn’t load your schedule
+          </Text>
           <Text style={[S.emptyBody, { color: colors.emptyBody }]}>{error}</Text>
-          <TouchableOpacity onPress={() => refresh({ force: true })} style={S.emptyBtn}>
+          <TouchableOpacity
+            onPress={() => refresh({ force: true })}
+            style={S.emptyBtn}
+            activeOpacity={0.85}
+          >
             <Text style={S.emptyBtnText}>Try again</Text>
           </TouchableOpacity>
         </View>
       ) : upcoming.length === 0 ? (
-        <View style={[S.emptyBox, { backgroundColor: colors.emptyBox, borderColor: colors.emptyBorder }]}>
+        <View
+          style={[
+            S.emptyBox,
+            { backgroundColor: colors.emptyBox, borderColor: colors.emptyBorder },
+          ]}
+        >
           <ExpoImage
             source={UPCOMING_EMPTY_ICON}
             style={S.emptyEventIcon}
@@ -477,18 +519,29 @@ export default function HomeUpcomingGamesSection({ onReady, isSignedIn = true, i
             cachePolicy="memory-disk"
             transition={0}
           />
-          <Text style={[S.emptyTitle, { color: colors.emptyTitle }]}>No upcoming Events</Text>
-          <Text style={[S.emptyBody, { color: colors.emptyBody }]}>
-            Schedule a team game or join a community event.
+          <Text style={[S.emptyEyebrow, { color: colors.emptyBody }]}>YOUR SCHEDULE</Text>
+          <Text style={[S.emptyTitle, { color: colors.emptyTitle }]}>
+            Nothing booked yet
           </Text>
-          <View style={S.emptyActions}>
-            <TouchableOpacity onPress={openSchedule} style={S.emptySecondaryBtn}>
-              <Text style={[S.emptyBtnText, { color: colors.emptyTitle }]}>Teams</Text>
-            </TouchableOpacity>
-            <TouchableOpacity onPress={openEvents} style={[S.emptyBtn, { marginTop: 0 }]}>
-              <Text style={S.emptyBtnText}>Browse Events</Text>
-            </TouchableOpacity>
-          </View>
+          <Text style={[S.emptyBody, { color: colors.emptyBody }]}>
+            Create a team to schedule games, or browse local events to join.
+          </Text>
+          <TouchableOpacity onPress={openEvents} style={S.emptyBtn} activeOpacity={0.85}>
+            <Ionicons name="compass-outline" size={16} color="#111827" />
+            <Text style={S.emptyBtnText}>Browse events</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={openCreateTeam}
+            style={[
+              S.emptySecondaryBtn,
+              { borderColor: colors.emptySecondaryBorder },
+            ]}
+            activeOpacity={0.85}
+          >
+            <Text style={[S.emptySecondaryText, { color: colors.emptyTitle }]}>
+              Create a team
+            </Text>
+          </TouchableOpacity>
         </View>
       ) : (
         <View style={S.list}>
@@ -862,60 +915,88 @@ const S = StyleSheet.create({
     fontFamily: FONT.bodySemi,
   },
   emptyBox: {
+    position: "relative",
+    overflow: "hidden",
     backgroundColor: "#FFFFFF",
-    borderRadius: 18,
+    borderRadius: 20,
     borderWidth: 1,
-    borderColor: "#D1D5DB",
-    paddingVertical: 28,
-    paddingHorizontal: 20,
+    borderColor: "#E8EBE4",
+    paddingTop: 26,
+    paddingBottom: 22,
+    paddingHorizontal: 22,
     alignItems: "center",
-    minHeight: 160,
+    minHeight: 200,
     justifyContent: "center",
   },
+  emptyIconWrap: {
+    width: 56,
+    height: 56,
+    borderRadius: 18,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(154,234,98,0.16)",
+    marginBottom: 4,
+  },
   emptyEventIcon: {
-    width: 88,
-    height: 88,
-    marginBottom: -2,
+    width: 108,
+    height: 108,
+    marginBottom: 2,
+  },
+  emptyEyebrow: {
+    marginTop: 6,
+    fontSize: 11,
+    letterSpacing: 1.4,
+    fontFamily: FONT.bodySemi,
+    textTransform: "uppercase",
   },
   emptyTitle: {
-    marginTop: 10,
-    fontSize: 17,
-    fontFamily: FONT.bodyBold,
+    marginTop: 4,
+    fontSize: 22,
+    lineHeight: 28,
+    fontFamily: FONT.heading,
     color: "#111827",
+    textAlign: "center",
+    letterSpacing: 0.2,
   },
   emptyBody: {
-    marginTop: 6,
+    marginTop: 8,
     fontSize: 13,
     fontFamily: FONT.body,
     color: "#6B7280",
     textAlign: "center",
-    lineHeight: 18,
+    lineHeight: 19,
+    maxWidth: 280,
   },
   emptyBtn: {
-    marginTop: 14,
-    backgroundColor: "#9AEA62",
-    paddingHorizontal: 18,
-    paddingVertical: 10,
-    borderRadius: 999,
-  },
-  emptyActions: {
-    marginTop: 14,
+    marginTop: 18,
+    backgroundColor: LIME,
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    borderRadius: 14,
     flexDirection: "row",
     alignItems: "center",
+    gap: 8,
+    minWidth: 180,
     justifyContent: "center",
-    gap: 10,
   },
   emptySecondaryBtn: {
+    marginTop: 10,
     paddingHorizontal: 18,
-    paddingVertical: 10,
-    borderRadius: 999,
+    paddingVertical: 11,
+    borderRadius: 14,
     borderWidth: 1,
     borderColor: "#D1D5DB",
+    minWidth: 180,
+    alignItems: "center",
   },
   emptyBtnText: {
-    fontSize: 13,
+    fontSize: 14,
     fontFamily: FONT.bodyBold,
     color: "#111827",
+  },
+  emptySecondaryText: {
+    fontSize: 14,
+    fontFamily: FONT.bodySemi,
   },
   skeletonLine: {
     height: 12,

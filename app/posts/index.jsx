@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   View,
-  Text,
+  Text as RNText,
   TouchableOpacity,
   FlatList,
   RefreshControl,
@@ -14,6 +14,7 @@ import {
   TextInput,
   Pressable,
   Platform,
+  StyleSheet,
 } from "react-native";
 import { Image } from "expo-image";
 import { useVideoPlayer, VideoView } from "expo-video";
@@ -53,6 +54,14 @@ import PostRichText from "@/components/community/PostRichText";
 import PostTagChips from "@/components/community/PostTagChips";
 import PostOptionsSheet from "@/components/community/PostOptionsSheet";
 import { collapseCaptionForPreview } from "@/lib/postTags";
+import { fonts, fontFamilyForWeight } from "@/constants/typography";
+
+/** Lock Manrope for Text in this screen (Android needs explicit fontFamily). */
+function Text({ style, ...props }) {
+  const flat = StyleSheet.flatten(style) || {};
+  const family = flat.fontFamily || fontFamilyForWeight(flat.fontWeight);
+  return <RNText {...props} style={[style, { fontFamily: family }]} />;
+}
 
 const MAX_MEDIA = 12;
 const EDIT_PREVIEW = 72;
@@ -496,8 +505,9 @@ function FeedTabBar({ activeTab, onChange }) {
             <Text
               style={{
                 color: active ? TEXT : MUTED,
-                fontWeight: active ? "700" : "500",
-                fontSize: 15,
+                fontSize: 16,
+                fontFamily: active ? fonts.oswaldBold : fonts.oswaldSemiBold,
+                letterSpacing: 0.3,
               }}
             >
               {tab.label}
@@ -1419,9 +1429,6 @@ export default function PostsScreen() {
     }
   };
 
-  const openCreate = () =>
-    router.push({ pathname: "/create-post", params: { backTo: postsBackTo } });
-
   const myAvatar =
     backendUser?.profilePicture ||
     backendUser?.profileImage ||
@@ -1497,7 +1504,16 @@ export default function PostsScreen() {
       {!isSignedIn ? (
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24 }}>
           <Ionicons name="people-outline" size={48} color={T.iconDim} />
-          <Text style={{ marginTop: 12, fontWeight: "800", color: TEXT, fontSize: 17 }}>
+          <Text
+            style={{
+              marginTop: 12,
+              fontWeight: "700",
+              color: TEXT,
+              fontSize: 22,
+              fontFamily: fonts.oswaldBold,
+              letterSpacing: 0.2,
+            }}
+          >
             Sign in to view the feed
           </Text>
         </View>
@@ -1535,7 +1551,16 @@ export default function PostsScreen() {
                 size={48}
                 color={T.iconDim}
               />
-              <Text style={{ marginTop: 14, fontSize: 18, fontWeight: "800", color: TEXT }}>
+              <Text
+                style={{
+                  marginTop: 14,
+                  fontSize: 22,
+                  fontWeight: "700",
+                  color: TEXT,
+                  fontFamily: fonts.oswaldBold,
+                  letterSpacing: 0.2,
+                }}
+              >
                 {feedTab === "discover" ? "No posts yet" : "Your feed is quiet"}
               </Text>
               <Text
@@ -1631,7 +1656,16 @@ export default function PostsScreen() {
               maxHeight: "88%",
             }}
           >
-            <Text style={{ color: TEXT, fontSize: 17, fontWeight: "800", marginBottom: 12 }}>
+            <Text
+              style={{
+                color: TEXT,
+                fontSize: 20,
+                fontWeight: "700",
+                marginBottom: 12,
+                fontFamily: fonts.oswaldBold,
+                letterSpacing: 0.2,
+              }}
+            >
               Edit post
             </Text>
             <TextInput
@@ -1653,6 +1687,7 @@ export default function PostsScreen() {
                 padding: 12,
                 borderWidth: 1,
                 borderColor: BORDER,
+                fontFamily: fonts.regular,
               }}
             />
 
@@ -1796,31 +1831,6 @@ export default function PostsScreen() {
           </View>
         </View>
       </Modal>
-
-      {isSignedIn ? (
-        <TouchableOpacity
-          onPress={openCreate}
-          activeOpacity={0.9}
-          style={{
-            position: "absolute",
-            right: 18,
-            bottom: inTabs ? tabBarPad : Math.max(insets.bottom, 12) + 18,
-            width: 58,
-            height: 58,
-            borderRadius: 29,
-            backgroundColor: GREEN,
-            alignItems: "center",
-            justifyContent: "center",
-            shadowColor: GREEN,
-            shadowOpacity: 0.45,
-            shadowRadius: 10,
-            shadowOffset: { width: 0, height: 4 },
-            elevation: 6,
-          }}
-        >
-          <Ionicons name="add" size={32} color={ON_GREEN} />
-        </TouchableOpacity>
-      ) : null}
 
       <PostOptionsSheet
         visible={Boolean(optionsPost)}

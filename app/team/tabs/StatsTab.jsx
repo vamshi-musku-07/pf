@@ -2,7 +2,7 @@ import { useState } from "react";
 import { ActivityIndicator, Alert, RefreshControl, ScrollView, Text, TouchableOpacity, View } from "react-native";
 import { Image as ExpoImage } from "expo-image";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { GameScoreRow } from "./helpers";
+import { GameScoreRow, FONT } from "./helpers";
 import { startGameAPI } from "@/services/GameApi";
 import CricketStatsDashboard from "@/components/game/CricketStatsDashboard";
 import { TEAM_EMPTY_ICONS, TEAM_EMPTY_ICON_STYLE } from "@/constants/teamEmptyIcons";
@@ -72,10 +72,7 @@ export default function StatsTab({ games, team, players, isOwner = false, onSele
             cachePolicy="memory-disk"
             transition={0}
           />
-          <Text
-            className="text-gray-500 font-bold text-base mt-1"
-            style={isDark ? { color: T.textDim } : undefined}
-          >
+          <Text className="text-gray-500 text-base mt-1" style={isDark ? { color: T.textDim, fontFamily: FONT.bodyBold } : { fontFamily: FONT.bodyBold }}>
             Game not started
           </Text>
           <Text
@@ -96,7 +93,7 @@ export default function StatsTab({ games, team, players, isOwner = false, onSele
         >
           <View className="flex-row items-center gap-2 mb-2">
             <View className="w-2 h-2 rounded-full bg-red-500" />
-            <Text className="text-red-500 font-bold text-xs uppercase">
+            <Text className="text-red-500 text-xs uppercase" style={{ fontFamily: FONT.heading }}>
               Live — Tap to view
             </Text>
           </View>
@@ -106,10 +103,7 @@ export default function StatsTab({ games, team, players, isOwner = false, onSele
 
       {scheduled.length > 0 && (
         <>
-          <Text
-            className="text-lg font-bold text-gray-900 mb-3"
-            style={isDark ? { color: T.text } : undefined}
-          >
+          <Text className="text-lg text-gray-900 mb-3" style={isDark ? { color: T.text, fontFamily: FONT.heading } : { fontFamily: FONT.heading }}>
             Scheduled
           </Text>
           {scheduled.map((g, idx) => (
@@ -122,10 +116,7 @@ export default function StatsTab({ games, team, players, isOwner = false, onSele
                 onPress={() => onSelectGame && onSelectGame(g._id || g.base?._id)}
               >
               <GameScoreRow game={g} teamName={team.teamName} isDark={isDark} />
-              <Text
-                className="text-blue-500 text-xs text-center mt-2 font-semibold"
-                style={isDark ? { color: "#93C5FD" } : undefined}
-              >
+              <Text className="text-blue-500 text-xs text-center mt-2" style={isDark ? { color: "#93C5FD", fontFamily: FONT.bodySemi } : { fontFamily: FONT.bodySemi }}>
                 Tap to manage game
               </Text>
               </TouchableOpacity>
@@ -139,7 +130,7 @@ export default function StatsTab({ games, team, players, isOwner = false, onSele
                   {startingGameId === (g._id || g.base?._id) ? (
                     <ActivityIndicator size="small" color="#fff" />
                   ) : (
-                    <Text className="text-white text-xs font-bold">▶ Start Match</Text>
+                    <Text className="text-white text-xs" style={{ fontFamily: FONT.headingSemi }}>▶ Start Match</Text>
                   )}
                 </TouchableOpacity>
               )}
@@ -157,10 +148,7 @@ export default function StatsTab({ games, team, players, isOwner = false, onSele
         />
       )}
 
-      <Text
-        className="text-lg font-bold text-gray-900 mb-3"
-        style={isDark ? { color: T.text } : undefined}
-      >
+      <Text className="text-lg text-gray-900 mb-3" style={isDark ? { color: T.text, fontFamily: FONT.heading } : { fontFamily: FONT.heading }}>
         Match History
       </Text>
       {finished.length === 0 ? (

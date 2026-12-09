@@ -10,7 +10,7 @@ import { getAccessToken } from "@/lib/tokenStorage";
 import { PLAYER_WS_URL } from "@/config/api";
 import { getTeamAllAvailabilitiesAPI, updateMyAvailabilityAPI } from "@/services/AvailabilityApi";
 import { getPlayersByTeamAPI } from "@/services/PlayerApi";
-import { PlayerAvatar, LegendDot } from "./helpers";
+import { PlayerAvatar, LegendDot, FONT } from "./helpers";
 import { TEAM_EMPTY_ICONS, TEAM_EMPTY_ICON_STYLE } from "@/constants/teamEmptyIcons";
 
 function AvailabilitySkeleton({ isDark = false }) {
@@ -281,10 +281,7 @@ export default function AvailabilityTab({ teamId, players, isOwner, schedules, r
             cachePolicy="memory-disk"
             transition={0}
           />
-          <Text
-            className="text-gray-400 font-semibold text-base mt-1"
-            style={isDark ? { color: T.textMuted } : undefined}
-          >
+          <Text className="text-gray-400 text-base mt-1" style={isDark ? { color: T.textMuted, fontFamily: FONT.bodySemi } : { fontFamily: FONT.bodySemi }}>
             No Events Scheduled
           </Text>
           <Text
@@ -299,20 +296,14 @@ export default function AvailabilityTab({ teamId, players, isOwner, schedules, r
       {/* My RSVP — shown for any team member (player/manager/spectator) who has a linked account */}
       {myAvail != null && eventTypes.length > 0 && (
         <View className={cardClass} style={cardStyle}>
-          <Text
-            className="text-lg font-bold text-gray-900 mb-4"
-            style={isDark ? { color: T.text } : undefined}
-          >
+          <Text className="text-lg text-gray-900 mb-4" style={isDark ? { color: T.text, fontFamily: FONT.heading } : { fontFamily: FONT.heading }}>
             My Availability
           </Text>
           {eventTypes.map((et) => {
             const current = myAvail?.availabilityAll?.[et] || "pending";
             return (
               <View key={et} className="mb-4">
-                <Text
-                  className="text-gray-600 font-semibold capitalize mb-2"
-                  style={isDark ? { color: T.textDim } : undefined}
-                >
+                <Text className="text-gray-600 capitalize mb-2" style={isDark ? { color: T.textDim, fontFamily: FONT.bodySemi } : { fontFamily: FONT.bodySemi }}>
                   {et}s
                 </Text>
                 <View className="flex-row gap-2">
@@ -354,12 +345,7 @@ export default function AvailabilityTab({ teamId, players, isOwner, schedules, r
                         size={16}
                         color={current === s ? "white" : unselectedIcon}
                       />
-                      <Text
-                        style={{
-                          color: current === s ? "white" : unselectedText,
-                        }}
-                        className="font-bold text-xs"
-                      >
+                      <Text style={{ fontFamily: FONT.headingSemi, color: current === s ? "white" : unselectedText, }} className="text-xs">
                         {l}
                       </Text>
                     </TouchableOpacity>
@@ -374,10 +360,7 @@ export default function AvailabilityTab({ teamId, players, isOwner, schedules, r
       {/* Team Status Grid */}
       {eventTypes.length > 0 && (
         <View className={cardClass} style={cardStyle}>
-          <Text
-            className="text-lg font-bold text-gray-900 mb-4"
-            style={isDark ? { color: T.text } : undefined}
-          >
+          <Text className="text-lg text-gray-900 mb-4" style={isDark ? { color: T.text, fontFamily: FONT.heading } : { fontFamily: FONT.heading }}>
             Team Status
           </Text>
           <View className="flex-row gap-3 mb-4 flex-wrap">
@@ -399,18 +382,11 @@ export default function AvailabilityTab({ teamId, players, isOwner, schedules, r
                 : undefined
             }
           >
-            <Text
-              className="flex-1 text-gray-500 text-xs font-bold"
-              style={isDark ? { color: T.textMuted } : undefined}
-            >
+            <Text className="flex-1 text-gray-500 text-xs" style={isDark ? { color: T.textMuted, fontFamily: FONT.headingSemi } : { fontFamily: FONT.headingSemi }}>
               MEMBER
             </Text>
             {eventTypes.map((et) => (
-              <Text
-                key={et}
-                className="w-16 text-center text-gray-500 text-xs font-bold capitalize"
-                style={isDark ? { color: T.textMuted } : undefined}
-              >
+              <Text key={et} className="w-16 text-center text-gray-500 text-xs capitalize" style={isDark ? { color: T.textMuted, fontFamily: FONT.headingSemi } : { fontFamily: FONT.headingSemi }}>
                 {et}
               </Text>
             ))}
@@ -436,8 +412,8 @@ export default function AvailabilityTab({ teamId, players, isOwner, schedules, r
                 >
                   <Text
                     style={{
+                      fontFamily: FONT.bodyBold,
                       fontSize: 10,
-                      fontWeight: "700",
                       color: isDark ? T.textDim : "#64748B",
                       textTransform: "uppercase",
                       letterSpacing: 0.5,
@@ -475,11 +451,7 @@ export default function AvailabilityTab({ teamId, players, isOwner, schedules, r
                   >
                     <View className="flex-1 flex-row items-center gap-2">
                       <PlayerAvatar player={p} size={28} />
-                      <Text
-                        className="text-gray-800 text-sm font-medium"
-                        style={isDark ? { color: T.text } : undefined}
-                        numberOfLines={1}
-                      >
+                      <Text className="text-gray-800 text-sm" style={isDark ? { color: T.text, fontFamily: FONT.bodyMedium } : { fontFamily: FONT.bodyMedium }} numberOfLines={1}>
                         {p.firstName}
                       </Text>
                     </View>
@@ -514,10 +486,7 @@ export default function AvailabilityTab({ teamId, players, isOwner, schedules, r
           }
           style={cardStyle}
         >
-          <Text
-            className="text-lg font-bold text-gray-900 mb-3"
-            style={isDark ? { color: T.text } : undefined}
-          >
+          <Text className="text-lg text-gray-900 mb-3" style={isDark ? { color: T.text, fontFamily: FONT.heading } : { fontFamily: FONT.heading }}>
             Availability Stats
           </Text>
           {eventTypes.map((et) => {
@@ -530,16 +499,10 @@ export default function AvailabilityTab({ teamId, players, isOwner, schedules, r
                 key={et}
                 className="flex-row items-center justify-between py-2"
               >
-                <Text
-                  className="text-gray-600 capitalize font-medium"
-                  style={isDark ? { color: T.textDim } : undefined}
-                >
+                <Text className="text-gray-600 capitalize" style={isDark ? { color: T.textDim, fontFamily: FONT.bodyMedium } : { fontFamily: FONT.bodyMedium }}>
                   {et}s
                 </Text>
-                <Text
-                  className="text-gray-900 font-bold"
-                  style={isDark ? { color: T.text } : undefined}
-                >
+                <Text className="text-gray-900" style={isDark ? { color: T.text, fontFamily: FONT.bodyBold } : { fontFamily: FONT.bodyBold }}>
                   {available}/{total} available
                 </Text>
               </View>

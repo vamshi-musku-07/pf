@@ -1,8 +1,8 @@
 /**
  * App typography — locked custom fonts (ignore device system font).
- * - Manrope → default UI / body / side headings
- * - Plus Jakarta Sans → display / headings
- * - Oswald → Events home main headings
+ * - Manrope → default UI / body copy
+ * - Plus Jakarta Sans → display / marketing headings
+ * - Oswald → section + side headings (Home, Events, Split Bill, Settings, etc.)
  * Loaded in app/_layout.jsx via @expo-google-fonts/*.
  */
 export const fonts = {

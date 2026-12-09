@@ -1,6 +1,13 @@
 import React from "react";
-import { Text } from "react-native";
+import { Text as RNText, StyleSheet } from "react-native";
+import { fontFamilyForWeight } from "@/constants/typography";
 import { tokenizePostContent } from "@/lib/postTags";
+
+function Text({ style, ...props }) {
+  const flat = StyleSheet.flatten(style) || {};
+  const family = flat.fontFamily || fontFamilyForWeight(flat.fontWeight);
+  return <RNText {...props} style={[style, { fontFamily: family }]} />;
+}
 
 /**
  * Instagram / Threads style caption:

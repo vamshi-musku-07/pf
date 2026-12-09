@@ -3,6 +3,7 @@ import { ScrollView, Text, TouchableOpacity, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { getAppTheme } from "@/constants/appearanceTheme";
+import { FONT } from "../teamTypography";
 
 export default function TeamTournamentsStrip({ teamId, tournaments = [], style, isDark = false }) {
   const T = getAppTheme(isDark);
@@ -22,11 +23,11 @@ export default function TeamTournamentsStrip({ teamId, tournaments = [], style, 
           marginBottom: 8,
         }}
       >
-        <Text style={{ fontSize: 14, fontWeight: "800", color: isDark ? T.text : "#0F172A" }}>Tournaments</Text>
+        <Text style={{ fontFamily: FONT.heading, fontSize: 14, color: isDark ? T.text : "#0F172A" }}>Tournaments</Text>
         <TouchableOpacity
           onPress={() => router.push({ pathname: "/tournament", params: { backTo } })}
         >
-          <Text style={{ color: "#2563EB", fontWeight: "700", fontSize: 12 }}>View all</Text>
+          <Text style={{ fontFamily: FONT.bodyBold, color: "#2563EB", fontSize: 12 }}>View all</Text>
         </TouchableOpacity>
       </View>
       <ScrollView
@@ -66,10 +67,10 @@ export default function TeamTournamentsStrip({ teamId, tournaments = [], style, 
                 <Ionicons name="trophy" size={17} color="#BAF072" />
               </View>
               <View style={{ flex: 1 }}>
-                <Text style={{ fontSize: 13, fontWeight: "800", color: isDark ? T.text : "#0F172A" }} numberOfLines={1}>
+                <Text style={{ fontFamily: FONT.heading, fontSize: 13, color: isDark ? T.text : "#0F172A" }} numberOfLines={1}>
                   {t.name}
                 </Text>
-                <Text style={{ fontSize: 11, color: isDark ? T.textDim : "#64748B", marginTop: 1 }} numberOfLines={1}>
+                <Text style={{ fontFamily: FONT.body, fontSize: 11, color: isDark ? T.textDim : "#64748B", marginTop: 1 }} numberOfLines={1}>
                   {t.teams?.length || 0} teams · {t.status || "active"}
                 </Text>
               </View>

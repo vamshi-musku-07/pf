@@ -10,7 +10,7 @@ import { SPORT_ICONS as sportIcons, DEFAULT_SPORT_ICON as defaultIcon } from "@/
 import { TEAM_EMPTY_ICONS, TEAM_EMPTY_ICON_STYLE } from "@/constants/teamEmptyIcons";
 import { normalizeGameModel } from "@/lib/gameModel";
 import { isGameFinished } from "../../../components/game/hooks/gameStatus";
-import { logoRequireMap, EventIcon, formatDate } from "./helpers";
+import { logoRequireMap, EventIcon, formatDate, FONT } from "./helpers";
 import TeamTournamentsStrip from "./TeamTournamentsStrip";
 import { useAppearance } from "@/context/AppearanceContext";
 import { getAppTheme } from "@/constants/appearanceTheme";
@@ -627,14 +627,14 @@ export default function HomeTab({
               >
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 6 }}>
                   <Ionicons name="trophy" size={16} color="#BAF072" />
-                  <Text style={{ color: "#BAF072", fontSize: 12, fontWeight: "800", flex: 1 }} numberOfLines={1}>
+                  <Text style={{ fontFamily: FONT.bodyBold, color: "#BAF072", fontSize: 12, flex: 1 }} numberOfLines={1}>
                     {tournamentEntry.tournament.name}
                   </Text>
                   {tournamentIsLive ? (
                     <View style={{ backgroundColor: "#22C55E", paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 }}>
-                      <Text style={{ color: "#fff", fontSize: 10, fontWeight: "900" }}>LIVE</Text>
+                      <Text style={{ fontFamily: FONT.bodyBold, color: "#fff", fontSize: 10 }}>LIVE</Text>
                     </View>
-                  ) : null}
+                  ) : null}}
                 </View>
                 <Text style={{ color: "#CBD5E1", fontSize: 12, lineHeight: 17, marginBottom: 10 }}>
                   {tournamentVsSameOpponent
@@ -652,7 +652,7 @@ export default function HomeTab({
                       backgroundColor: "#BAF072",
                     }}
                   >
-                    <Text style={{ color: "#081126", fontWeight: "800", fontSize: 12 }}>Open tournament</Text>
+                    <Text style={{ fontFamily: FONT.bodyBold, color: "#081126", fontSize: 12 }}>Open tournament</Text>
                   </TouchableOpacity>
                   {tournamentFixture?.gameId ? (
                     <TouchableOpacity
@@ -666,11 +666,11 @@ export default function HomeTab({
                         borderColor: "rgba(255,255,255,0.25)",
                       }}
                     >
-                      <Text style={{ color: "#E5E7EB", fontWeight: "800", fontSize: 12 }}>
+                      <Text style={{ fontFamily: FONT.bodyBold, color: "#E5E7EB", fontSize: 12 }}>
                         {tournamentIsLive ? "Watch tourney" : "Tourney score"}
                       </Text>
                     </TouchableOpacity>
-                  ) : null}
+                  ) : null}}
                 </View>
               </View>
             ) : null}
@@ -685,7 +685,7 @@ export default function HomeTab({
                 marginBottom: 12,
               }}
             >
-              <Text style={{ color: "#9CA3AF", fontSize: 10, fontWeight: "800", letterSpacing: 0.6 }}>
+              <Text style={{ fontFamily: FONT.heading, color: "#9CA3AF", fontSize: 10, letterSpacing: 0.6 }}>
                 FRIENDLY / TEAM MATCH
               </Text>
             </View>
@@ -698,10 +698,7 @@ export default function HomeTab({
                   contentFit="contain"
                   cachePolicy="memory-disk"
                 />
-                <Text
-                  className="font-bold text-gray-100 mt-1 text-center"
-                  numberOfLines={1}
-                >
+                <Text className="text-gray-100 mt-1 text-center" numberOfLines={1} style={{ fontFamily: FONT.bodyBold }}>
                   {team.teamName}
                 </Text>
                 {/* <Text className="text-gray-400 text-xs">
@@ -709,7 +706,7 @@ export default function HomeTab({
                 </Text> */}
               </View>
               <View className="items-center">
-                <Text className="text-3xl font-black text-gray-400">VS</Text>
+                <Text className="text-3xl text-gray-400" style={{ fontFamily: FONT.heading }}>VS</Text>
               </View>
               <View className="items-center ">
                 <ExpoImage
@@ -718,10 +715,7 @@ export default function HomeTab({
                   contentFit="contain"
                   cachePolicy="memory-disk"
                 />
-                <Text
-                  className="font-bold text-gray-100 mt-1 text-center"
-                  numberOfLines={1}
-                >
+                <Text className="text-gray-100 mt-1 text-center" numberOfLines={1} style={{ fontFamily: FONT.bodyBold }}>
                   {opponent.teamName}
                 </Text>
                 {/* <Text className="text-gray-400 text-xs">
@@ -742,7 +736,7 @@ export default function HomeTab({
                   borderColor: "rgba(255,255,255,0.09)",
                 }}
               >
-                <Text className="text-gray-400 text-xs font-bold uppercase" style={{ letterSpacing: 1.2, marginBottom: 10 }}>
+                <Text className="text-gray-400 text-xs uppercase" style={{ fontFamily: FONT.heading, letterSpacing: 1.2, marginBottom: 10 }}>
                   Match Format
                 </Text>
                 <View style={{ flexDirection: "row", gap: 8 }}>
@@ -764,7 +758,7 @@ export default function HomeTab({
                           opacity: canSelectMatchFormat ? 1 : 0.75,
                         }}
                       >
-                        <Text style={{ color: selected ? "#081126" : "#E5E7EB", fontSize: 12, fontWeight: "800" }}>
+                        <Text style={{ fontFamily: FONT.bodyBold, color: selected ? "#081126" : "#E5E7EB", fontSize: 12 }}>
                           {option.label}
                         </Text>
                       </TouchableOpacity>
@@ -789,7 +783,7 @@ export default function HomeTab({
                   borderColor: "rgba(255,255,255,0.09)",
                 }}
               >
-                <Text className="text-gray-400 text-xs font-bold uppercase" style={{ letterSpacing: 1.2, marginBottom: 10 }}>
+                <Text className="text-gray-400 text-xs uppercase" style={{ fontFamily: FONT.heading, letterSpacing: 1.2, marginBottom: 10 }}>
                   Hockey Format
                 </Text>
                 <View style={{ flexDirection: "row", gap: 8, marginBottom: 10 }}>
@@ -819,7 +813,7 @@ export default function HomeTab({
                           opacity: canSelectHockeyFormat ? 1 : 0.75,
                         }}
                       >
-                        <Text style={{ color: selected ? "#081126" : "#E5E7EB", fontSize: 12, fontWeight: "800" }}>
+                        <Text style={{ fontFamily: FONT.bodyBold, color: selected ? "#081126" : "#E5E7EB", fontSize: 12 }}>
                           {option.label}
                         </Text>
                       </TouchableOpacity>
@@ -828,10 +822,10 @@ export default function HomeTab({
                 </View>
                 <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", backgroundColor: "rgba(255,255,255,0.04)", borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10 }}>
                   <View>
-                    <Text style={{ color: "#9CA3AF", fontSize: 10, fontWeight: "800", textTransform: "uppercase", letterSpacing: 1.1 }}>
+                    <Text style={{ fontFamily: FONT.heading, color: "#9CA3AF", fontSize: 10, textTransform: "uppercase", letterSpacing: 1.1 }}>
                       Period Length
                     </Text>
-                    <Text style={{ color: "#fff", fontSize: 13, fontWeight: "800", marginTop: 4 }}>
+                    <Text style={{ fontFamily: FONT.bodyBold, color: "#fff", fontSize: 13, marginTop: 4 }}>
                       {activeHockeyFormat.periodDurationMinutes} min each
                     </Text>
                   </View>
@@ -873,7 +867,7 @@ export default function HomeTab({
                 style={{ backgroundColor: "rgba(255,255,255,0.06)", borderWidth: 1, borderColor: "rgba(255,255,255,0.1)" }}
               >
                 <ActivityIndicator size="small" color="#9AEA62" />
-                <Text className="text-gray-400 text-sm font-semibold">Loading game status…</Text>
+                <Text className="text-gray-400 text-sm" style={{ fontFamily: FONT.bodySemi }}>Loading game status…</Text>
               </View>
             )}
             {!gameLoading && isOwner && effectiveGameStatus === "live" && (
@@ -886,7 +880,7 @@ export default function HomeTab({
                 style={{ backgroundColor: "#EF4444" }}
               >
                 {/* <View className="w-2.5 h-2.5 rounded-full bg-white" style={{ opacity: 0.85 }} /> */}
-                <Text className="text-white font-bold text-base">
+                <Text className="text-white text-base" style={{ fontFamily: FONT.bodyBold }}>
                   GAME STARTED
                 </Text>
               </TouchableOpacity>
@@ -899,11 +893,11 @@ export default function HomeTab({
                     size={16}
                     color="#A855F7"
                   />
-                  <Text className="text-purple-500 font-bold text-sm">
+                  <Text className="text-purple-500 text-sm" style={{ fontFamily: FONT.bodyBold }}>
                     GAME OVER
                   </Text>
                   {/* {finalScore && (
-                    <Text style={{ color: "#fff" }} className="font-bold text-sm">
+                    <Text style={{ fontFamily: FONT.bodyBold, color: "#fff" }} className="text-sm">
                       {userScore} – {opponentScore}
                     </Text>
                   )} */}
@@ -921,7 +915,7 @@ export default function HomeTab({
                       borderColor: "rgba(168,85,247,0.4)",
                     }}
                   >
-                    <Text className="text-purple-500 font-bold text-sm">
+                    <Text className="text-purple-500 text-sm" style={{ fontFamily: FONT.bodyBold }}>
                       View
                     </Text>
                   </TouchableOpacity>
@@ -937,7 +931,7 @@ export default function HomeTab({
                     {startingGame ? (
                       <ActivityIndicator size="small" color="#081126" />
                     ) : (
-                      <Text className="text-[#081126] font-bold text-sm">
+                      <Text className="text-[#081126] text-sm" style={{ fontFamily: FONT.bodyBold }}>
                         New Game
                       </Text>
                     )}
@@ -957,7 +951,7 @@ export default function HomeTab({
                 ) : (
                   <>
                     <Ionicons name="play" size={18} color="#9AEA62" />
-                    <Text className="text-[#9AEA62] font-bold text-base">
+                    <Text className="text-[#9AEA62] text-base" style={{ fontFamily: FONT.bodyBold }}>
                       Start Game
                     </Text>
                   </>
@@ -979,7 +973,7 @@ export default function HomeTab({
                 }}
               >
                 <View className="w-2.5 h-2.5 rounded-full bg-red-500" />
-                <Text className="text-red-500 font-bold text-sm">
+                <Text className="text-red-500 text-sm" style={{ fontFamily: FONT.bodyBold }}>
                   GAME STARTED — TAP TO JOIN
                 </Text>
               </TouchableOpacity>
@@ -992,11 +986,11 @@ export default function HomeTab({
                     size={16}
                     color="#A855F7"
                   />
-                  <Text className="text-purple-500 font-bold text-sm">
+                  <Text className="text-purple-500 text-sm" style={{ fontFamily: FONT.bodyBold }}>
                     GAME OVER
                   </Text>
                   {finalScore && (
-                    <Text style={{ color: "#fff" }} className="font-bold text-sm">
+                    <Text style={{ fontFamily: FONT.bodyBold, color: "#fff" }} className="text-sm">
                       {userScore} – {opponentScore}
                     </Text>
                   )}
@@ -1013,7 +1007,7 @@ export default function HomeTab({
                     borderColor: "rgba(168,85,247,0.4)",
                   }}
                 >
-                  <Text className="text-purple-500 font-bold text-sm">
+                  <Text className="text-purple-500 text-sm" style={{ fontFamily: FONT.bodyBold }}>
                     View Game
                   </Text>
                 </TouchableOpacity>
@@ -1025,7 +1019,7 @@ export default function HomeTab({
                   className="py-3.5 rounded-xl items-center"
                   style={{ backgroundColor: "#F3F4F6" }}
                 >
-                  <Text className="text-gray-500 font-semibold text-sm">
+                  <Text className="text-gray-500 text-sm" style={{ fontFamily: FONT.bodySemi }}>
                     Waiting for owner to start
                   </Text>
                 </View>
@@ -1035,12 +1029,12 @@ export default function HomeTab({
           /* Centered spinner while opponent / tournament loads */
           <View style={{ height: 140, alignItems: "center", justifyContent: "center", gap: 10 }}>
             <ActivityIndicator size="large" color="#9AEA62" />
-            <Text style={{ color: "#6B7280", fontSize: 12, fontWeight: "600" }}>Loading…</Text>
+            <Text style={{ fontFamily: FONT.bodySemi, color: "#6B7280", fontSize: 12 }}>Loading…</Text>
           </View>
         ) : tournamentFixture && tournamentOpponent?.name ? (
           <>
             <View style={{ alignSelf: "flex-start", backgroundColor: "rgba(186,240,114,0.15)", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 20, marginBottom: 12 }}>
-              <Text style={{ color: "#BAF072", fontSize: 11, fontWeight: "800" }}>
+              <Text style={{ fontFamily: FONT.bodyBold, color: "#BAF072", fontSize: 11 }}>
                 {tournamentEntry?.tournament?.name || "Tournament"}
               </Text>
             </View>
@@ -1052,12 +1046,12 @@ export default function HomeTab({
                   contentFit="contain"
                   cachePolicy="memory-disk"
                 />
-                <Text className="font-bold text-gray-100 mt-1 text-center" numberOfLines={2}>
+                <Text className="text-gray-100 mt-1 text-center" numberOfLines={2} style={{ fontFamily: FONT.bodyBold }}>
                   {team.teamName}
                 </Text>
               </View>
               <View className="items-center px-3">
-                <Text className="text-3xl font-black text-gray-400">VS</Text>
+                <Text className="text-3xl text-gray-400" style={{ fontFamily: FONT.heading }}>VS</Text>
                 {tournamentFixture.label ? (
                   <Text style={{ color: "#9CA3AF", fontSize: 10, marginTop: 4, textAlign: "center" }}>
                     {tournamentFixture.label}
@@ -1075,7 +1069,7 @@ export default function HomeTab({
                   contentFit="contain"
                   cachePolicy="memory-disk"
                 />
-                <Text className="font-bold text-gray-100 mt-1 text-center" numberOfLines={2}>
+                <Text className="text-gray-100 mt-1 text-center" numberOfLines={2} style={{ fontFamily: FONT.bodyBold }}>
                   {tournamentOpponent.name}
                 </Text>
               </View>
@@ -1091,13 +1085,13 @@ export default function HomeTab({
                     backgroundColor: tournamentIsLive ? "#9AEA62" : "#9AEA62",
                   }}
                 >
-                  <Text style={{ color: "#081126", fontWeight: "800", fontSize: 14 }}>
+                  <Text style={{ fontFamily: FONT.bodyBold, color: "#081126", fontSize: 14 }}>
                     {tournamentIsLive ? "Watch live" : "View live scores"}
                   </Text>
                 </TouchableOpacity>
               ) : (
                 <View style={{ paddingVertical: 12, borderRadius: 12, alignItems: "center", backgroundColor: "#F3F4F6" }}>
-                  <Text style={{ color: "#6B7280", fontWeight: "600", fontSize: 13 }}>
+                  <Text style={{ fontFamily: FONT.bodySemi, color: "#6B7280", fontSize: 13 }}>
                     Match not started yet
                   </Text>
                 </View>
@@ -1106,7 +1100,7 @@ export default function HomeTab({
                 onPress={openTournament}
                 style={{ paddingVertical: 11, borderRadius: 12, alignItems: "center", borderWidth: 1, borderColor: "rgba(255,255,255,0.2)" }}
               >
-                <Text style={{ color: "#E5E7EB", fontWeight: "700", fontSize: 13 }}>View tournament</Text>
+                <Text style={{ fontFamily: FONT.bodyBold, color: "#E5E7EB", fontSize: 13 }}>View tournament</Text>
               </TouchableOpacity>
             </View>
           </>
@@ -1119,7 +1113,7 @@ export default function HomeTab({
               cachePolicy="memory-disk"
               transition={0}
             />
-            <Text className="text-gray-400 mt-2 font-medium">
+            <Text className="text-gray-400 mt-2" style={{ fontFamily: FONT.bodyMedium }}>
               No opponent selected
             </Text>
             {isOwner && (
@@ -1127,7 +1121,7 @@ export default function HomeTab({
                 onPress={() => onTabChange("OPPONENTS")}
                 className="mt-3 bg-[#081126] px-5 py-2.5 rounded-xl"
               >
-                <Text className="text-[#9AEA62] font-bold text-sm">
+                <Text className="text-[#9AEA62] text-sm" style={{ fontFamily: FONT.bodyBold }}>
                   Add Opponent
                 </Text>
               </TouchableOpacity>
@@ -1168,7 +1162,7 @@ export default function HomeTab({
       >
         <View className="flex-row items-center justify-between mb-3">
           <View>
-            <Text className="text-lg font-black" style={{ color: isDark ? T.text : "#081126" }}>
+            <Text className="text-lg" style={{ fontFamily: FONT.heading, color: isDark ? T.text : "#081126" }}>
               Upcoming Events
             </Text>
             <Text className="text-[11px] mt-0.5" style={{ color: isDark ? T.textMuted : "#5F6B7B" }}>
@@ -1187,7 +1181,7 @@ export default function HomeTab({
               elevation: 3,
             }}
           >
-            <Text className="text-[#9AEA62] font-bold text-xs">View All</Text>
+            <Text className="text-[#9AEA62] text-xs" style={{ fontFamily: FONT.headingSemi }}>View All</Text>
           </TouchableOpacity>
         </View>
 
@@ -1207,7 +1201,7 @@ export default function HomeTab({
               cachePolicy="memory-disk"
               transition={0}
             />
-            <Text className="font-semibold" style={{ color: isDark ? T.textDim : "#64748B" }}>No upcoming events</Text>
+            <Text style={{ fontFamily: FONT.bodySemi, color: isDark ? T.textDim : "#64748B" }}>No upcoming events</Text>
           </View>
         ) : (
           upcomingSchedules.map((ev, idx) => {
@@ -1244,7 +1238,7 @@ export default function HomeTab({
                     <EventIcon type={ev.eventType} size={34} />
                     <View style={{ flex: 1 }}>
                       <Text
-                        style={{ fontWeight: "700", color: isDark ? T.text : "#0F172A", fontSize: 14 }}
+                        style={{ fontFamily: FONT.bodyBold, color: isDark ? T.text : "#0F172A", fontSize: 14 }}
                         numberOfLines={1}
                       >
                         {ev.title
@@ -1264,7 +1258,7 @@ export default function HomeTab({
                         paddingVertical: 3,
                       }}
                     >
-                      <Text style={{ fontSize: 10, fontWeight: "700", color: et.color, textTransform: "capitalize" }}>
+                      <Text style={{ fontFamily: FONT.bodyBold, fontSize: 10, color: et.color, textTransform: "capitalize" }}>
                         {ev.eventType || "event"}
                       </Text>
                     </View>
@@ -1293,11 +1287,11 @@ export default function HomeTab({
       {/* Players Preview — own team + opponent */}
       {/* <View className="bg-white  rounded-2xl p-5 mb-4 shadow-sm">
         <View className="flex-row items-center justify-between mb-3">
-          <Text className="text-lg font-bold text-gray-900">
+          <Text className="text-lg text-gray-900" style={{ fontFamily: FONT.heading }}>
             Players ({activePlayers.length + opponentPlayers.filter((p) => p.role === "player" || !p.role).length})
           </Text>
           <TouchableOpacity onPress={() => onTabChange("TEAM")}>
-            <Text className="text-[#42612b] font-semibold text-sm">View All</Text>
+            <Text className="text-[#42612b] text-sm" style={{ fontFamily: FONT.bodySemi }}>View All</Text>
           </TouchableOpacity>
         </View>
 
@@ -1313,7 +1307,7 @@ export default function HomeTab({
               <View className="mb-3">
                 <View className="flex-row items-center gap-2 mb-2">
 
-                  <Text style={{ fontSize: 11, fontWeight: "700", color: "#64748B", letterSpacing: 0.5 }} numberOfLines={1}>
+                  <Text style={{ fontFamily: FONT.bodyBold, fontSize: 11, color: "#64748B", letterSpacing: 0.5 }} numberOfLines={1}>
                     {team.teamName?.toUpperCase()}
                   </Text>
                 </View>
@@ -1329,7 +1323,7 @@ export default function HomeTab({
                   {activePlayers.length > 6 && (
                     <View className="items-center w-14 justify-center">
                       <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: "#F1F5F9", alignItems: "center", justifyContent: "center" }}>
-                        <Text style={{ fontWeight: "700", color: "#64748B", fontSize: 12 }}>+{activePlayers.length - 6}</Text>
+                        <Text style={{ fontFamily: FONT.bodyBold, color: "#64748B", fontSize: 12 }}>+{activePlayers.length - 6}</Text>
                       </View>
                     </View>
                   )}
@@ -1344,7 +1338,7 @@ export default function HomeTab({
                 <View>
                   <View className="flex-row items-center gap-2 mb-2">
                     <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: "#EF4444" }} />
-                    <Text style={{ fontSize: 11, fontWeight: "700", color: "#64748B", letterSpacing: 0.5 }} numberOfLines={1}>
+                    <Text style={{ fontFamily: FONT.bodyBold, fontSize: 11, color: "#64748B", letterSpacing: 0.5 }} numberOfLines={1}>
                       {opponent.teamName?.toUpperCase()}
                     </Text>
                   </View>
@@ -1360,7 +1354,7 @@ export default function HomeTab({
                     {opponentPlayers.filter((p) => p.role === "player" || !p.role).length > 6 && (
                       <View className="items-center w-14 justify-center">
                         <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: "#FEF2F2", alignItems: "center", justifyContent: "center" }}>
-                          <Text style={{ fontWeight: "700", color: "#EF4444", fontSize: 12 }}>+{opponentPlayers.filter((p) => p.role === "player" || !p.role).length - 6}</Text>
+                          <Text style={{ fontFamily: FONT.bodyBold, color: "#EF4444", fontSize: 12 }}>+{opponentPlayers.filter((p) => p.role === "player" || !p.role).length - 6}</Text>
                         </View>
                       </View>
                     )}
@@ -1394,10 +1388,7 @@ export default function HomeTab({
         }
       >
         <View className="mb-5">
-          <Text
-            className="text-xs font-bold text-gray-800 uppercase tracking-wider"
-            style={isDark ? { color: T.text } : undefined}
-          >
+          <Text className="text-xs text-gray-800 uppercase tracking-wider" style={isDark ? { color: T.text, fontFamily: FONT.heading } : { fontFamily: FONT.heading }}>
             Team Overview
           </Text>
         </View>
@@ -1423,16 +1414,10 @@ export default function HomeTab({
                   }
             }
           >
-            <Text
-              className="text-2xl font-black text-gray-600"
-              style={isDark ? { color: T.text } : undefined}
-            >
+            <Text className="text-2xl text-gray-600" style={isDark ? { color: T.text, fontFamily: FONT.heading } : { fontFamily: FONT.heading }}>
               {team.sport}
             </Text>
-            <Text
-              className="text-[10px] font-medium text-gray-400 mt-1 uppercase tracking-wide"
-              style={isDark ? { color: T.textMuted } : undefined}
-            >
+            <Text className="text-[10px] text-gray-400 mt-1 uppercase tracking-wide" style={isDark ? { color: T.textMuted, fontFamily: FONT.heading } : { fontFamily: FONT.heading }}>
               Sport
             </Text>
           </View>
@@ -1456,16 +1441,10 @@ export default function HomeTab({
                   }
             }
           >
-            <Text
-              className="text-2xl font-black text-gray-600"
-              style={isDark ? { color: T.text } : undefined}
-            >
+            <Text className="text-2xl text-gray-600" style={isDark ? { color: T.text, fontFamily: FONT.heading } : { fontFamily: FONT.heading }}>
               {team.teamType}
             </Text>
-            <Text
-              className="text-[10px] font-medium text-gray-400 mt-1 uppercase tracking-wide"
-              style={isDark ? { color: T.textMuted } : undefined}
-            >
+            <Text className="text-[10px] text-gray-400 mt-1 uppercase tracking-wide" style={isDark ? { color: T.textMuted, fontFamily: FONT.heading } : { fontFamily: FONT.heading }}>
               Type
             </Text>
           </View>
@@ -1489,17 +1468,11 @@ export default function HomeTab({
               <View className="w-8 h-8 rounded-lg bg-indigo-500/20 items-center justify-center">
                 <Ionicons name="calendar" size={18} color="#3748e8" />
               </View>
-              <Text
-                className="text-sm font-semibold text-gray-500"
-                style={isDark ? { color: T.textDim } : undefined}
-              >
+              <Text className="text-sm text-gray-500" style={isDark ? { color: T.textDim, fontFamily: FONT.bodySemi } : { fontFamily: FONT.bodySemi }}>
                 Season
               </Text>
             </View>
-            <Text
-              className="text-sm font-bold text-gray-900"
-              style={isDark ? { color: T.text } : undefined}
-            >
+            <Text className="text-sm text-gray-900" style={isDark ? { color: T.text, fontFamily: FONT.bodyBold } : { fontFamily: FONT.bodyBold }}>
               {team.season}
             </Text>
           </View>
@@ -1520,17 +1493,11 @@ export default function HomeTab({
               <View className="w-8 h-8 rounded-lg bg-pink-500/20 items-center justify-center">
                 <Ionicons name="people" size={18} color="#e84398" />
               </View>
-              <Text
-                className="text-sm font-semibold text-gray-500"
-                style={isDark ? { color: T.textDim } : undefined}
-              >
+              <Text className="text-sm text-gray-500" style={isDark ? { color: T.textDim, fontFamily: FONT.bodySemi } : { fontFamily: FONT.bodySemi }}>
                 Age Group
               </Text>
             </View>
-            <Text
-              className="text-sm font-bold text-gray-900"
-              style={isDark ? { color: T.text } : undefined}
-            >
+            <Text className="text-sm text-gray-900" style={isDark ? { color: T.text, fontFamily: FONT.bodyBold } : { fontFamily: FONT.bodyBold }}>
               {team.ageGroup}
             </Text>
           </View>
@@ -1551,23 +1518,11 @@ export default function HomeTab({
               <View className="w-8 h-8 rounded-lg bg-emerald-500/10 items-center justify-center">
                 <Ionicons name="location" size={18} color="#0eec93" />
               </View>
-              <Text
-                className="text-sm font-semibold text-gray-500"
-                style={isDark ? { color: T.textDim } : undefined}
-              >
+              <Text className="text-sm text-gray-500" style={isDark ? { color: T.textDim, fontFamily: FONT.bodySemi } : { fontFamily: FONT.bodySemi }}>
                 Location
               </Text>
             </View>
-            <Text
-              className="text-sm font-bold text-gray-900"
-              style={{
-                ...(isDark ? { color: T.text } : {}),
-                flex: 1,
-                flexShrink: 1,
-                textAlign: "right",
-                marginLeft: 8,
-              }}
-            >
+            <Text className="text-sm text-gray-900" style={{ fontFamily: FONT.bodyBold, ...(isDark ? { color: T.text } : {}), flex: 1, flexShrink: 1, textAlign: "right", marginLeft: 8, }}>
               {team.location}
             </Text>
           </View>

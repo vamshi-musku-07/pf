@@ -16,7 +16,7 @@ import Reanimated, { runOnJS, useAnimatedScrollHandler, useSharedValue } from "r
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import PlayBottomNavBar from "./PlayBottomNavBar";
 import PlaySearchTab from "./PlaySearchTab";
-import Text from "./PlayText";
+import Text, { FONT } from "./PlayText";
 import VenueFilterSheet from "./VenueFilterSheet";
 import {
   EMPTY_FILTERS,
@@ -24,13 +24,16 @@ import {
   applyVenueFilters,
   chipSelected,
   filterCount,
-  toggleChip } from "./venueFilters";
+  toggleChip,
+  venuesForPlace } from "./venueFilters";
 import { useVenueDetail } from "./VenueDetailContext";
-import { VENUES } from "./venueDetails";
 import { useHomeTheme } from "./usePlayTheme";
 import { fetchLiveVenues, getCourtsCatalogBaseUrl } from "./courtsApi";
 import { presentLiveVenue } from "./playVenue";
 import { useSectionBackStack } from "@/lib/useSectionBackStack";
+import { NEARBY_RADIUS_KM } from "./locationService";
+import { usePlace } from "./PlaceContext";
+import { LocationPickerHost, useLocationPicker } from "./useLocationPicker";
 
 const LIVE_IMAGE = require("../../assets/play/venue-rooftop-court.png");
 const BANNER = require("../../assets/play/play-section-banner.png");
@@ -194,6 +197,30 @@ const SPORT_ROWS = [
   ],
 ];
 
+function VenueCardSkeleton({ colors }) {
+  const bone = colors.surfaceMuted;
+  return (
+    <View style={styles.venue}>
+      <View style={[styles.venuePhotoWrap, { backgroundColor: bone }]} />
+      <View style={styles.venueBody}>
+        <View style={styles.venueCopy}>
+          <View style={[styles.skelLine, { width: "72%", height: 16, backgroundColor: bone }]} />
+          <View style={[styles.skelLine, { width: "48%", height: 12, marginTop: 8, backgroundColor: bone }]} />
+        </View>
+        <View style={styles.rating}>
+          <View style={[styles.skelLine, { width: 40, height: 22, borderRadius: 6, backgroundColor: bone }]} />
+          <View style={[styles.skelLine, { width: 36, height: 10, marginTop: 6, backgroundColor: bone }]} />
+        </View>
+      </View>
+      <View style={styles.tags}>
+        <View style={[styles.skelTag, { backgroundColor: bone }]} />
+        <View style={[styles.skelTag, { width: 72, backgroundColor: bone }]} />
+        <View style={[styles.skelTag, { width: 56, backgroundColor: bone }]} />
+      </View>
+    </View>
+  );
+}
+
 function VenueCard({ venue, venues, colors }) {
   const { openVenue } = useVenueDetail();
   return (
@@ -311,6 +338,7 @@ function SportVenuesPage({ sport, venues, place, onClose }) {
 
 const PlayHome = memo(function PlayHome({
   catalog,
+  loading,
   place,
   origin,
   onClose,
@@ -458,7 +486,13 @@ const PlayHome = memo(function PlayHome({
           })}
         </ScrollView>
 
-        {shownVenues.length === 0 ? (
+        {loading ? (
+          <>
+            <VenueCardSkeleton colors={colors} />
+            <VenueCardSkeleton colors={colors} />
+            <VenueCardSkeleton colors={colors} />
+          </>
+        ) : shownVenues.length === 0 ? (
           <Text style={[styles.emptySport, { color: colors.textSecondary }]}>
             No venues match these filters.
           </Text>
@@ -513,18 +547,42 @@ export default function PlayScreen({ onClose }) {
   const { playlist, slotsVenue, closeVenue, closeSlots } = useVenueDetail();
   const venueOpen = playlist.length > 0;
   const navHidden = useSharedValue(0);
-  const headerPlace = "Hyderabad";
+  const locationPicker = useLocationPicker();
+  const { place: activePlace } = usePlace();
+  const headerPlace = locationPicker.place;
   const [liveVenues, setLiveVenues] = useState([]);
-  const catalog = useMemo(() => [...liveVenues, ...VENUES], [liveVenues]);
-  const origin = null;
+  const [venuesLoading, setVenuesLoading] = useState(() => Boolean(getCourtsCatalogBaseUrl()));
+  const catalog = useMemo(
+    () => venuesForPlace(liveVenues, activePlace, NEARBY_RADIUS_KM),
+    [activePlace, liveVenues]
+  );
+  const origin =
+    activePlace?.mode === "gps" &&
+    Number.isFinite(activePlace.latitude) &&
+    Number.isFinite(activePlace.longitude)
+      ? { latitude: activePlace.latitude, longitude: activePlace.longitude }
+      : null;
   const openSport = useCallback((sport) => setSportPage(sport), []);
   const closeSport = useCallback(() => setSportPage(null), []);
   const leaveCourts = useCallback(() => {
     onClose?.();
   }, [onClose]);
 
+  const locationPickerOpen = locationPicker.pickerVisible;
+  const locationPermissionOpen = locationPicker.permissionVisible;
+  const closeLocationPickerSheet = locationPicker.closePicker;
+  const closeLocationPermission = locationPicker.closePermission;
+
   const interceptCourtsBack = useCallback(() => {
-    // Step order: slots → venue → sport list → tabs → leave
+    // Step order: city picker → permission sheet → slots → venue → sport list → tabs → leave
+    if (locationPickerOpen) {
+      closeLocationPickerSheet();
+      return true;
+    }
+    if (locationPermissionOpen) {
+      closeLocationPermission();
+      return true;
+    }
     if (slotsVenue) {
       closeSlots();
       return true;
@@ -538,7 +596,18 @@ export default function PlayScreen({ onClose }) {
       return true;
     }
     return false;
-  }, [slotsVenue, venueOpen, sportPage, closeSlots, closeVenue, closeSport]);
+  }, [
+    locationPickerOpen,
+    locationPermissionOpen,
+    closeLocationPickerSheet,
+    closeLocationPermission,
+    slotsVenue,
+    venueOpen,
+    sportPage,
+    closeSlots,
+    closeVenue,
+    closeSport,
+  ]);
 
   const { activeTab, openTab } = useSectionBackStack({
     initialTab: "courts",
@@ -561,10 +630,12 @@ export default function PlayScreen({ onClose }) {
     let mounted = true;
     if (!getCourtsCatalogBaseUrl()) {
       setLiveVenues([]);
+      setVenuesLoading(false);
       return () => {
         mounted = false;
       };
     }
+    setVenuesLoading(true);
     fetchLiveVenues()
       .then((data) => {
         if (!mounted) return;
@@ -572,6 +643,9 @@ export default function PlayScreen({ onClose }) {
       })
       .catch(() => {
         if (mounted) setLiveVenues([]);
+      })
+      .finally(() => {
+        if (mounted) setVenuesLoading(false);
       });
     return () => {
       mounted = false;
@@ -584,16 +658,17 @@ export default function PlayScreen({ onClose }) {
 
   return (
     <View style={[styles.root, { backgroundColor: colors.bg }]}>
-      {activeTab === "search" ? <PlaySearchTab venues={catalog} /> : null}
+      {activeTab === "search" ? <PlaySearchTab venues={catalog} loading={venuesLoading} /> : null}
       {activeTab === "courts" ? (
         <PlayHome
           catalog={catalog}
+          loading={venuesLoading}
           place={headerPlace}
           origin={origin}
           onClose={onClose}
           onPickSport={openSport}
           navHidden={navHidden}
-          onPressLocation={() => {}}
+          onPressLocation={locationPicker.open}
           banner={null}
           sportRows={SPORT_ROWS}
         />
@@ -613,6 +688,7 @@ export default function PlayScreen({ onClose }) {
           onClose={closeSport}
         />
       ) : null}
+      <LocationPickerHost picker={locationPicker} />
     </View>
   );
 }
@@ -639,8 +715,10 @@ const styles = StyleSheet.create({
     flex: 1,
     marginLeft: 4 },
   title: {
-    fontSize: 18,
-    lineHeight: 21 },
+    fontSize: 20,
+    lineHeight: 24,
+    fontFamily: FONT.heading,
+    letterSpacing: 0.2 },
   locationRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -649,7 +727,8 @@ const styles = StyleSheet.create({
   location: {
     fontSize: 13,
     lineHeight: 16,
-    maxWidth: "80%" },
+    maxWidth: "80%",
+    fontFamily: FONT.body },
   bannerWrap: {
     marginHorizontal: 16,
     borderRadius: 28,
@@ -681,6 +760,12 @@ const styles = StyleSheet.create({
   venue: {
     marginTop: 14,
     marginHorizontal: 16 },
+  skelLine: {
+    borderRadius: 6 },
+  skelTag: {
+    width: 88,
+    height: 28,
+    borderRadius: 999 },
   venuePhotoWrap: {
     height: VENUE_IMAGE_H,
     borderRadius: 16,
@@ -723,10 +808,13 @@ const styles = StyleSheet.create({
   venueCopy: {
     flex: 1 },
   venueName: {
-    fontSize: 16 },
+    fontSize: 16,
+    fontFamily: FONT.headingSemi,
+    letterSpacing: 0.2 },
   venueMeta: {
     marginTop: 3,
-    fontSize: 13 },
+    fontSize: 13,
+    fontFamily: FONT.body },
   rating: {
     alignItems: "flex-end" },
   ratingScore: {
@@ -770,7 +858,8 @@ const styles = StyleSheet.create({
     height: 1 },
   gamesLabel: {
     fontSize: 13,
-    letterSpacing: 1.4 },
+    letterSpacing: 1.4,
+    fontFamily: FONT.headingSemi },
   sportsRow: {
     paddingHorizontal: 16,
     paddingTop: 12,
@@ -805,4 +894,6 @@ const styles = StyleSheet.create({
     left: 10,
     right: 8,
     fontSize: 14,
-    lineHeight: 17 } });
+    lineHeight: 17,
+    fontFamily: FONT.headingSemi,
+    letterSpacing: 0.2 } });

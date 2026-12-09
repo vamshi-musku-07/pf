@@ -1,13 +1,11 @@
 import { tabs } from "@/constants/data";
 import { components } from "@/constants/theme";
-import { useBackendAuth } from "@/context/BackendAuthContext";
 import { useAppearance } from "@/context/AppearanceContext";
 import { Ionicons } from "@expo/vector-icons";
-import { Tabs, useRouter, useSegments, useFocusEffect } from "expo-router";
+import { Tabs, useRouter, useFocusEffect } from "expo-router";
 import { BottomTabBar } from "@react-navigation/bottom-tabs";
 import {
   Animated,
-  Image,
   Modal,
   Platform,
   Pressable,
@@ -17,16 +15,14 @@ import {
   View,
 } from "react-native";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { HomeScrollProvider, useHomeScrollY } from "@/context/HomeScrollContext";
+import { HomeScrollProvider } from "@/context/HomeScrollContext";
+import { HomeHeroAccentProvider } from "@/context/HomeHeroAccentContext";
 import { useNotificationBadge } from "@/context/NotificationBadgeContext";
 import { BACK_TO_HOME } from "@/lib/navigationBack";
 
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import Svg, { Circle } from "react-native-svg";
 import { LinearGradient } from "expo-linear-gradient";
 import { BlurView } from "expo-blur";
-import AvatarRoleBadge from "@/components/AvatarRoleBadge";
-import { fonts } from "@/constants/typography";
 
 const tabBar = components.tabBar;
 /** Pill taller than the lime circle so ends stay dark (circle never fills the capsule tips). */
@@ -48,10 +44,11 @@ function tabBarGlass(isDark) {
     };
   }
   return {
-    fill: Platform.OS === "ios" ? "rgba(22,22,24,0.7)" : "rgba(24,24,26,0.94)",
+    // Same dark pill as dark theme — just a bit more see-through in light mode
+    fill: Platform.OS === "ios" ? "rgba(22,22,24,0.52)" : "rgba(24,24,26,0.72)",
     border: "rgba(255,255,255,0.16)",
     blurTint: "dark",
-    blurIntensity: 50,
+    blurIntensity: Platform.OS === "ios" ? 40 : 70,
     highlight: "rgba(255,255,255,0.05)",
   };
 }
@@ -253,7 +250,7 @@ function FloatingPillTabBar({
             borderRadius: TAB_PILL_RADIUS,
             shadowColor: "#000",
             shadowOffset: { width: 0, height: 10 },
-            shadowOpacity: 0.45,
+            shadowOpacity: isDark ? 0.45 : 0.28,
             shadowRadius: 18,
             elevation: 18,
             backgroundColor: "transparent",
@@ -290,46 +287,6 @@ function FloatingPillTabBar({
           isDark={isDark}
         />
       </View>
-    </View>
-  );
-}
-
-const PROFILE_RING_COLOR = "#9AEA62";
-
-function ProfileCompletionRing({ user, size = 58, stroke = 3, children }) {
-  const fields = [
-    user?.profileImage || user?.profilePicture,
-    user?.username || user?.fullname || user?.name,
-    user?.phone,
-    user?.location,
-    user?.age,
-  ];
-  const filled = fields.filter(Boolean).length;
-  const pct = fields.length ? filled / fields.length : 0;
-  const r = (size - stroke) / 2;
-  const c = size / 2;
-  const circ = 2 * Math.PI * r;
-  const offset = circ * (1 - pct);
-  return (
-    <View style={{ width: size, height: size, alignItems: "center", justifyContent: "center" }}>
-      <Svg width={size} height={size} style={{ position: "absolute" }}>
-        <Circle cx={c} cy={c} r={r} stroke="rgba(143, 246, 92, 0.2)" strokeWidth={stroke} fill="none" />
-        {pct > 0 ? (
-          <Circle
-            cx={c}
-            cy={c}
-            r={r}
-            stroke={PROFILE_RING_COLOR}
-            strokeWidth={stroke}
-            fill="none"
-            strokeDasharray={`${circ} ${circ}`}
-            strokeDashoffset={offset}
-            strokeLinecap="round"
-            transform={`rotate(-90 ${c} ${c})`}
-          />
-        ) : null}
-      </Svg>
-      {children}
     </View>
   );
 }
@@ -480,84 +437,18 @@ function CreateActionMenu({ visible, bottomOffset, onClose, onSelect }) {
   );
 }
 
-function HomeHeaderScrollBackdrop({ insets, scrollY, isDark = false }) {
-  const opacity = scrollY.interpolate({
-    inputRange: [0, 28, 72],
-    outputRange: [0, 0.96, 1],
-    extrapolate: "clamp",
-  });
-
-  return (
-    <Animated.View
-      pointerEvents="none"
-      style={{
-        position: "absolute",
-        top: 0,
-        left: 0,
-        right: 0,
-        zIndex: 45,
-        height: insets.top + 84,
-        backgroundColor: isDark ? "#121214" : "#FFFFFF",
-        opacity,
-        borderBottomWidth: 1,
-        borderBottomColor: isDark ? "#2C2C2E" : "#E5E7EB",
-        shadowColor: "#0F172A",
-        shadowOffset: { width: 0, height: 3 },
-        shadowRadius: 8,
-        shadowOpacity: isDark ? 0.35 : 0.08,
-        elevation: 3,
-      }}
-    />
-  );
-}
-
 const TabsLayoutInner = () => {
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const segments = useSegments();
-  const { backendUser, updateBackendUser } = useBackendAuth();
   const { isDark } = useAppearance();
-  const { unreadCount: notifCount, refresh: refreshNotifCount } = useNotificationBadge();
-  const scrollY = useHomeScrollY();
-  const activeTab = segments[1] || "index";
-  const showHeaderActions = activeTab === "index";
-  const homeDark = showHeaderActions && isDark;
+  const { refresh: refreshNotifCount } = useNotificationBadge();
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
-  const [localRoleId, setLocalRoleId] = useState(null);
   const tabBarBottom = Math.max(insets.bottom, tabBar.horizontalInset);
   const createMenuBottomOffset = tabBarBottom + TAB_PILL_HEIGHT + 18;
 
   useFocusEffect(useCallback(() => {
     refreshNotifCount();
   }, [refreshNotifCount]));
-
-  // Prefer server role; fall back to local cache so home badge shows before re-login
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      if (backendUser?.profileRole) {
-        if (!cancelled) setLocalRoleId(backendUser.profileRole);
-        return;
-      }
-      try {
-        const { loadSelectedRoleIds } = await import("@/lib/roleBadges");
-        const { updateProfileFieldAPI } = await import("@/services/ProfileApi");
-        const ids = await loadSelectedRoleIds();
-        const role = ids[0] || null;
-        if (cancelled) return;
-        setLocalRoleId(role);
-        if (role && backendUser) {
-          await updateProfileFieldAPI("profileRole", role);
-          await updateBackendUser({ ...backendUser, profileRole: role });
-        }
-      } catch {
-        if (!cancelled) setLocalRoleId(null);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [backendUser?.profileRole, backendUser?._id || backendUser?.id]);
 
   const closeCreateMenu = useCallback(() => setCreateMenuOpen(false), []);
 
@@ -605,7 +496,7 @@ const TabsLayoutInner = () => {
   };
 
   return (
-    <View style={{ flex: 1, backgroundColor: isDark ? "#121214" : "#000" }}>
+    <View style={{ flex: 1, backgroundColor: isDark ? "#121214" : "#f8f9fa" }}>
       <Tabs
         backBehavior="none"
         tabBar={(props) => (
@@ -711,201 +602,15 @@ const TabsLayoutInner = () => {
         onClose={closeCreateMenu}
         onSelect={handleCreateAction}
       />
-
-      {showHeaderActions && scrollY ? (
-        <HomeHeaderScrollBackdrop insets={insets} scrollY={scrollY} isDark={homeDark} />
-      ) : null}
-
-      {showHeaderActions && (
-        
-      <>
-        <LinearGradient
-          pointerEvents="none"
-          colors={
-            homeDark
-              ? ["rgba(139,92,246,0.28)", "rgba(139,92,246,0.08)", "rgba(10,10,12,0)"]
-              : [
-                  "rgba(244, 246, 92, 0)",
-                  "rgba(92, 246, 151, 0)",
-                  "rgba(139,92,246,0)",
-                ]
-          }
-          locations={[0, 0.55, 1]}
-          style={{
-            position: "absolute",
-            top: 0,
-            left: 0,
-            right: 0,
-            height: insets.top + 150,
-            zIndex: 40,
-          }}
-        />
-        <View
-            style={{
-              position: "absolute",
-              top: insets.top + 20,
-              left: 16,
-              zIndex: 50,
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 8,
-            }}
-            
-          >
-            <TouchableOpacity
-              onPress={() => router.navigate("/(tabs)/settings")}
-              activeOpacity={0.7}
-              className="flex-row items-center gap-2"
-            >
-              <View style={{ width: 58, height: 58 }}>
-                <ProfileCompletionRing user={backendUser}>
-                  <Image
-                    source={
-                      backendUser?.profileImage
-                        ? { uri: backendUser.profileImage }
-                        : require("../../assets/images/default_profile.webp")
-                    }
-                    style={{ width: 46, height: 46, borderRadius: 23 }}
-                  />
-                </ProfileCompletionRing>
-                {/* Sit on the outer ring corner — not under the green stroke */}
-                <AvatarRoleBadge
-                  roleId={backendUser?.profileRole || localRoleId}
-                  size={18}
-                  bordered
-                  style={{ right: 2, bottom: 2 }}
-                />
-              </View>
-
-              <View>
-                <Text
-                  style={{
-                    color: homeDark ? "#A1A1AA" : "#9CA3AF",
-                    fontFamily: fonts.oswaldBold,
-                    fontSize: 22,
-                    lineHeight: 26,
-                    marginBottom: -2,
-                  }}
-                >
-                  Welcome!
-                </Text>
-                <Text
-                  style={{
-                    color: homeDark ? "#F5F5F7" : "#4B5563",
-                    fontFamily: fonts.jakartaBold,
-                    fontSize: 15,
-                    lineHeight: 18,
-                    marginTop: 0,
-                  }}
-                >
-                  {backendUser?.username ||
-                    backendUser?.fullname ||
-                    backendUser?.email ||
-                    "User"}
-                </Text>
-              </View>
-            </TouchableOpacity>
-          </View>
-
-          <View
-            style={{
-              position: "absolute",
-              top: insets.top + 20,
-              right: 16,
-              zIndex: 50,
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 10,
-            }}
-          >
-            <TouchableOpacity
-              onPress={() => {
-                router.push({ pathname: "/team-scan", params: { backTo: BACK_TO_HOME } });
-              }}
-              activeOpacity={0.75}
-              style={{
-                marginTop: 8,
-                shadowColor: "#000",
-                shadowOffset: { width: 0, height: 4 },
-                shadowOpacity: homeDark ? 0.5 : 0.2,
-                shadowRadius: 10,
-                elevation: 8,
-              }}
-            >
-              <GlassSurface
-                isDark={homeDark}
-                elevated
-                style={{
-                  width: 42,
-                  height: 42,
-                  borderRadius: 21,
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
-                <Ionicons name="scan-outline" size={20} color={homeDark ? "#FFFFFF" : "#111827"} />
-              </GlassSurface>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={() => {
-                router.push({ pathname: "/notifications", params: { backTo: BACK_TO_HOME } });
-              }}
-              activeOpacity={0.75}
-              style={{
-                marginTop: 8,
-                shadowColor: "#000",
-                shadowOffset: { width: 0, height: 4 },
-                shadowOpacity: homeDark ? 0.5 : 0.2,
-                shadowRadius: 10,
-                elevation: 8,
-              }}
-            >
-              <GlassSurface
-                isDark={homeDark}
-                elevated
-                style={{
-                  width: 42,
-                  height: 42,
-                  borderRadius: 21,
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
-                <Ionicons name="notifications-outline" size={20} color={homeDark ? "#FFFFFF" : "#111827"} />
-              </GlassSurface>
-              {notifCount > 0 && (
-                <View style={{
-                  position: "absolute",
-                  top: -2,
-                  right: -2,
-                  backgroundColor: "#EF4444",
-                  borderRadius: 10,
-                  minWidth: 18,
-                  height: 18,
-                  alignItems: "center",
-                  justifyContent: "center",
-                  paddingHorizontal: 3,
-                  borderWidth: 1.5,
-                  borderColor: homeDark ? "#121214" : "#fff",
-                }}>
-                  <Text style={{ color: "#fff", fontSize: 10, fontWeight: "700" }}>
-                    {notifCount > 99 ? "99+" : notifCount}
-                  </Text>
-                </View>
-              )}
-            </TouchableOpacity>
-          </View>
-      </>
-        
-      )}
     </View>
   );
 };
 
 const TabsLayout = () => (
   <HomeScrollProvider>
-    <TabsLayoutInner />
+    <HomeHeroAccentProvider>
+      <TabsLayoutInner />
+    </HomeHeroAccentProvider>
   </HomeScrollProvider>
 );
 

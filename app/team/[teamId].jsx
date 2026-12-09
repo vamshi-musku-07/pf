@@ -35,6 +35,7 @@ import AvailabilityTab from "./tabs/AvailabilityTab";
 import StatsTab from "./tabs/StatsTab";
 import { useAppearance } from "@/context/AppearanceContext";
 import { getAppTheme } from "@/constants/appearanceTheme";
+import { FONT } from "./teamTypography";
 
 const sportIcons = CREATE_TEAM_SPORT_ICONS;
 const defaultIcon = CREATE_TEAM_SPORT_ICONS.Football;
@@ -594,7 +595,7 @@ export default function TeamDashboard() {
             marginTop: 16,
             color: isDark ? T.text : "#081126",
             fontSize: 14,
-            fontWeight: "600",
+            fontFamily: FONT.bodySemi,
             textAlign: "center",
             paddingHorizontal: 32,
             opacity: isDark ? 0.85 : 0.75,
@@ -613,8 +614,12 @@ export default function TeamDashboard() {
       >
         <Ionicons name="alert-circle-outline" size={60} color={isDark ? T.textMuted : "#D1D5DB"} />
         <Text
-          className="text-gray-400 text-lg mt-4"
-          style={isDark ? { color: T.textMuted } : undefined}
+          style={{
+            color: isDark ? T.textMuted : "#9CA3AF",
+            fontSize: 18,
+            marginTop: 16,
+            fontFamily: FONT.heading,
+          }}
         >
           Team not found
         </Text>
@@ -628,8 +633,11 @@ export default function TeamDashboard() {
           }}
         >
           <Text
-            className="font-bold"
-            style={{ color: isDark ? T.text : "#fff" }}
+            style={{
+              color: isDark ? T.text : "#fff",
+              fontFamily: FONT.bodyBold,
+              fontSize: 15,
+            }}
           >
             Go Back
           </Text>
@@ -838,7 +846,7 @@ export default function TeamDashboard() {
                   <Text
                     style={{
                       color: isActive ? "#081126" : "#9CA3AF",
-                      fontWeight: isActive ? "700" : "500",
+                      fontFamily: isActive ? FONT.heading : FONT.headingSemi,
                       fontSize: 13,
                     }}
                   >
@@ -860,17 +868,24 @@ export default function TeamDashboard() {
           </TouchableOpacity>
           <Image source={sportIcon} className="w-10 h-10 mr-3" resizeMode="contain" />
           <View className="flex-1">
-            <Text className="text-white font-bold text-lg" numberOfLines={1}>
+            <Text
+              style={{
+                color: "#FFFFFF",
+                fontFamily: FONT.heading,
+                fontSize: 18,
+              }}
+              numberOfLines={1}
+            >
               {tournamentMatchTitle || team.teamName}
             </Text>
-            <Text className="text-gray-400 text-xs">
+            <Text style={{ color: "#9CA3AF", fontSize: 12, fontFamily: FONT.body }}>
               {tournamentMatchTitle
                 ? `${team.sport} \u2022 Tournament`
                 : `${team.sport} \u2022 ${team.teamType || "Team"}`}
             </Text>
             {!tournamentMatchTitle ? (
               <MarqueeText
-                style={{ color: "#9CA3AF", fontSize: 11 }}
+                style={{ color: "#9CA3AF", fontSize: 11, fontFamily: FONT.body }}
                 containerStyle={{ flex: 1 }}
               >
                 {team.location || "No location"}
@@ -879,15 +894,21 @@ export default function TeamDashboard() {
           </View>
           {isExternalViewer ? (
             <View className="bg-white/15 px-2.5 py-1 rounded-full">
-              <Text className="text-white text-[10px] font-bold">SPECTATOR</Text>
+              <Text style={{ color: "#FFFFFF", fontSize: 10, fontFamily: FONT.bodyBold }}>
+                SPECTATOR
+              </Text>
             </View>
           ) : isTournamentScorer ? (
             <View className="bg-[#9AEA62] px-2.5 py-1 rounded-full">
-              <Text className="text-[#081126] text-[10px] font-bold">SCORER</Text>
+              <Text style={{ color: "#081126", fontSize: 10, fontFamily: FONT.bodyBold }}>
+                SCORER
+              </Text>
             </View>
           ) : isOwner ? (
             <View className="bg-[#9AEA62] px-2.5 py-1 rounded-full">
-              <Text className="text-[#081126] text-[10px] font-bold">COACH</Text>
+              <Text style={{ color: "#081126", fontSize: 10, fontFamily: FONT.bodyBold }}>
+                COACH
+              </Text>
             </View>
           ) : null}
           <TouchableOpacity
@@ -937,7 +958,7 @@ export default function TeamDashboard() {
                 <Text
                   style={{
                     color: isActive ? "#081126" : "#9CA3AF",
-                    fontWeight: isActive ? "700" : "500",
+                    fontFamily: isActive ? FONT.heading : FONT.headingSemi,
                     fontSize: 13,
                   }}
                 >
@@ -992,8 +1013,20 @@ export default function TeamDashboard() {
               <Ionicons name="clipboard-outline" size={18} color="#B7FF57" />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={{ color: "#B7FF57", fontWeight: "700", fontSize: 11, marginBottom: 1 }}>NEW ASSIGNMENT</Text>
-              <Text style={{ color: "#fff", fontWeight: "600", fontSize: 13 }} numberOfLines={1}>
+              <Text
+                style={{
+                  color: "#B7FF57",
+                  fontFamily: FONT.headingSemi,
+                  fontSize: 11,
+                  marginBottom: 1,
+                }}
+              >
+                NEW ASSIGNMENT
+              </Text>
+              <Text
+                style={{ color: "#fff", fontFamily: FONT.bodySemi, fontSize: 13 }}
+                numberOfLines={1}
+              >
                 {assignmentBanner.title}
               </Text>
             </View>
@@ -1004,7 +1037,9 @@ export default function TeamDashboard() {
                 paddingHorizontal: 10, paddingVertical: 6, marginLeft: 8,
               }}
             >
-              <Text style={{ color: "#081126", fontWeight: "700", fontSize: 12 }}>View</Text>
+              <Text style={{ color: "#081126", fontFamily: FONT.bodyBold, fontSize: 12 }}>
+                View
+              </Text>
             </TouchableOpacity>
             <TouchableOpacity onPress={dismissBanner} style={{ padding: 6, marginLeft: 4 }}>
               <Ionicons name="close" size={16} color="#9CA3AF" />

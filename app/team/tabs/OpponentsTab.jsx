@@ -17,7 +17,7 @@ import { findSharedGameAPI, getGameByIdAPI } from "@/services/GameApi";
 import { CREATE_TEAM_SPORT_ICONS as sportIcons } from "@/constants/sports";
 import { TEAM_EMPTY_ICONS, TEAM_EMPTY_ICON_STYLE } from "@/constants/teamEmptyIcons";
 import { sportsMatch } from "@/lib/sportMatch";
-import { quickCreateLogos, logoUrlMap, Badge } from "./helpers";
+import { quickCreateLogos, logoUrlMap, Badge, FONT } from "./helpers";
 import CricketHeadToHead from "@/components/game/CricketHeadToHead";
 import { useAppearance } from "@/context/AppearanceContext";
 import { getAppTheme } from "@/constants/appearanceTheme";
@@ -41,7 +41,7 @@ function MiniAvatar({ player, index, ringColor = "#fff" }) {
     );
   return (
     <View style={{ width: 26, height: 26, borderRadius: 13, backgroundColor: AVATAR_COLORS[index % AVATAR_COLORS.length], alignItems: "center", justifyContent: "center", borderWidth: 2, borderColor: ringColor, marginLeft: index === 0 ? 0 : -8 }}>
-      <Text style={{ color: "#fff", fontSize: 10, fontWeight: "bold" }}>{letter}</Text>
+      <Text style={{ fontFamily: FONT.bodyBold, color: "#fff", fontSize: 10 }}>{letter}</Text>
     </View>
   );
 }
@@ -64,7 +64,7 @@ function TeamMembersAvatars({ players = [], maxDisplay = 5, isDark = false }) {
       ))}
       {remaining > 0 && (
         <View style={{ width: 26, height: 26, borderRadius: 13, backgroundColor: "#6B7280", alignItems: "center", justifyContent: "center", borderWidth: 2, borderColor: ring, marginLeft: -8 }}>
-          <Text style={{ color: "#fff", fontSize: 9, fontWeight: "bold" }}>+{remaining}</Text>
+          <Text style={{ fontFamily: FONT.bodyBold, color: "#fff", fontSize: 9 }}>+{remaining}</Text>
         </View>
       )}
     </View>
@@ -436,10 +436,7 @@ export default function OpponentsTab({ team, teamId, onRefresh, refreshing, pull
       {/* Header buttons */}
       <View className="flex-row items-center justify-between px-4 pt-4 pb-2">
         <View>
-          <Text
-            className="text-lg  font-bold text-gray-900"
-            style={isDark ? { color: T.text } : undefined}
-          >
+          <Text className="text-lg text-gray-900" style={isDark ? { color: T.text, fontFamily: FONT.heading } : { fontFamily: FONT.heading }}>
             Opponents
           </Text>
           {!!teamSport && (
@@ -453,7 +450,7 @@ export default function OpponentsTab({ team, teamId, onRefresh, refreshing, pull
           {hasLiveGame && (
             <View style={{ flexDirection: "row", alignItems: "center", gap: 4, marginTop: 2 }}>
               <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: "#EF4444" }} />
-              <Text style={{ color: "#EF4444", fontSize: 11, fontWeight: "600" }}>Game in progress</Text>
+              <Text style={{ fontFamily: FONT.bodySemi, color: "#EF4444", fontSize: 11 }}>Game in progress</Text>
             </View>
           )}
         </View>
@@ -468,10 +465,7 @@ export default function OpponentsTab({ team, teamId, onRefresh, refreshing, pull
                 : {}),
             }}
           >
-            <Text
-              className="text-gray-700 font-semibold text-xs"
-              style={isDark ? { color: T.text } : undefined}
-            >
+            <Text className="text-gray-700 text-xs" style={isDark ? { color: T.text, fontFamily: FONT.bodySemi } : { fontFamily: FONT.bodySemi }}>
               My Teams
             </Text>
           </TouchableOpacity>
@@ -486,8 +480,8 @@ export default function OpponentsTab({ team, teamId, onRefresh, refreshing, pull
             }}
           >
             <Text
-              className={isDark ? "font-bold text-xs" : "text-[#9AEA62] font-bold text-xs"}
-              style={isDark ? { color: "#F5F5F7" } : undefined}
+              className={isDark ? "text-xs" : "text-[#9AEA62] text-xs"}
+              style={isDark ? { color: "#F5F5F7", fontFamily: FONT.bodyBold } : { fontFamily: FONT.bodyBold }}
             >
               + Create opponent
             </Text>
@@ -507,10 +501,7 @@ export default function OpponentsTab({ team, teamId, onRefresh, refreshing, pull
       >
         {/* Current Opponent Section */}
         <View className="mb-4">
-          <Text
-            className="text-gray-500 text-xs font-bold mb-2"
-            style={isDark ? { color: T.textMuted } : undefined}
-          >
+          <Text className="text-gray-500 text-xs mb-2" style={isDark ? { color: T.textMuted, fontFamily: FONT.headingSemi } : { fontFamily: FONT.headingSemi }}>
             CURRENT OPPONENT
           </Text>
           {currentOpponent ? (
@@ -524,7 +515,7 @@ export default function OpponentsTab({ team, teamId, onRefresh, refreshing, pull
                   />
                 </View>
                 <View className="flex-1 ml-3">
-                  <Text className="font-bold text-gray-100 text-base">
+                  <Text className="text-gray-100 text-base" style={{ fontFamily: FONT.bodyBold }}>
                     {currentOpponent.teamName}
                   </Text>
                   <Text className="text-gray-200 text-sm">
@@ -547,7 +538,7 @@ export default function OpponentsTab({ team, teamId, onRefresh, refreshing, pull
                   {removing ? (
                     <ActivityIndicator size="small" color="#EF4444" />
                   ) : (
-                    <Text className="text-white font-bold text-xs">
+                    <Text className="text-white text-xs" style={{ fontFamily: FONT.headingSemi }}>
                       Remove
                     </Text>
                   )}
@@ -632,7 +623,7 @@ export default function OpponentsTab({ team, teamId, onRefresh, refreshing, pull
               placeholder="Search opponents..."
               placeholderTextColor={isDark ? T.textMuted : "#9CA3AF"}
               className={isDark ? "flex-1 ml-2" : "flex-1 ml-2 text-gray-800"}
-              style={isDark ? { color: T.text } : undefined}
+              style={isDark ? { color: T.text, fontFamily: FONT.body } : { fontFamily: FONT.body }}
             />
             {search.length > 0 && (
               <TouchableOpacity onPress={() => searchOpponents("")}>
@@ -662,7 +653,7 @@ export default function OpponentsTab({ team, teamId, onRefresh, refreshing, pull
               onChangeText={searchBySeason}
               placeholder="Season..."
               placeholderTextColor={isDark ? T.textMuted : "#9CA3AF"}
-              style={{ flex: 1, marginLeft: 6, fontSize: 13, color: isDark ? T.text : "#1F2937" }}
+              style={{ fontFamily: FONT.body, flex: 1, marginLeft: 6, fontSize: 13, color: isDark ? T.text : "#1F2937" }}
             />
             {filterSeason.length > 0 && (
               <TouchableOpacity onPress={() => searchBySeason("")}>
@@ -688,7 +679,7 @@ export default function OpponentsTab({ team, teamId, onRefresh, refreshing, pull
               onChangeText={searchByLocation}
               placeholder="Place..."
               placeholderTextColor={isDark ? T.textMuted : "#9CA3AF"}
-              style={{ flex: 1, marginLeft: 6, fontSize: 13, color: isDark ? T.text : "#1F2937" }}
+              style={{ fontFamily: FONT.body, flex: 1, marginLeft: 6, fontSize: 13, color: isDark ? T.text : "#1F2937" }}
             />
             {filterLocation.length > 0 && (
               <TouchableOpacity onPress={() => searchByLocation("")}>
@@ -700,10 +691,7 @@ export default function OpponentsTab({ team, teamId, onRefresh, refreshing, pull
 
         {/* Stored Opponents List */}
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
-          <Text
-            className="text-gray-500 text-xs font-bold"
-            style={isDark ? { color: T.textMuted } : undefined}
-          >
+          <Text className="text-gray-500 text-xs" style={isDark ? { color: T.textMuted, fontFamily: FONT.headingSemi } : { fontFamily: FONT.headingSemi }}>
             ALL OPPONENTS ({storedOpponents.length}{oppTotal > storedOpponents.length ? ` of ${oppTotal}` : ""})
           </Text>
           {search.length > 0 && (
@@ -771,10 +759,7 @@ export default function OpponentsTab({ team, teamId, onRefresh, refreshing, pull
                     />
                   </View>
                   <View className="flex-1 ml-3">
-                    <Text
-                      className="font-bold text-gray-900"
-                      style={isDark && !added ? { color: T.text } : isDark && added ? { color: "#F5F5F7" } : undefined}
-                    >
+                    <Text className="text-gray-900" style={isDark && !added ? { color: T.text, fontFamily: FONT.bodyBold } : isDark && added ? { color: "#F5F5F7", fontFamily: FONT.bodyBold } : { fontFamily: FONT.bodyBold }}>
                       {opp.teamName}
                     </Text>
                     <Text
@@ -787,7 +772,7 @@ export default function OpponentsTab({ team, teamId, onRefresh, refreshing, pull
                   </View>
                   {added ? (
                     <View className="bg-black px-3 py-1.5 rounded-lg">
-                      <Text className="text-white font-bold text-xs">Added</Text>
+                      <Text className="text-white text-xs" style={{ fontFamily: FONT.headingSemi }}>Added</Text>
                     </View>
                   ) : (
                     <TouchableOpacity
@@ -804,8 +789,8 @@ export default function OpponentsTab({ team, teamId, onRefresh, refreshing, pull
                         <ActivityIndicator size="small" color={isDark ? "#F5F5F7" : "#9AEA62"} />
                       ) : (
                         <Text
-                          className={isDark ? "font-bold text-xs" : "text-[#9AEA62] font-bold text-xs"}
-                          style={isDark ? { color: "#F5F5F7" } : undefined}
+                          className={isDark ? "text-xs" : "text-[#9AEA62] text-xs"}
+                          style={isDark ? { color: "#F5F5F7", fontFamily: FONT.bodyBold } : { fontFamily: FONT.bodyBold }}
                         >
                           Add
                         </Text>
@@ -847,7 +832,7 @@ export default function OpponentsTab({ team, teamId, onRefresh, refreshing, pull
               marginBottom: 8,
             }}
           >
-            <Text style={{ color: isDark ? T.text : "#081126", fontWeight: "700", fontSize: 13 }}>
+            <Text style={{ fontFamily: FONT.bodyBold, color: isDark ? T.text : "#081126", fontSize: 13 }}>
               Load More ({storedOpponents.length} of {oppTotal})
             </Text>
           </TouchableOpacity>
@@ -855,7 +840,7 @@ export default function OpponentsTab({ team, teamId, onRefresh, refreshing, pull
           <Text style={{ color: isDark ? T.textMuted : "#9CA3AF", fontSize: 11, textAlign: "center", marginBottom: 8 }}>
             All {oppTotal} opponent{oppTotal !== 1 ? "s" : ""} loaded
           </Text>
-        ) : null}
+        ) : null}}
 
         <View className="h-10" />
       </ScrollView>
@@ -933,10 +918,7 @@ export default function OpponentsTab({ team, teamId, onRefresh, refreshing, pull
               }}
             />
             <View className="flex-row items-center justify-between mb-4">
-              <Text
-                className="text-xl font-bold"
-                style={isDark ? { color: T.text } : undefined}
-              >
+              <Text className="text-xl" style={isDark ? { color: T.text, fontFamily: FONT.heading } : { fontFamily: FONT.heading }}>
                 {createStep === 1 ? "Team Name" : "Choose Logo"}
               </Text>
               <TouchableOpacity
@@ -964,17 +946,14 @@ export default function OpponentsTab({ team, teamId, onRefresh, refreshing, pull
 
             {createStep === 1 ? (
               <>
-                <Text
-                  className="text-gray-500 text-xs font-bold mb-1"
-                  style={isDark ? { color: T.textMuted } : undefined}
-                >
+                <Text className="text-gray-500 text-xs mb-1" style={isDark ? { color: T.textMuted, fontFamily: FONT.headingSemi } : { fontFamily: FONT.headingSemi }}>
                   TEAM NAME *
                 </Text>
                 <TextInput
                   value={newName}
                   onChangeText={setNewName}
                   className={isDark ? "rounded-xl px-4 py-3 mb-2" : "bg-gray-100 rounded-xl px-4 py-3 mb-2"}
-                  style={isDark ? { backgroundColor: T.inputBg, color: T.text } : undefined}
+                  style={isDark ? { backgroundColor: T.inputBg, color: T.text, fontFamily: FONT.body } : { fontFamily: FONT.body, color: "#111827" }}
                   placeholder="Enter opponent team name"
                   placeholderTextColor={isDark ? T.textMuted : "#9CA3AF"}
                   maxLength={40}
@@ -1015,8 +994,8 @@ export default function OpponentsTab({ team, teamId, onRefresh, refreshing, pull
                   }
                 >
                   <Text
-                    className={isDark ? "font-bold text-base" : "text-[#9AEA62] font-bold text-base"}
-                    style={isDark ? { color: "#F5F5F7" } : undefined}
+                    className={isDark ? "text-base" : "text-[#9AEA62] text-base"}
+                    style={isDark ? { color: "#F5F5F7", fontFamily: FONT.bodyBold } : { fontFamily: FONT.bodyBold }}
                   >
                     Next
                   </Text>
@@ -1024,10 +1003,7 @@ export default function OpponentsTab({ team, teamId, onRefresh, refreshing, pull
               </>
             ) : (
               <>
-                <Text
-                  className="text-gray-500 text-xs font-bold mb-3"
-                  style={isDark ? { color: T.textMuted } : undefined}
-                >
+                <Text className="text-gray-500 text-xs mb-3" style={isDark ? { color: T.textMuted, fontFamily: FONT.headingSemi } : { fontFamily: FONT.headingSemi }}>
                   SELECT A LOGO
                 </Text>
                 <TouchableOpacity
@@ -1050,8 +1026,8 @@ export default function OpponentsTab({ team, teamId, onRefresh, refreshing, pull
                 >
                   <Ionicons name="cloud-upload-outline" size={18} color={isDark ? T.text : "#111827"} />
                   <Text
-                    className={isDark ? "font-semibold ml-2" : "text-black font-semibold ml-2"}
-                    style={isDark ? { color: T.text } : undefined}
+                    className={isDark ? "ml-2" : "text-black ml-2"}
+                    style={isDark ? { color: T.text, fontFamily: FONT.bodySemi } : { fontFamily: FONT.bodySemi }}
                   >
                     Upload from device
                   </Text>
@@ -1076,10 +1052,7 @@ export default function OpponentsTab({ team, teamId, onRefresh, refreshing, pull
                     <View className="flex-row items-center">
                       <Image source={{ uri: customLogoAsset.uri }} style={{ width: 52, height: 52, borderRadius: 26 }} />
                       <View className="flex-1 ml-3">
-                        <Text
-                          className="text-sm font-bold text-[#081126]"
-                          style={isDark ? { color: T.text } : undefined}
-                        >
+                        <Text className="text-sm text-[#081126]" style={isDark ? { color: T.text, fontFamily: FONT.bodyBold } : { fontFamily: FONT.bodyBold }}>
                           Custom logo selected
                         </Text>
                         <Text
@@ -1141,10 +1114,7 @@ export default function OpponentsTab({ team, teamId, onRefresh, refreshing, pull
                     className={isDark ? "flex-1 py-3 rounded-xl items-center" : "flex-1 bg-gray-100 py-3 rounded-xl items-center"}
                     style={isDark ? { backgroundColor: T.inputBg } : undefined}
                   >
-                    <Text
-                      className="font-bold text-gray-600"
-                      style={isDark ? { color: T.textDim } : undefined}
-                    >
+                    <Text className="text-gray-600" style={isDark ? { color: T.textDim, fontFamily: FONT.bodyBold } : { fontFamily: FONT.bodyBold }}>
                       Back
                     </Text>
                   </TouchableOpacity>
@@ -1157,7 +1127,7 @@ export default function OpponentsTab({ team, teamId, onRefresh, refreshing, pull
                     {creating ? (
                       <ActivityIndicator color="#081126" size="small" />
                     ) : (
-                      <Text className="font-bold text-[#081126]">Create</Text>
+                      <Text className="text-[#081126]" style={{ fontFamily: FONT.bodyBold }}>Create</Text>
                     )}
                   </TouchableOpacity>
                 </View>
@@ -1192,10 +1162,7 @@ export default function OpponentsTab({ team, teamId, onRefresh, refreshing, pull
         >
             <View className="flex-row items-center justify-between mb-4">
               <View className="flex-1 pr-2">
-                <Text
-                  className="text-xl font-bold"
-                  style={isDark ? { color: T.text } : undefined}
-                >
+                <Text className="text-xl" style={isDark ? { color: T.text, fontFamily: FONT.heading } : { fontFamily: FONT.heading }}>
                   Select From Your Teams
                 </Text>
                 {!!teamSport && (
@@ -1256,10 +1223,7 @@ export default function OpponentsTab({ team, teamId, onRefresh, refreshing, pull
                           />
                         </View>
                         <View className="flex-1">
-                          <Text
-                            className="font-bold text-gray-900"
-                            style={isDark ? { color: T.text } : undefined}
-                          >
+                          <Text className="text-gray-900" style={isDark ? { color: T.text, fontFamily: FONT.bodyBold } : { fontFamily: FONT.bodyBold }}>
                             {t.teamName}
                           </Text>
                           <Text
@@ -1279,8 +1243,8 @@ export default function OpponentsTab({ team, teamId, onRefresh, refreshing, pull
                             }
                           >
                             <Text
-                              className={isDark ? "font-bold text-xs" : "text-white font-bold text-xs"}
-                              style={isDark ? { color: T.text } : undefined}
+                              className={isDark ? "text-xs" : "text-white text-xs"}
+                              style={isDark ? { color: T.text, fontFamily: FONT.bodyBold } : { fontFamily: FONT.bodyBold }}
                             >
                               Added
                             </Text>

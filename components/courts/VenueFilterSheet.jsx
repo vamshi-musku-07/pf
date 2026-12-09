@@ -10,7 +10,7 @@ import {
   SORT_OPTIONS,
   SPORT_OPTIONS } from "./venueFilters";
 import { useHomeTheme } from "./usePlayTheme";
-import Text from "./PlayText";
+import Text, { FONT } from "./PlayText";
 
 const ACCENT = "#FF005B";
 const SHEET_HEIGHT = Math.min(560, Math.round(Dimensions.get("window").height * 0.74));
@@ -206,7 +206,9 @@ const styles = StyleSheet.create({
     paddingBottom: 12 },
   title: {
     flex: 1,
-    fontSize: 18 },
+    fontSize: 18,
+    fontFamily: FONT.heading,
+    letterSpacing: 0.2 },
   close: {
     width: 32,
     height: 32,

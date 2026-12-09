@@ -3,12 +3,20 @@ import {
   ActivityIndicator,
   Modal,
   Pressable,
-  Text,
+  Text as RNText,
+  StyleSheet,
   TouchableOpacity,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCommunityPostTheme } from "@/lib/communityPostTheme";
+import { fontFamilyForWeight } from "@/constants/typography";
+
+function Text({ style, ...props }) {
+  const flat = StyleSheet.flatten(style) || {};
+  const family = flat.fontFamily || fontFamilyForWeight(flat.fontWeight);
+  return <RNText {...props} style={[style, { fontFamily: family }]} />;
+}
 
 export const HIDE_REASONS = [
   {

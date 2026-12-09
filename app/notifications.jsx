@@ -1,24 +1,24 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useFocusEffect } from "expo-router";
 import {
   Alert,
-  Animated as RNAnimated,
+  Image,
+  Modal,
+  Pressable,
   RefreshControl,
+  ScrollView,
   StatusBar,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from "react-native";
-import { FlashList } from "@shopify/flash-list";
-import Animated, { FadeInUp } from "react-native-reanimated";
-import { SafeAreaView } from "react-native-safe-area-context";
-import { Swipeable } from "react-native-gesture-handler";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useBackendAuth } from "@/context/BackendAuthContext";
 import { useAppearance } from "@/context/AppearanceContext";
 import { getAppTheme } from "@/constants/appearanceTheme";
+import { fonts } from "@/constants/typography";
 import { buildNotificationsFeed } from "@/lib/notificationsFeed";
 import {
   readNotificationsCache,
@@ -32,7 +32,6 @@ import {
 } from "@/lib/notificationActions";
 import {
   clearAllNotifications,
-  deleteNotificationById,
   filterNotificationsByStore,
   getNotificationUserId,
   markAllNotificationsRead,
@@ -41,119 +40,155 @@ import {
 import { getBackLabel, getBackToParam, goBackTo, BACK_TO_HOME } from "@/lib/navigationBack";
 import { openTeamInvitation } from "@/lib/openTeamInvitation";
 
-const formatTime = (d) => {
-  if (!d) return "";
-  const diff = Date.now() - new Date(d).getTime();
+const FONT = {
+  heading: fonts.oswaldBold,
+  side: fonts.semiBold,
+  sideBold: fonts.bold,
+  body: fonts.regular,
+  bodyMedium: fonts.medium,
+};
+
+const EMPTY_ART = require("@/assets/images/events/notifications-empty.png");
+const SPARKLE = require("@/assets/images/events/notifications-sparkle.png");
+const LIME = "#9AEA62";
+
+const formatRelative = (dateValue) => {
+  if (!dateValue) return "";
+  const t = new Date(dateValue).getTime();
+  if (Number.isNaN(t)) return "";
+  const diff = Date.now() - t;
   const mins = Math.floor(diff / 60000);
   if (mins < 1) return "Just now";
-  if (mins < 60) return `${mins} minute${mins === 1 ? "" : "s"} ago`;
+  if (mins < 60) return `${mins}m ago`;
   const hrs = Math.floor(mins / 60);
   if (hrs < 24) return `${hrs} hour${hrs === 1 ? "" : "s"} ago`;
   const days = Math.floor(hrs / 24);
   if (days === 1) return "1 day ago";
   if (days < 7) return `${days} days ago`;
-  return new Date(d).toLocaleDateString();
+  return new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 };
 
-function SkeletonNotifItem({ T, isDark }) {
-  const pulse = useRef(new RNAnimated.Value(0.45)).current;
-  useEffect(() => {
-    const loop = RNAnimated.loop(
-      RNAnimated.sequence([
-        RNAnimated.timing(pulse, { toValue: 1, duration: 900, useNativeDriver: true }),
-        RNAnimated.timing(pulse, { toValue: 0.45, duration: 900, useNativeDriver: true }),
-      ]),
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [pulse]);
+const groupLabel = (dateValue) => {
+  const t = new Date(dateValue).getTime();
+  if (Number.isNaN(t)) return "Earlier";
+  const days = (Date.now() - t) / 86400000;
+  if (days < 1) return "Today";
+  if (days < 7) return "This week";
+  if (days < 31) return "This month";
+  return "Earlier";
+};
 
+function NotifRow({ item, unread, onPress, T, isDark }) {
   return (
-    <RNAnimated.View
+    <TouchableOpacity
+      onPress={onPress}
+      activeOpacity={0.85}
       style={[
-        styles.card,
+        styles.row,
         {
-          backgroundColor: T.surface,
-          borderWidth: isDark ? 1 : 0,
-          borderColor: T.border,
-          shadowOpacity: isDark ? 0 : 0.06,
-          elevation: isDark ? 0 : 3,
-          opacity: pulse,
+          backgroundColor: isDark ? T.surface : "#F3F4F6",
+          borderColor: isDark ? T.border : "#ECEEF2",
         },
       ]}
     >
-      <View style={[styles.iconCircle, { backgroundColor: T.surfaceAlt }]} />
-      <View style={{ flex: 1, gap: 8 }}>
-        <View style={[styles.skeletonLine, { width: "62%", backgroundColor: T.surfaceAlt }]} />
-        <View
-          style={[
-            styles.skeletonLine,
-            { width: "88%", height: 12, backgroundColor: T.surfaceAlt },
-          ]}
-        />
-        <View
-          style={[
-            styles.skeletonLine,
-            { width: "32%", height: 10, backgroundColor: T.surfaceAlt },
-          ]}
+      <View
+        style={[
+          styles.thumb,
+          styles.thumbFallback,
+          { backgroundColor: item.iconBg || (isDark ? T.surfaceAlt : "#E8E8EA") },
+        ]}
+      >
+        <Ionicons
+          name={item.icon || "notifications-outline"}
+          size={22}
+          color={item.iconColor || (isDark ? "#A1A1AA" : "#6B7280")}
         />
       </View>
-    </RNAnimated.View>
+      <View style={{ flex: 1, paddingRight: 10 }}>
+        <Text style={styles.message} numberOfLines={3}>
+          <Text style={{ color: T.text, fontFamily: FONT.sideBold, fontSize: 14, lineHeight: 20 }}>
+            {item.title}
+          </Text>
+          {item.body ? (
+            <Text
+              style={{
+                color: isDark ? "#D4D4D8" : T.textDim,
+                fontFamily: FONT.body,
+                fontSize: 14,
+                lineHeight: 20,
+              }}
+            >
+              {`\n${item.body}`}
+            </Text>
+          ) : null}
+        </Text>
+        {item.time ? (
+          <Text style={[styles.time, { color: T.textMuted }]}>
+            {formatRelative(item.time)}
+          </Text>
+        ) : null}
+      </View>
+      {unread ? <View style={styles.unreadDot} /> : <View style={{ width: 8 }} />}
+    </TouchableOpacity>
   );
 }
 
-function NotificationCard({ item, onPress, onDelete, T, isDark }) {
+function SkeletonRows({ T, isDark }) {
   return (
-    <Swipeable
-      overshootRight={false}
-      renderRightActions={() => (
-        <TouchableOpacity onPress={onDelete} style={styles.swipeDelete} activeOpacity={0.85}>
-          <Ionicons name="trash-outline" size={20} color="#fff" />
-        </TouchableOpacity>
-      )}
-    >
-      <TouchableOpacity
-        onPress={onPress}
-        activeOpacity={0.88}
-        style={[
-          styles.card,
-          {
-            backgroundColor: T.surface,
-            borderWidth: isDark ? 1 : 0,
-            borderColor: T.border,
-            shadowOpacity: isDark ? 0 : 0.06,
-            elevation: isDark ? 0 : 3,
-          },
-        ]}
-      >
-        <View style={[styles.iconCircle, { backgroundColor: item.iconBg }]}>
-          <Ionicons name={item.icon} size={22} color={item.iconColor} />
+    <View style={{ paddingTop: 8 }}>
+      {[0, 1, 2, 3].map((i) => (
+        <View
+          key={i}
+          style={[
+            styles.row,
+            {
+              backgroundColor: isDark ? T.surface : "#F3F4F6",
+              borderColor: isDark ? T.border : "#ECEEF2",
+            },
+          ]}
+        >
+          <View
+            style={[
+              styles.thumb,
+              { backgroundColor: isDark ? T.surfaceAlt : "#E5E7EB" },
+            ]}
+          />
+          <View style={{ flex: 1, gap: 8 }}>
+            <View
+              style={{
+                height: 14,
+                width: "55%",
+                borderRadius: 7,
+                backgroundColor: isDark ? T.surfaceAlt : "#E5E7EB",
+              }}
+            />
+            <View
+              style={{
+                height: 12,
+                width: "82%",
+                borderRadius: 6,
+                backgroundColor: isDark ? T.surfaceAlt : "#E5E7EB",
+              }}
+            />
+            <View
+              style={{
+                height: 10,
+                width: "28%",
+                borderRadius: 5,
+                backgroundColor: isDark ? T.surfaceAlt : "#E5E7EB",
+              }}
+            />
+          </View>
         </View>
-
-        <View style={styles.cardBody}>
-          <Text style={[styles.cardTitle, { color: T.text }]} numberOfLines={2}>
-            {item.title}
-          </Text>
-          <Text style={[styles.cardMessage, { color: T.textDim }]} numberOfLines={3}>
-            {item.body}
-          </Text>
-          {item.time ? (
-            <View style={styles.timeRow}>
-              <Ionicons name="time-outline" size={14} color={T.textMuted} />
-              <Text style={[styles.timeText, { color: T.textMuted }]}>
-                {formatTime(item.time)}
-              </Text>
-            </View>
-          ) : null}
-        </View>
-      </TouchableOpacity>
-    </Swipeable>
+      ))}
+    </View>
   );
 }
 
 export default function NotificationsPage() {
   const router = useRouter();
   const params = useLocalSearchParams();
+  const insets = useSafeAreaInsets();
   const backTo = getBackToParam(params);
   const backLabel = getBackLabel(backTo);
   const { backendUser } = useBackendAuth();
@@ -164,20 +199,22 @@ export default function NotificationsPage() {
   const [unreadCount, setUnreadCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const notificationsRef = useRef([]);
-  const initialRenderRef = useRef(true);
-  const knownIdsRef = useRef(new Set());
 
   useEffect(() => {
     notificationsRef.current = notifications;
   }, [notifications]);
 
-  const applyFeed = useCallback(async (feed) => {
-    const filtered = await filterNotificationsByStore(feed, userId);
-    setNotifications(filtered.notifications);
-    setUnreadCount(filtered.unreadCount);
-    return filtered;
-  }, [userId]);
+  const applyFeed = useCallback(
+    async (feed) => {
+      const filtered = await filterNotificationsByStore(feed, userId);
+      setNotifications(filtered.notifications);
+      setUnreadCount(filtered.unreadCount);
+      return filtered;
+    },
+    [userId],
+  );
 
   const refreshFromNetwork = useCallback(async () => {
     const feed = await buildNotificationsFeed(backendUser);
@@ -186,7 +223,6 @@ export default function NotificationsPage() {
     refreshNotificationBadge();
   }, [backendUser, userId, applyFeed]);
 
-  // Cache-first render: paint instantly from cache, then revalidate in the background.
   useEffect(() => {
     let cancelled = false;
 
@@ -271,11 +307,7 @@ export default function NotificationsPage() {
       return;
     }
     const postId = item.params?.postId || item.postId;
-    if (
-      item.type === "community" ||
-      item.route === "/post/[postId]" ||
-      postId
-    ) {
+    if (item.type === "community" || item.route === "/post/[postId]" || postId) {
       if (postId) {
         try {
           router.push({
@@ -298,15 +330,18 @@ export default function NotificationsPage() {
     }
   };
 
-  const handleDeleteNotification = async (item) => {
-    await resolveNotificationOnDismiss(item, userId);
-    await deleteNotificationById(item.id, userId);
-    setNotifications((prev) => prev.filter((n) => n.id !== item.id));
-    if (!item.isRead) setUnreadCount((c) => Math.max(0, c - 1));
+  const handleMarkAllRead = async () => {
+    setMenuOpen(false);
+    const ids = notifications.map((n) => n.id);
+    if (!ids.length) return;
+    await markAllNotificationsRead(ids, userId);
+    setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+    setUnreadCount(0);
     refreshNotificationBadge();
   };
 
   const handleClearAll = async () => {
+    setMenuOpen(false);
     if (!notifications.length) return;
     await Promise.all(
       notifications.map((item) => resolveNotificationOnDismiss(item, userId)),
@@ -318,36 +353,25 @@ export default function NotificationsPage() {
     refreshNotificationBadge();
   };
 
-  // Track first paint so we never animate the initial batch — only new arrivals get motion.
-  useEffect(() => {
-    if (loading) return;
-    if (initialRenderRef.current) {
-      notifications.forEach((n) => knownIdsRef.current.add(n.id));
-      initialRenderRef.current = false;
-    }
-  }, [loading, notifications]);
+  const sections = useMemo(() => {
+    const map = new Map();
+    notifications.forEach((it) => {
+      const label = groupLabel(it.time || it.createdAt);
+      if (!map.has(label)) map.set(label, []);
+      map.get(label).push(it);
+    });
+    const order = ["Today", "This week", "This month", "Earlier"];
+    return order
+      .filter((k) => map.has(k))
+      .map((title) => ({ title, data: map.get(title) }));
+  }, [notifications]);
 
-  const renderItem = ({ item }) => {
-    const isNew = !initialRenderRef.current && !knownIdsRef.current.has(item.id);
-    if (isNew) knownIdsRef.current.add(item.id);
-    const Wrapper = isNew ? Animated.View : View;
-    const enterAnim = isNew ? FadeInUp.duration(240).springify().damping(18) : undefined;
-    return (
-      <Wrapper entering={enterAnim} style={{ marginBottom: 12 }}>
-        <NotificationCard
-          item={item}
-          onPress={() => handleOpenNotification(item)}
-          onDelete={() => handleDeleteNotification(item)}
-          T={T}
-          isDark={isDark}
-        />
-      </Wrapper>
-    );
-  };
+  const isEmpty = !loading && notifications.length === 0;
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: T.bg }]} edges={["top"]}>
       <StatusBar barStyle={T.statusBar} />
+
       <TouchableOpacity
         onPress={() => goBackTo(router, backTo, BACK_TO_HOME)}
         style={styles.backRow}
@@ -358,43 +382,38 @@ export default function NotificationsPage() {
         <Text style={[styles.backLabel, { color: T.text }]}>{backLabel}</Text>
       </TouchableOpacity>
 
-      <View style={styles.titleRow}>
-        <View style={styles.titleWrap}>
+      <View style={styles.headerRow}>
+        <View style={{ flexDirection: "row", alignItems: "flex-start", flex: 1 }}>
           <Text style={[styles.pageTitle, { color: T.text }]}>Notifications</Text>
-          {unreadCount > 0 ? <View style={styles.unreadDot} /> : null}
+          <Image
+            source={SPARKLE}
+            style={styles.sparkle}
+            resizeMode="contain"
+          />
         </View>
+
         <TouchableOpacity
-          onPress={handleClearAll}
-          disabled={!notifications.length}
-          activeOpacity={0.7}
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          onPress={() => setMenuOpen(true)}
+          activeOpacity={0.85}
+          style={[
+            styles.moreBtn,
+            { backgroundColor: isDark ? "#2A2A2E" : "#E5E7EB" },
+          ]}
+          hitSlop={8}
         >
-          <Text
-            style={[
-              styles.clearAll,
-              { color: notifications.length ? T.textDim : T.textMuted },
-            ]}
-          >
-            Clear all
-          </Text>
+          <Ionicons name="ellipsis-horizontal" size={18} color={T.text} />
         </TouchableOpacity>
       </View>
 
       {loading && notifications.length === 0 ? (
-        <View style={styles.listContent}>
-          {[1, 2, 3, 4].map((i) => (
-            <View key={i} style={{ marginBottom: 12 }}>
-              <SkeletonNotifItem T={T} isDark={isDark} />
-            </View>
-          ))}
-        </View>
+        <SkeletonRows T={T} isDark={isDark} />
       ) : (
-        <FlashList
-          data={notifications}
-          keyExtractor={(item) => item.id}
-          renderItem={renderItem}
-          contentContainerStyle={styles.listContent}
-          estimatedItemSize={132}
+        <ScrollView
+          style={{ flex: 1 }}
+          contentContainerStyle={{
+            paddingBottom: 28,
+            flexGrow: isEmpty ? 1 : undefined,
+          }}
           showsVerticalScrollIndicator={false}
           refreshControl={
             <RefreshControl
@@ -404,30 +423,80 @@ export default function NotificationsPage() {
               tintColor={T.refresh}
             />
           }
-          ListEmptyComponent={
+        >
+          {isEmpty ? (
             <View style={styles.emptyWrap}>
-              <View
-                style={[
-                  styles.emptyIcon,
-                  {
-                    backgroundColor: T.surface,
-                    borderWidth: isDark ? 1 : 0,
-                    borderColor: T.border,
-                    shadowOpacity: isDark ? 0 : 0.05,
-                    elevation: isDark ? 0 : 2,
-                  },
-                ]}
-              >
-                <Ionicons name="notifications-outline" size={40} color={T.textMuted} />
-              </View>
-              <Text style={[styles.emptyTitle, { color: T.text }]}>All caught up</Text>
-              <Text style={[styles.emptyBody, { color: T.textMuted }]}>
-                You have no notifications right now.
+              <Image source={EMPTY_ART} style={styles.emptyArt} resizeMode="contain" />
+              <Text style={[styles.emptyTitle, { color: T.text }]}>
+                No notifications yet
+              </Text>
+              <Text style={[styles.emptyBody, { color: T.textDim }]}>
+                Invites, messages, and updates about your teams will show up here.
               </Text>
             </View>
-          }
-        />
+          ) : (
+            sections.map((section) => (
+              <View key={section.title} style={{ marginTop: 18 }}>
+                <Text style={[styles.sectionLabel, { color: T.text }]}>
+                  {section.title}
+                </Text>
+                {section.data.map((item) => (
+                  <NotifRow
+                    key={item.id}
+                    item={item}
+                    unread={!item.isRead}
+                    onPress={() => handleOpenNotification(item)}
+                    T={T}
+                    isDark={isDark}
+                  />
+                ))}
+              </View>
+            ))
+          )}
+        </ScrollView>
       )}
+
+      <Modal
+        visible={menuOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setMenuOpen(false)}
+      >
+        <Pressable style={styles.menuBackdrop} onPress={() => setMenuOpen(false)}>
+          <View
+            style={[
+              styles.menuCard,
+              {
+                top: Math.max(insets.top, 8) + 88,
+                backgroundColor: isDark ? "#2A2A2E" : "#FFFFFF",
+                borderColor: T.border,
+              },
+            ]}
+          >
+            <TouchableOpacity
+              onPress={handleMarkAllRead}
+              activeOpacity={0.85}
+              style={styles.menuItem}
+              disabled={!notifications.length || unreadCount === 0}
+            >
+              <Ionicons name="checkmark-done-outline" size={18} color={T.text} />
+              <Text style={[styles.menuItemText, { color: T.text }]}>
+                Mark all as read
+              </Text>
+            </TouchableOpacity>
+            <View style={[styles.menuDivider, { backgroundColor: T.borderSubtle }]} />
+            <TouchableOpacity
+              onPress={handleClearAll}
+              activeOpacity={0.85}
+              style={styles.menuItem}
+              disabled={!notifications.length}
+            >
+              <Ionicons name="trash-outline" size={18} color="#EF4444" />
+              <Text style={[styles.menuItemText, { color: "#EF4444" }]}>Clear all</Text>
+            </TouchableOpacity>
+          </View>
+        </Pressable>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -439,129 +508,138 @@ const styles = StyleSheet.create({
   backRow: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 20,
+    paddingHorizontal: 16,
     paddingTop: 4,
-    paddingBottom: 8,
+    paddingBottom: 4,
     gap: 2,
   },
   backLabel: {
-    fontSize: 17,
-    fontWeight: "600",
+    fontSize: 16,
+    fontFamily: FONT.side,
   },
-  titleRow: {
+  headerRow: {
+    paddingHorizontal: 16,
+    paddingBottom: 10,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: 20,
-    paddingBottom: 16,
-    marginTop: 4,
-  },
-  titleWrap: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    flex: 1,
   },
   pageTitle: {
-    fontSize: 32,
-    fontWeight: "800",
-    letterSpacing: -0.5,
+    fontSize: 28,
+    fontFamily: FONT.heading,
+    letterSpacing: 0.2,
   },
-  unreadDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: "#EF4444",
-    marginTop: 6,
+  sparkle: {
+    width: 22,
+    height: 22,
+    marginLeft: 4,
+    marginTop: 2,
   },
-  clearAll: {
-    fontSize: 15,
-    fontWeight: "500",
-  },
-  listContent: {
-    paddingHorizontal: 16,
-    paddingBottom: 40,
-  },
-  card: {
-    flexDirection: "row",
-    alignItems: "flex-start",
+  moreBtn: {
+    width: 36,
+    height: 36,
     borderRadius: 18,
-    padding: 16,
-    shadowColor: "#0F172A",
-    shadowOffset: { width: 0, height: 4 },
-    shadowRadius: 12,
-  },
-  iconCircle: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
     alignItems: "center",
     justifyContent: "center",
-    marginRight: 14,
-    flexShrink: 0,
   },
-  cardBody: {
-    flex: 1,
-    paddingTop: 2,
-  },
-  cardTitle: {
-    fontSize: 16,
-    fontWeight: "700",
-    lineHeight: 22,
-    marginBottom: 6,
-  },
-  cardMessage: {
-    fontSize: 14,
-    fontWeight: "400",
-    lineHeight: 20,
+  sectionLabel: {
+    fontSize: 15,
+    fontFamily: FONT.sideBold,
+    paddingHorizontal: 16,
     marginBottom: 10,
   },
-  timeRow: {
+  row: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 5,
+    marginHorizontal: 16,
+    marginBottom: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    gap: 12,
+    borderRadius: 14,
+    borderWidth: 1,
   },
-  timeText: {
-    fontSize: 13,
-    fontWeight: "400",
+  thumb: {
+    width: 52,
+    height: 52,
+    borderRadius: 12,
   },
-  swipeDelete: {
-    width: 72,
-    marginBottom: 0,
-    borderRadius: 18,
-    backgroundColor: "#EF4444",
+  thumbFallback: {
     alignItems: "center",
     justifyContent: "center",
-    marginLeft: 8,
   },
-  skeletonLine: {
-    height: 14,
-    borderRadius: 7,
+  message: {
+    fontSize: 14,
+    lineHeight: 20,
+    fontFamily: FONT.body,
+  },
+  time: {
+    marginTop: 4,
+    fontSize: 12,
+    fontFamily: FONT.body,
+  },
+  unreadDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: LIME,
   },
   emptyWrap: {
-    alignItems: "center",
-    paddingVertical: 48,
-    paddingHorizontal: 24,
-  },
-  emptyIcon: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
+    flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    marginBottom: 16,
-    shadowColor: "#0F172A",
-    shadowOffset: { width: 0, height: 2 },
-    shadowRadius: 8,
+    paddingHorizontal: 36,
+    paddingBottom: 40,
+    minHeight: 420,
+  },
+  emptyArt: {
+    width: 220,
+    height: 220,
+    marginBottom: 18,
   },
   emptyTitle: {
-    fontSize: 18,
-    fontWeight: "700",
+    fontSize: 20,
+    fontFamily: FONT.heading,
+    textAlign: "center",
+    marginBottom: 8,
+    letterSpacing: 0.2,
   },
   emptyBody: {
-    marginTop: 6,
     fontSize: 14,
+    fontFamily: FONT.body,
     textAlign: "center",
     lineHeight: 20,
+  },
+  menuBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.35)",
+  },
+  menuCard: {
+    position: "absolute",
+    right: 14,
+    minWidth: 200,
+    borderRadius: 14,
+    paddingVertical: 6,
+    borderWidth: 1,
+    shadowColor: "#000",
+    shadowOpacity: 0.25,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 10,
+  },
+  menuItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 14,
+  },
+  menuItemText: {
+    fontSize: 15,
+    fontFamily: FONT.side,
+  },
+  menuDivider: {
+    height: StyleSheet.hairlineWidth,
+    marginHorizontal: 12,
   },
 });

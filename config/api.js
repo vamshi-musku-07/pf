@@ -1,6 +1,12 @@
 import Constants from "expo-constants";
 import { NativeModules, Platform } from "react-native";
 
+/**
+ * Vybe-style: one gateway base URL for all PlayFlash APIs.
+ * Override a single service only when needed (rare).
+ * Courts catalog stays separate via EXPO_PUBLIC_COURTS_API_URL.
+ */
+
 const IS_DEV =
   typeof __DEV__ === "boolean"
     ? __DEV__
@@ -18,6 +24,8 @@ const WEB_PROTOCOL =
 
 const DISABLE_DEV_HOST_REWRITE =
   process.env.EXPO_PUBLIC_DISABLE_DEV_HOST_REWRITE === "true";
+
+const GATEWAY_DEFAULT_PORT = 3080;
 
 const isPrivateIpv4 = (hostname) =>
   /^10\./.test(hostname) ||
@@ -86,7 +94,6 @@ const getExpoHost = () => {
 
   if (!resolvedHosts.length) return null;
 
-  // USB / adb reverse often exposes Metro as 127.0.0.1 — keep LAN IP for API calls.
   if (Platform.OS !== "web") {
     const lanHost = resolvedHosts.find(
       (host) => !isLoopbackHost(host) && host !== "10.0.2.2",
@@ -126,7 +133,6 @@ const maybeRewriteDevHost = (parsed) => {
     return parsed;
   }
 
-  // Physical devices cannot reach the dev machine via loopback.
   if (
     Platform.OS !== "web" &&
     isLoopbackHost(runtimeHost) &&
@@ -178,89 +184,102 @@ const normalizeConfiguredUrl = (value, label) => {
 const getDevFallbackHost = () =>
   Platform.OS === "android" ? "10.0.2.2" : "127.0.0.1";
 
-const getDevUrl = (port, path) => {
+const getDevGatewayUrl = () => {
   const runtimeHost = getRuntimeHost();
 
   if (WEB_HOST) {
     const protocol = WEB_PROTOCOL === "https:" ? "https" : "http";
-    return `${protocol}://${WEB_HOST}:${port}${path}`;
+    return `${protocol}://${WEB_HOST}:${GATEWAY_DEFAULT_PORT}`;
   }
 
   if (runtimeHost) {
     const protocol = isLocalDevHost(runtimeHost) ? "http" : "https";
-    return `${protocol}://${runtimeHost}:${port}${path}`;
+    return `${protocol}://${runtimeHost}:${GATEWAY_DEFAULT_PORT}`;
   }
 
-  return `http://${getDevFallbackHost()}:${port}${path}`;
+  return `http://${getDevFallbackHost()}:${GATEWAY_DEFAULT_PORT}`;
 };
 
-const getApiUrl = (port, path, envValue, label) => {
-  if (envValue) {
-    return normalizeConfiguredUrl(envValue.trim(), label);
+/** Single gateway origin (Vybe-style EXPO_PUBLIC_API_URL). */
+const resolveGatewayBase = () => {
+  const fromEnv =
+    process.env.EXPO_PUBLIC_API_URL ||
+    Constants.expoConfig?.extra?.apiUrl ||
+    "";
+  if (fromEnv.trim()) {
+    return normalizeConfiguredUrl(fromEnv.trim(), "EXPO_PUBLIC_API_URL");
   }
-
   if (!IS_DEV) {
     console.error(
-      `[config/api] Missing ${label} for a production build. API calls to this service will fail.`,
+      "[config/api] Missing EXPO_PUBLIC_API_URL for a production build.",
     );
-    return `https://localhost:${port}${path}`;
+    return `https://localhost:${GATEWAY_DEFAULT_PORT}`;
   }
-
-  return getDevUrl(port, path);
+  return getDevGatewayUrl();
 };
 
-const AUTH_API_URL = getApiUrl(
-  3000,
+const API_URL = resolveGatewayBase();
+
+const joinApi = (base, path) => {
+  const root = String(base || "").replace(/\/$/, "");
+  if (!path) return root;
+  return `${root}${path.startsWith("/") ? path : `/${path}`}`;
+};
+
+/**
+ * Prefer explicit per-service env (legacy / prod split hosts),
+ * otherwise derive from the shared gateway base.
+ */
+const serviceUrl = (path, envValue, label) => {
+  if (envValue && String(envValue).trim()) {
+    return normalizeConfiguredUrl(String(envValue).trim(), label);
+  }
+  return joinApi(API_URL, path);
+};
+
+const AUTH_API_URL = serviceUrl(
   "/api/v1/auth",
   process.env.EXPO_PUBLIC_AUTH_API_URL,
   "EXPO_PUBLIC_AUTH_API_URL",
 );
 
-const PROFILE_API_URL = getApiUrl(
-  3000,
+const PROFILE_API_URL = serviceUrl(
   "/api/v1/profile",
   process.env.EXPO_PUBLIC_PROFILE_API_URL,
   "EXPO_PUBLIC_PROFILE_API_URL",
 );
 
-const POST_API_URL = getApiUrl(
-  3000,
+const POST_API_URL = serviceUrl(
   "/api/v1/post",
   process.env.EXPO_PUBLIC_POST_API_URL,
   "EXPO_PUBLIC_POST_API_URL",
 );
 
-/** Community feed posts (post-service). Separate from team posts on auth-service. */
-const COMMUNITY_POST_API_URL = getApiUrl(
-  3009,
+const COMMUNITY_POST_API_URL = serviceUrl(
   "/api/v1/posts",
   process.env.EXPO_PUBLIC_COMMUNITY_POST_API_URL,
   "EXPO_PUBLIC_COMMUNITY_POST_API_URL",
 );
 
-const CHATBOT_API_URL = getApiUrl(
-  3000,
+const CHATBOT_API_URL = serviceUrl(
   "/api/v1/chatbot",
   process.env.EXPO_PUBLIC_CHATBOT_API_URL,
   "EXPO_PUBLIC_CHATBOT_API_URL",
 );
 
-const TEAM_API_URL = getApiUrl(
-  3001,
+const TEAM_API_URL = serviceUrl(
   "/api/v1/team",
   process.env.EXPO_PUBLIC_TEAM_API_URL,
   "EXPO_PUBLIC_TEAM_API_URL",
 );
 
-const PLAYER_API_URL = getApiUrl(
-  3002,
+const PLAYER_API_URL = serviceUrl(
   "/api/v1/players",
   process.env.EXPO_PUBLIC_PLAYER_API_URL,
   "EXPO_PUBLIC_PLAYER_API_URL",
 );
 
-const MESSAGE_API_URL = getApiUrl(
-  3002,
+const MESSAGE_API_URL = serviceUrl(
   "/api/v1/messages",
   process.env.EXPO_PUBLIC_MESSAGE_API_URL,
   "EXPO_PUBLIC_MESSAGE_API_URL",
@@ -268,102 +287,95 @@ const MESSAGE_API_URL = getApiUrl(
 
 const DM_API_URL_FROM_MESSAGES = String(MESSAGE_API_URL || "").replace(
   /\/api\/v1\/messages\/?$/,
-  "/api/v1/dms"
+  "/api/v1/dms",
 );
 const DM_API_URL = process.env.EXPO_PUBLIC_DM_API_URL
-  ? getApiUrl(
-      3002,
-      "/api/v1/dms",
-      process.env.EXPO_PUBLIC_DM_API_URL,
-      "EXPO_PUBLIC_DM_API_URL"
-    )
+  ? serviceUrl("/api/v1/dms", process.env.EXPO_PUBLIC_DM_API_URL, "EXPO_PUBLIC_DM_API_URL")
   : DM_API_URL_FROM_MESSAGES.includes("/api/v1/dms")
     ? DM_API_URL_FROM_MESSAGES
-    : getApiUrl(3002, "/api/v1/dms", undefined, "EXPO_PUBLIC_DM_API_URL");
+    : joinApi(API_URL, "/api/v1/dms");
 
-const AVAILABILITY_API_URL = getApiUrl(
-  3002,
+const AVAILABILITY_API_URL = serviceUrl(
   "/api/v1/availability",
   process.env.EXPO_PUBLIC_AVAILABILITY_API_URL,
   "EXPO_PUBLIC_AVAILABILITY_API_URL",
 );
 
-const ASSIGNMENT_API_URL = getApiUrl(
-  3002,
+const ASSIGNMENT_API_URL = serviceUrl(
   "/api/v1/assignments",
   process.env.EXPO_PUBLIC_ASSIGNMENT_API_URL,
   "EXPO_PUBLIC_ASSIGNMENT_API_URL",
 );
 
-const SCHEDULE_API_URL = getApiUrl(
-  3003,
+const SCHEDULE_API_URL = serviceUrl(
   "/api/v1/schedule",
   process.env.EXPO_PUBLIC_SCHEDULE_API_URL,
   "EXPO_PUBLIC_SCHEDULE_API_URL",
 );
 
-const EVENT_API_URL = getApiUrl(
-  3005,
+const EVENT_API_URL = serviceUrl(
   "/api/v1/events",
   process.env.EXPO_PUBLIC_EVENT_API_URL,
   "EXPO_PUBLIC_EVENT_API_URL",
 );
 
-const GAME_API_URL = getApiUrl(
-  5005,
+const GAME_API_URL = serviceUrl(
   "/api/v1/game",
   process.env.EXPO_PUBLIC_GAME_API_URL,
   "EXPO_PUBLIC_GAME_API_URL",
 );
 
-const GAME_WS_URL = getApiUrl(
-  5005,
+const GAME_WS_URL = serviceUrl(
   "",
   process.env.EXPO_PUBLIC_GAME_WS_URL,
   "EXPO_PUBLIC_GAME_WS_URL",
 );
 
-const TRICOUNT_API_URL = getApiUrl(
-  3006,
+const TRICOUNT_API_URL = serviceUrl(
   "/api/v1/tricount",
   process.env.EXPO_PUBLIC_TRICOUNT_API_URL,
   "EXPO_PUBLIC_TRICOUNT_API_URL",
 );
 
-const PLAYER_WS_URL = getApiUrl(
-  3002,
+const PLAYER_WS_URL = serviceUrl(
   "",
   process.env.EXPO_PUBLIC_PLAYER_WS_URL,
   "EXPO_PUBLIC_PLAYER_WS_URL",
 );
 
-const LIVE_STREAM_API_URL = getApiUrl(
-  5000,
+const LIVE_STREAM_API_URL = serviceUrl(
   "",
   process.env.EXPO_PUBLIC_LIVE_STREAM_API_URL,
   "EXPO_PUBLIC_LIVE_STREAM_API_URL",
 );
 
-const SUPPORT_API_URL = getApiUrl(
-  3008,
+const SUPPORT_API_URL = serviceUrl(
   "/api/v1/support",
   process.env.EXPO_PUBLIC_SUPPORT_API_URL,
   "EXPO_PUBLIC_SUPPORT_API_URL",
 );
 
-const SUPPORT_WS_URL = getApiUrl(
-  3008,
+const SUPPORT_WS_URL = serviceUrl(
   "",
   process.env.EXPO_PUBLIC_SUPPORT_WS_URL,
   "EXPO_PUBLIC_SUPPORT_WS_URL",
 );
 
+/** PlayFlash courts booking (via gateway → courts-service). */
+const COURTS_BOOKING_API_URL = serviceUrl(
+  "",
+  process.env.EXPO_PUBLIC_COURTS_BOOKING_API_URL,
+  "EXPO_PUBLIC_COURTS_BOOKING_API_URL",
+);
+
 export {
+  API_URL,
   ASSIGNMENT_API_URL,
   AUTH_API_URL,
   AVAILABILITY_API_URL,
   CHATBOT_API_URL,
   COMMUNITY_POST_API_URL,
+  COURTS_BOOKING_API_URL,
   EVENT_API_URL,
   GAME_API_URL,
   GAME_WS_URL,
@@ -382,11 +394,5 @@ export {
 };
 
 if (__DEV__) {
-  console.log("[config/api] Resolved API URLs:", {
-    AUTH_API_URL,
-    PROFILE_API_URL,
-    TEAM_API_URL,
-    PLAYER_API_URL,
-    GAME_API_URL,
-  });
+  console.log("[config/api] Gateway:", API_URL);
 }

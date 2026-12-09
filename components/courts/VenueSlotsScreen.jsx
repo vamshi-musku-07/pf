@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, AppState, Dimensions, Image, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import RazorpayCheckoutModal from "./RazorpayCheckoutModal";
-import Text from "./PlayText";
+import Text, { FONT } from "./PlayText";
 import { useAuth } from "./useCourtsAuth";
 import {
   cancelPlayHold,
@@ -213,6 +213,9 @@ export default function VenueSlotsScreen({ venue, onClose }) {
   const slots = venue.live ? liveSlots : dummySlots;
   const visibleSlots = slots.filter((slot) => slot.period === period);
   const selectedSlot = slots.find((slot) => slot.id === selectedSlotId) || null;
+  const railSlots = selectedSlot
+    ? [selectedSlot, ...visibleSlots.filter((slot) => slot.id !== selectedSlot.id)]
+    : visibleSlots;
   const sport = venue.sports?.[0] || "Play";
   const bookedHours = (venue.live ? durationMin : 60) / 60;
   const pitchOptions = venue.live
@@ -405,7 +408,7 @@ export default function VenueSlotsScreen({ venue, onClose }) {
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.slotRail}
           >
-            {visibleSlots.map((slot) => {
+            {railSlots.map((slot) => {
               const active = slot.id === selectedSlot.id;
               return (
                 <Pressable
@@ -414,11 +417,16 @@ export default function VenueSlotsScreen({ venue, onClose }) {
                   style={[
                     styles.slotCard,
                     styles.slotRailCard,
-                    { borderColor: active ? ink : line, backgroundColor: card },
+                    {
+                      borderColor: active ? selectedFill : line,
+                      backgroundColor: active ? selectedFill : card,
+                    },
                   ]}
                 >
-                  <Text style={[styles.slotTime, { color: ink }]}>{slot.label}</Text>
-                  <Text style={[styles.slotMeta, { color: muted }]}>
+                  <Text style={[styles.slotTime, { color: active ? selectedInk : ink }]}>
+                    {slot.label}
+                  </Text>
+                  <Text style={[styles.slotMeta, { color: active ? selectedInk : muted }]}>
                     {venue.live
                       ? `${slot.courts.length} pitch${slot.courts.length === 1 ? "" : "es"}`
                       : "2 Outdoor"}
@@ -689,10 +697,13 @@ const styles = StyleSheet.create({
   headerText: {
     flex: 1 },
   sportTitle: {
-    fontSize: 18 },
+    fontSize: 18,
+    fontFamily: FONT.heading,
+    letterSpacing: 0.2 },
   venueTitle: {
     marginTop: 1,
-    fontSize: 13 },
+    fontSize: 13,
+    fontFamily: FONT.body },
   dateScroll: {
     flexGrow: 0,
     flexShrink: 0,
@@ -723,10 +734,12 @@ const styles = StyleSheet.create({
     alignItems: "center",
     paddingVertical: 8 },
   dateNum: {
-    fontSize: 18 },
+    fontSize: 18,
+    fontFamily: FONT.headingSemi },
   dateWeek: {
     marginTop: 1,
-    fontSize: 12 },
+    fontSize: 12,
+    fontFamily: FONT.body },
   body: {
     flex: 1 },
   duration: {
@@ -740,7 +753,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between" },
   durationLabel: {
-    fontSize: 16 },
+    fontSize: 16,
+    fontFamily: FONT.headingSemi,
+    letterSpacing: 0.2 },
   stepper: {
     flexDirection: "row",
     alignItems: "center",
@@ -756,11 +771,14 @@ const styles = StyleSheet.create({
   stepValue: {
     minWidth: 58,
     textAlign: "center",
-    fontSize: 14 },
+    fontSize: 14,
+    fontFamily: FONT.bodySemi },
   sectionTitle: {
     marginHorizontal: 16,
     marginBottom: 12,
-    fontSize: 18 },
+    fontSize: 18,
+    fontFamily: FONT.heading,
+    letterSpacing: 0.2 },
   periods: {
     flexDirection: "row",
     gap: 12,
@@ -796,10 +814,13 @@ const styles = StyleSheet.create({
     width: 168 },
   slotTime: {
     fontSize: 14,
-    textAlign: "center" },
+    textAlign: "center",
+    fontFamily: FONT.headingSemi,
+    letterSpacing: 0.15 },
   slotMeta: {
     marginTop: 4,
-    fontSize: 12 },
+    fontSize: 12,
+    fontFamily: FONT.body },
   pitches: {
     marginTop: 22 },
   pitchRow: {
@@ -815,13 +836,17 @@ const styles = StyleSheet.create({
   pitchCopy: {
     flex: 1 },
   pitchName: {
-    fontSize: 16 },
+    fontSize: 16,
+    fontFamily: FONT.headingSemi,
+    letterSpacing: 0.15 },
   pitchMeta: {
     marginTop: 3,
-    fontSize: 12 },
+    fontSize: 12,
+    fontFamily: FONT.body },
   pitchPrice: {
     marginTop: 3,
-    fontSize: 14 },
+    fontSize: 14,
+    fontFamily: FONT.bodySemi },
   check: {
     width: 26,
     height: 26,
@@ -852,13 +877,17 @@ const styles = StyleSheet.create({
   footerCopy: {
     flex: 1 },
   footerCount: {
-    fontSize: 16 },
+    fontSize: 16,
+    fontFamily: FONT.headingSemi,
+    letterSpacing: 0.15 },
   footerTime: {
     marginTop: 2,
-    fontSize: 13 },
+    fontSize: 13,
+    fontFamily: FONT.body },
   proceed: {
     borderRadius: 999,
     paddingHorizontal: 28,
     paddingVertical: 14 },
   proceedText: {
-    fontSize: 16 } });
+    fontSize: 16,
+    fontFamily: FONT.bodyBold } });

@@ -1,8 +1,9 @@
 import Constants from "expo-constants";
+import { API_URL, COURTS_BOOKING_API_URL } from "@/config/api";
 
 const REQUEST_TIMEOUT_MS = 25000;
 
-/** VYBE catalog — venues, details, slots (read-only). */
+/** VYBE catalog — venues, details, slots (read-only). Kept separate from PlayFlash gateway. */
 export function getCourtsCatalogBaseUrl() {
   return (
     process.env.EXPO_PUBLIC_COURTS_API_URL ||
@@ -14,11 +15,13 @@ export function getCourtsCatalogBaseUrl() {
     .replace(/\/$/, "");
 }
 
-/** PlayFlash courts-service — holds, Razorpay pay/confirm, tickets. */
+/** PlayFlash courts booking via gateway (or explicit booking URL override). */
 export function getCourtsBookingBaseUrl() {
   return (
     process.env.EXPO_PUBLIC_COURTS_BOOKING_API_URL ||
     Constants.expoConfig?.extra?.courtsBookingApiUrl ||
+    COURTS_BOOKING_API_URL ||
+    API_URL ||
     ""
   )
     .replace(/\s+/g, "")
@@ -46,7 +49,7 @@ function ensureBookingBase() {
   const base = getCourtsBookingBaseUrl();
   if (!base) {
     const error = new Error(
-      "Courts booking URL is not set. Add EXPO_PUBLIC_COURTS_BOOKING_API_URL to app/.env",
+      "Courts booking URL is not set. Add EXPO_PUBLIC_API_URL (gateway) or EXPO_PUBLIC_COURTS_BOOKING_API_URL to app/.env",
     );
     error.code = "COURTS_BOOKING_API_URL_MISSING";
     throw error;

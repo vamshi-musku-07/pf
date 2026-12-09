@@ -52,9 +52,19 @@ export const toggleFavoriteAPI = (groupId) =>
 export const toggleArchiveAPI = (groupId) =>
   tricountApi.patch(`/groups/${groupId}/archive`).then((r) => r.data);
 
-// Receipt OCR
+// Receipt OCR — long timeout; vision models + large base64 need more than the default 30s
 export const scanReceiptAPI = (imageBase64, mimeType, mode) =>
-  tricountApi.post("/scan-receipt", { imageBase64, mimeType, ...(mode ? { mode } : {}) }).then((r) => r.data);
+  tricountApi
+    .post(
+      "/scan-receipt",
+      { imageBase64, mimeType, ...(mode ? { mode } : {}) },
+      {
+        timeout: 90_000,
+        maxBodyLength: Infinity,
+        maxContentLength: Infinity,
+      }
+    )
+    .then((r) => r.data);
 
 // Expense receipt images
 export const addReceiptImageAPI = (groupId, expenseId, file, mimeType) =>

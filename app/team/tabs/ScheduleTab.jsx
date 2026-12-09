@@ -10,7 +10,7 @@ import { getSchedulesByTeamAPI, createScheduleAPI, updateScheduleAPI, deleteSche
 import { getMyTournamentsAPI } from "@/services/TournamentApi";
 import TeamTournamentsStrip from "./TeamTournamentsStrip";
 import { patchTeamSchedulesInCache } from "@/lib/teamCache";
-import { formatDate } from "./helpers";
+import { formatDate, FONT } from "./helpers";
 import GooglePlacesInput from "@/components/GooglePlacesInput";
 import useKeyboardInset from "@/hooks/useKeyboardInset";
 import { TEAM_EMPTY_ICONS, TEAM_EMPTY_ICON_STYLE } from "@/constants/teamEmptyIcons";
@@ -503,7 +503,7 @@ export default function ScheduleTab({ schedules, isOwner, teamId, onRefresh, ref
       <View className="" style={{ backgroundColor: "#081126", paddingHorizontal: 16, paddingTop: 16, paddingBottom: 16 }}>
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 16 }}>
           <View>
-            <Text style={{ fontSize: 22, fontWeight: "800", color: "#fff", letterSpacing: -0.3 }}>Schedule</Text>
+            <Text style={{ fontFamily: FONT.heading, fontSize: 22, color: "#fff", letterSpacing: -0.3 }}>Schedule</Text>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 3 }}>
               {/* <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: "#9AEA62" }} /> */}
               <Text style={{ color: "rgba(255,255,255,0.6)", fontSize: 12 }}>
@@ -521,7 +521,7 @@ export default function ScheduleTab({ schedules, isOwner, teamId, onRefresh, ref
               style={{ flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: "#9AEA62", paddingHorizontal: 14, paddingVertical: 10, borderRadius: 7 }}
             >
               <Ionicons name="add" size={16} color="#081126" />
-              <Text style={{ color: "#081126", fontWeight: "800", fontSize: 13 }}>Add Event</Text>
+              <Text style={{ fontFamily: FONT.bodyBold, color: "#081126", fontSize: 13 }}>Add Event</Text>
             </TouchableOpacity>
           )}
         </View>
@@ -539,7 +539,7 @@ export default function ScheduleTab({ schedules, isOwner, teamId, onRefresh, ref
               onPress={() => setFilter(k)}
               style={{ flex: 1, paddingVertical: 8, borderRadius: 8, alignItems: "center", backgroundColor: filter === k ? "#9AEA62" : "transparent" }}
             >
-              <Text style={{ fontWeight: "700", fontSize: 13, color: filter === k ? "#081126" : "rgba(255,255,255,0.5)" }}>
+              <Text style={{ fontFamily: FONT.bodyBold, fontSize: 13, color: filter === k ? "#081126" : "rgba(255,255,255,0.5)" }}>
                 {l}
               </Text>
             </TouchableOpacity>
@@ -570,7 +570,7 @@ export default function ScheduleTab({ schedules, isOwner, teamId, onRefresh, ref
               }}
             >
               <Ionicons name={icon} size={12} color={typeFilter === k ? "#081126" : "rgba(255,255,255,0.7)"} />
-              <Text style={{ fontWeight: "700", fontSize: 12, color: typeFilter === k ? "#081126" : "rgba(255,255,255,0.7)" }}>
+              <Text style={{ fontFamily: FONT.bodyBold, fontSize: 12, color: typeFilter === k ? "#081126" : "rgba(255,255,255,0.7)" }}>
                 {l}
               </Text>
             </TouchableOpacity>
@@ -611,7 +611,7 @@ export default function ScheduleTab({ schedules, isOwner, teamId, onRefresh, ref
             cachePolicy="memory-disk"
             transition={0}
           />
-          <Text style={{ fontSize: 18, fontWeight: "700", color: isDark ? T.text : "#0F172A" }}>No events found</Text>
+          <Text style={{ fontFamily: FONT.bodyBold, fontSize: 18, color: isDark ? T.text : "#0F172A" }}>No events found</Text>
           <Text style={{ color: isDark ? T.textMuted : "#94A3B8", fontSize: 13, marginTop: 4 }}>
             {filter !== "all" ? "Try changing your filter" : "Nothing scheduled yet"}
           </Text>
@@ -632,7 +632,7 @@ export default function ScheduleTab({ schedules, isOwner, teamId, onRefresh, ref
               }}
             >
               <Ionicons name="add-circle-outline" size={18} color={isDark ? "#F5F5F7" : "#9AEA62"} />
-              <Text style={{ color: isDark ? "#F5F5F7" : "#9AEA62", fontWeight: "800", fontSize: 14 }}>Add First Event</Text>
+              <Text style={{ fontFamily: FONT.bodyBold, color: isDark ? "#F5F5F7" : "#9AEA62", fontSize: 14 }}>Add First Event</Text>
             </TouchableOpacity>
           )}
         </ScrollView>
@@ -727,7 +727,7 @@ export default function ScheduleTab({ schedules, isOwner, teamId, onRefresh, ref
                         />
                       </View>
                       <View style={{ flex: 1 }}>
-                        <Text style={{ fontWeight: "800", fontSize: 15, color: isDark ? T.text : "#0F172A" }} numberOfLines={1}>
+                        <Text style={{ fontFamily: FONT.bodyBold, fontSize: 15, color: isDark ? T.text : "#0F172A" }} numberOfLines={1}>
                           {ev.title || tc.label}
                         </Text>
                         <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 4 }}>
@@ -741,13 +741,13 @@ export default function ScheduleTab({ schedules, isOwner, teamId, onRefresh, ref
                               borderColor: tc.border,
                             }}
                           >
-                            <Text style={{ fontSize: 11, fontWeight: "700", color: tc.color, textTransform: "capitalize" }}>
+                            <Text style={{ fontFamily: FONT.bodyBold, fontSize: 11, color: tc.color, textTransform: "capitalize" }}>
                               {ev.eventType}
                             </Text>
                           </View>
                           {isPast && (
                             <View style={{ paddingHorizontal: 7, paddingVertical: 2, borderRadius: 20, backgroundColor: "#f4380e" }}>
-                              <Text style={{ fontSize: 11, color: "#fafafb", fontWeight: "600" }}>Past</Text>
+                              <Text style={{ fontFamily: FONT.bodySemi, fontSize: 11, color: "#fafafb" }}>Past</Text>
                             </View>
                           )}
                           {ev.repeats && ev.repeats !== "Never" && (
@@ -801,7 +801,7 @@ export default function ScheduleTab({ schedules, isOwner, teamId, onRefresh, ref
                   <View style={{ backgroundColor: isDark ? "#0A0A0C" : "#161616", borderRadius: 12, padding: 10, gap: 6, borderWidth: isDark ? 1 : 0, borderColor: T.borderSubtle }}>
                     <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                       <Ionicons name="calendar-outline" size={18} color={isDark ? T.textDim : "#64748B"} />
-                      <Text style={{ fontSize: 13, fontWeight: "600", color: isDark ? T.textDim : "#8b94a2" }}>{formatDateLong(evDate)}</Text>
+                      <Text style={{ fontFamily: FONT.bodySemi, fontSize: 13, color: isDark ? T.textDim : "#8b94a2" }}>{formatDateLong(evDate)}</Text>
                     </View>
                     {!ev.allDay && (
                       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
@@ -863,7 +863,7 @@ export default function ScheduleTab({ schedules, isOwner, teamId, onRefresh, ref
               </View>
               <View style={{ paddingHorizontal: 24, paddingTop: 8, flexShrink: 0 }}>
               <View className="flex-row items-center justify-between mb-2">
-                <Text style={{ fontSize: 20, fontWeight: "800", color: isDark ? T.text : "#081126" }}>
+                <Text style={{ fontFamily: FONT.heading, fontSize: 20, color: isDark ? T.text : "#081126" }}>
                   {editing ? "Edit Event" : "New Event"}
                 </Text>
                 <TouchableOpacity
@@ -891,10 +891,7 @@ export default function ScheduleTab({ schedules, isOwner, teamId, onRefresh, ref
               }}
             >
                 {/* Event Type */}
-                <Text
-                  className="text-gray-500 text-xs font-bold mb-2"
-                  style={labelStyle}
-                >
+                <Text className="text-gray-500 text-xs mb-2" style={[labelStyle, { fontFamily: FONT.headingSemi }]}>
                   EVENT TYPE *
                 </Text>
                 <View className="flex-row gap-2 mb-4">
@@ -908,12 +905,7 @@ export default function ScheduleTab({ schedules, isOwner, teamId, onRefresh, ref
                           form.eventType === t ? "#081126" : inactiveChipBg,
                       }}
                     >
-                      <Text
-                        style={{
-                          color: form.eventType === t ? "#9AEA62" : inactiveChipText,
-                        }}
-                        className="font-bold capitalize text-sm"
-                      >
+                      <Text style={{ fontFamily: FONT.bodyBold, color: form.eventType === t ? "#9AEA62" : inactiveChipText, }} className="capitalize text-sm">
                         {t}
                       </Text>
                     </TouchableOpacity>
@@ -921,10 +913,7 @@ export default function ScheduleTab({ schedules, isOwner, teamId, onRefresh, ref
                 </View>
 
                 {/* Date Picker */}
-                <Text
-                  className="text-gray-500 text-xs font-bold mb-1"
-                  style={labelStyle}
-                >
+                <Text className="text-gray-500 text-xs mb-1" style={[labelStyle, { fontFamily: FONT.headingSemi }]}>
                   DATE & TIME *
                 </Text>
                 <TouchableOpacity
@@ -1011,7 +1000,7 @@ export default function ScheduleTab({ schedules, isOwner, teamId, onRefresh, ref
                     className={isDark ? "flex-row items-center justify-between rounded-xl px-4 py-3 mb-3" : "flex-row items-center justify-between bg-gray-100 rounded-xl px-4 py-3 mb-3"}
                     style={isDark ? { backgroundColor: T.inputBg } : undefined}
                   >
-                    <Text className="text-gray-700 font-medium" style={bodyTextStyle}>All Day</Text>
+                    <Text className="text-gray-700" style={{bodyTextStyle, fontFamily: FONT.bodyMedium }}>All Day</Text>
                     <Ionicons
                       name={form.allDay ? "checkbox" : "square-outline"}
                       size={22}
@@ -1023,10 +1012,7 @@ export default function ScheduleTab({ schedules, isOwner, teamId, onRefresh, ref
                 {/* Duration (game/practice only) */}
                 {form.eventType !== "other" && (
                   <>
-                    <Text
-                      className="text-gray-500 text-xs font-bold mb-1"
-                      style={labelStyle}
-                    >
+                    <Text className="text-gray-500 text-xs mb-1" style={[labelStyle, { fontFamily: FONT.headingSemi }]}>
                       DURATION
                     </Text>
                     <View className="flex-row gap-3 mb-3">
@@ -1051,7 +1037,7 @@ export default function ScheduleTab({ schedules, isOwner, teamId, onRefresh, ref
                             color={iconMuted}
                           />
                         </TouchableOpacity>
-                        <Text className="flex-1 text-center font-bold text-gray-800" style={bodyTextStyle}>
+                        <Text className="flex-1 text-center text-gray-800" style={{bodyTextStyle, fontFamily: FONT.bodyBold }}>
                           {form.durationHours}h
                         </Text>
                         <TouchableOpacity
@@ -1093,7 +1079,7 @@ export default function ScheduleTab({ schedules, isOwner, teamId, onRefresh, ref
                             color={iconMuted}
                           />
                         </TouchableOpacity>
-                        <Text className="flex-1 text-center font-bold text-gray-800" style={bodyTextStyle}>
+                        <Text className="flex-1 text-center text-gray-800" style={{bodyTextStyle, fontFamily: FONT.bodyBold }}>
                           {form.durationMinutes}m
                         </Text>
                         <TouchableOpacity
@@ -1121,10 +1107,7 @@ export default function ScheduleTab({ schedules, isOwner, teamId, onRefresh, ref
                 {/* Arrive Time (game/practice only) */}
                 {form.eventType !== "other" && !form.allDay && (
                   <>
-                    <Text
-                      className="text-gray-500 text-xs font-bold mb-1"
-                      style={labelStyle}
-                    >
+                    <Text className="text-gray-500 text-xs mb-1" style={[labelStyle, { fontFamily: FONT.headingSemi }]}>
                       ARRIVE TIME
                     </Text>
                     <TouchableOpacity
@@ -1163,10 +1146,7 @@ export default function ScheduleTab({ schedules, isOwner, teamId, onRefresh, ref
                 {/* Repeats (game/practice only) */}
                 {form.eventType !== "other" && (
                   <>
-                    <Text
-                      className="text-gray-500 text-xs font-bold mb-1"
-                      style={labelStyle}
-                    >
+                    <Text className="text-gray-500 text-xs mb-1" style={[labelStyle, { fontFamily: FONT.headingSemi }]}>
                       REPEATS
                     </Text>
                     <ScrollView
@@ -1185,12 +1165,7 @@ export default function ScheduleTab({ schedules, isOwner, teamId, onRefresh, ref
                               form.repeats === r ? "#081126" : inactiveChipBg,
                           }}
                         >
-                          <Text
-                            style={{
-                              color: form.repeats === r ? "#9AEA62" : inactiveChipText,
-                            }}
-                            className="font-semibold text-sm"
-                          >
+                          <Text style={{ fontFamily: FONT.bodySemi, color: form.repeats === r ? "#9AEA62" : inactiveChipText, }} className="text-sm">
                             {r}
                           </Text>
                         </TouchableOpacity>
@@ -1202,10 +1177,7 @@ export default function ScheduleTab({ schedules, isOwner, teamId, onRefresh, ref
                 {/* Title (only for "other" event type) */}
                 {form.eventType === "other" && (
                   <>
-                    <Text
-                      className="text-gray-500 text-xs font-bold mb-1"
-                      style={labelStyle}
-                    >
+                    <Text className="text-gray-500 text-xs mb-1" style={[labelStyle, { fontFamily: FONT.headingSemi }]}>
                       TITLE *
                     </Text>
                     <View
@@ -1218,7 +1190,7 @@ export default function ScheduleTab({ schedules, isOwner, teamId, onRefresh, ref
                         onChangeText={(v) => setForm({ ...form, title: v })}
                         onFocus={() => scrollToFieldY(scheduleModalScrollRef, titleFieldY.current)}
                         className={isDark ? "rounded-xl px-4 py-3 mb-3" : "bg-gray-100 rounded-xl px-4 py-3 mb-3"}
-                        style={isDark ? { backgroundColor: T.inputBg, color: T.text } : { color: "#111827" }}
+                        style={isDark ? { backgroundColor: T.inputBg, color: T.text, fontFamily: FONT.body } : { color: "#111827", fontFamily: FONT.body }}
                         placeholder="Event title"
                         placeholderTextColor={isDark ? T.textMuted : "#9CA3AF"}
                       />
@@ -1233,10 +1205,7 @@ export default function ScheduleTab({ schedules, isOwner, teamId, onRefresh, ref
                     locationFieldY.current = e.nativeEvent.layout.y;
                   }}
                 >
-                  <Text
-                    className="text-gray-500 text-xs font-bold mb-1"
-                    style={labelStyle}
-                  >
+                  <Text className="text-gray-500 text-xs mb-1" style={[labelStyle, { fontFamily: FONT.headingSemi }]}>
                     LOCATION *
                   </Text>
                   <GooglePlacesInput
@@ -1256,7 +1225,7 @@ export default function ScheduleTab({ schedules, isOwner, teamId, onRefresh, ref
                   style={{ zIndex: 1, ...(isDark ? { backgroundColor: T.inputBg } : {}) }}
                 >
                   <View style={{ flex: 1 }}>
-                    <Text className="text-gray-700 font-medium" style={bodyTextStyle}>Notify team members</Text>
+                    <Text className="text-gray-700" style={{bodyTextStyle, fontFamily: FONT.bodyMedium }}>Notify team members</Text>
                     <Text className="text-gray-400 text-xs mt-0.5" style={isDark ? { color: T.textMuted } : undefined}>
                       {editing ? "Send update notification" : "Send push & email notification"}
                     </Text>
@@ -1288,7 +1257,7 @@ export default function ScheduleTab({ schedules, isOwner, teamId, onRefresh, ref
                 {saving ? (
                   <ActivityIndicator color="#081126" />
                 ) : (
-                  <Text className="text-[#081126] font-bold text-base">
+                  <Text className="text-[#081126] text-base" style={{ fontFamily: FONT.bodyBold }}>
                     {editing ? "Update" : "Create Event"}
                   </Text>
                 )}
