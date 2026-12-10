@@ -29,8 +29,8 @@ export default function HomeHeroTopGradient({ accents = [], isDark = false }) {
           index={index}
           n={n}
           colors={isDark ? item.dark : item.light}
-          // Cover header → hero → Explore → Pick a Sport before fading out
-          height={insets.top + 620}
+          // Cover header → hero only (shorter wash = less overdraw while scrolling)
+          height={insets.top + 420}
           frontIndex={accent.frontIndex}
           progress={accent.progress}
           direction={accent.direction}

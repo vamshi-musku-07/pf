@@ -5278,6 +5278,7 @@ export default function TricountPage() {
           userId: m.userId ? String(m.userId) : "",
           name: m.name,
           email: m.email || "",
+          phone: m.phone || m.phoneNumber || "",
         })),
       });
       const created = data.group || data.data || data;

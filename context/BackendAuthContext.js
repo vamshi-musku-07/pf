@@ -29,6 +29,8 @@ import {
   googleLoginAPI,
   appleLoginAPI,
   loginAPI,
+  phoneSendOtpAPI,
+  phoneVerifyOtpAPI,
   logoutAPI,
   deleteAccountAPI,
   registerAPI,
@@ -311,6 +313,17 @@ export const BackendAuthProvider = ({ children }) => {
     [handleAuthResponse],
   );
 
+  const sendPhoneOtp = useCallback(async (phone) => phoneSendOtpAPI(phone), []);
+
+  const signInWithPhone = useCallback(
+    async (phone, code) => {
+      const result = await phoneVerifyOtpAPI(phone, code);
+      await handleAuthResponse(result);
+      return result;
+    },
+    [handleAuthResponse],
+  );
+
   const signInWithEmail = useCallback(
     async (email, password) => {
       const result = await loginAPI(email, password);
@@ -406,6 +419,8 @@ export const BackendAuthProvider = ({ children }) => {
     signInWithEmail,
     signInWithGoogle,
     signInWithApple,
+    sendPhoneOtp,
+    signInWithPhone,
     signOut,
     deleteAccount,
     updateBackendUser,

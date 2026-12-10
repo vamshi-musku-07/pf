@@ -418,7 +418,10 @@ export default function HomeUpcomingGamesSection({
   );
 
   const openCreateTeam = useCallback(() => {
-    router.push("/(tabs)/CreateTeam");
+    router.push({
+      pathname: "/(tabs)/CreateTeam",
+      params: { backTo: "home" },
+    });
   }, [router]);
 
   const openEvents = useCallback(() => {
@@ -623,7 +626,7 @@ const S = StyleSheet.create({
     shadowOpacity: 0.1,
     shadowRadius: 14,
     shadowOffset: { width: 0, height: 6 },
-    elevation: 4,
+    elevation: 0,
     minHeight: 168,
   },
   joinedEventCard: {
@@ -637,7 +640,7 @@ const S = StyleSheet.create({
     shadowOpacity: 0.1,
     shadowRadius: 14,
     shadowOffset: { width: 0, height: 6 },
-    elevation: 4,
+    elevation: 0,
     overflow: "hidden",
   },
   joinedDateTile: {
@@ -654,7 +657,7 @@ const S = StyleSheet.create({
     shadowOffset: { width: 0, height: 3 },
     shadowOpacity: 0.12,
     shadowRadius: 5,
-    elevation: 3,
+    elevation: 0,
   },
   joinedCalendarHeader: {
     width: "100%",

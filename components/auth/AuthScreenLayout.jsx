@@ -500,22 +500,36 @@ export function AuthSocialRow({
   appleLoading,
   appleAvailable,
   onComingSoon,
+  onMobile,
 }) {
+  const handleMobile = onMobile || (() => onComingSoon?.("Mobile number"));
+
   if (Platform.OS === "android") {
     return (
-      <AuthSocialButton
-        label="Continue with Google"
-        accessibilityLabel="Continue with Google"
-        onPress={googleAvailable ? onGoogle : () => onComingSoon?.("Google")}
-        loading={googleLoading}
-        disabled={googleLoading}
-        icon={<GoogleMark size={20} />}
-        backgroundColor="#FFFFFF"
-        textColor="#1F2937"
-        borderColor="#E5E7EB"
-        shadow
-        fullWidth
-      />
+      <View style={{ flexDirection: "row", gap: 10 }}>
+        <AuthSocialButton
+          label="Google"
+          accessibilityLabel="Continue with Google"
+          onPress={googleAvailable ? onGoogle : () => onComingSoon?.("Google")}
+          loading={googleLoading}
+          disabled={googleLoading}
+          icon={<GoogleMark size={20} />}
+          backgroundColor="#FFFFFF"
+          textColor="#1F2937"
+          borderColor="#E5E7EB"
+          shadow
+        />
+        <AuthSocialButton
+          label="Mobile number"
+          accessibilityLabel="Continue with mobile number"
+          onPress={handleMobile}
+          icon={<Ionicons name="call" size={18} color="#1F2937" />}
+          backgroundColor="#FFFFFF"
+          textColor="#1F2937"
+          borderColor="#E5E7EB"
+          shadow
+        />
+      </View>
     );
   }
 
@@ -539,6 +553,16 @@ export function AuthSocialRow({
         loading={googleLoading}
         disabled={googleLoading}
         icon={<GoogleMark size={23} />}
+        backgroundColor="#FFFFFF"
+        textColor="#1F2937"
+        borderColor="#E5E7EB"
+        shadow
+        compact
+      />
+      <AuthSocialButton
+        accessibilityLabel="Continue with mobile number"
+        onPress={handleMobile}
+        icon={<Ionicons name="call" size={22} color="#1F2937" />}
         backgroundColor="#FFFFFF"
         textColor="#1F2937"
         borderColor="#E5E7EB"

@@ -59,6 +59,7 @@ export default function HomeHeroCardStack({
   const userPaused = useRef(false);
   const screenFocused = useRef(true);
   const timerRef = useRef(null);
+  const advanceAutoRef = useRef(null);
 
   /** Distance (px) that maps to a full card advance — ~half card feels natural. */
   const swipeDistance = Math.max(140, cardW * 0.52);
@@ -67,9 +68,30 @@ export default function HomeHeroCardStack({
     if (accent?.cardCount) accent.cardCount.value = n;
   }, [accent, n]);
 
+  const clearTimer = useCallback(() => {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  }, []);
+
+  const scheduleNext = useCallback(
+    (delay = autoplayInterval) => {
+      clearTimer();
+      if (!autoplay || n < 2) return;
+      if (!screenFocused.current) return;
+      timerRef.current = setTimeout(() => {
+        timerRef.current = null;
+        advanceAutoRef.current?.();
+      }, delay);
+    },
+    [autoplay, autoplayInterval, clearTimer, n],
+  );
+
   const unlockAutoplay = useCallback(() => {
     userPaused.current = false;
-  }, []);
+    scheduleNext();
+  }, [scheduleNext]);
 
   const commitFront = useCallback(
     (dir) => {
@@ -84,7 +106,7 @@ export default function HomeHeroCardStack({
       locked.value = false;
       runOnJS(unlockAutoplay)();
     },
-    [dragStart, frontIndex, locked, n, progress, unlockAutoplay]
+    [dragStart, frontIndex, locked, n, progress, unlockAutoplay],
   );
 
   const finishAutoplay = useCallback(
@@ -92,15 +114,19 @@ export default function HomeHeroCardStack({
       "worklet";
       locked.value = true;
       direction.value = dir;
+      // Always start from 0 so withTiming(1) reliably fires its callback.
+      progress.value = 0;
       progress.value = withTiming(1, AUTOPLAY_SETTLE, (done) => {
         if (!done) {
           locked.value = false;
+          progress.value = 0;
+          runOnJS(scheduleNext)(800);
           return;
         }
         commitFront(dir);
       });
     },
-    [commitFront, direction, locked, progress]
+    [commitFront, direction, locked, progress, scheduleNext],
   );
 
   const finishFromDrag = useCallback(
@@ -108,7 +134,6 @@ export default function HomeHeroCardStack({
       "worklet";
       locked.value = true;
       direction.value = dir;
-      // Normalize finger velocity into spring velocity (progress units / sec).
       const v = (-velocityX / swipeDistance) * (dir >= 0 ? 1 : -1);
       progress.value = withSpring(
         to,
@@ -116,6 +141,8 @@ export default function HomeHeroCardStack({
         (done) => {
           if (!done) {
             locked.value = false;
+            progress.value = 0;
+            runOnJS(scheduleNext)(800);
             return;
           }
           if (to >= 1) {
@@ -124,32 +151,49 @@ export default function HomeHeroCardStack({
             progress.value = 0;
             dragStart.value = 0;
             locked.value = false;
+            runOnJS(scheduleNext)();
           }
-        }
+        },
       );
     },
-    [commitFront, direction, dragStart, locked, progress, swipeDistance]
+    [commitFront, direction, dragStart, locked, progress, scheduleNext, swipeDistance],
   );
 
   const advanceAuto = useCallback(() => {
     if (!autoplay || n < 2) return;
-    if (!screenFocused.current || userPaused.current) return;
-    if (locked.value || progress.value > 0.02) return;
-    finishAutoplay(1);
-  }, [autoplay, finishAutoplay, locked, n, progress]);
-
-  const clearTimer = useCallback(() => {
-    if (timerRef.current) {
-      clearInterval(timerRef.current);
-      timerRef.current = null;
+    if (!screenFocused.current) return;
+    if (userPaused.current) {
+      scheduleNext(1000);
+      return;
     }
-  }, []);
+
+    // Recover if a previous animation left us mid-flip or locked.
+    const p = progress.value;
+    const isLocked = locked.value;
+    if (isLocked || p > 0.02) {
+      if (p >= 0.92) {
+        // Almost done — force commit so we never sit on the same card.
+        cancelAnimation(progress);
+        locked.value = false;
+        progress.value = 0;
+        frontIndex.value = (frontIndex.value + 1) % n;
+        scheduleNext();
+        return;
+      }
+      // Still animating — retry shortly instead of waiting a full interval.
+      scheduleNext(450);
+      return;
+    }
+
+    finishAutoplay(1);
+  }, [autoplay, finishAutoplay, frontIndex, locked, n, progress, scheduleNext]);
+
+  advanceAutoRef.current = advanceAuto;
 
   const armTimer = useCallback(() => {
-    clearTimer();
-    if (!autoplay || n < 2) return;
-    timerRef.current = setInterval(advanceAuto, autoplayInterval);
-  }, [advanceAuto, autoplay, autoplayInterval, clearTimer, n]);
+    userPaused.current = false;
+    scheduleNext();
+  }, [scheduleNext]);
 
   const pauseAutoplay = useCallback(() => {
     userPaused.current = true;
@@ -158,8 +202,8 @@ export default function HomeHeroCardStack({
 
   const resumeAutoplaySoon = useCallback(() => {
     userPaused.current = false;
-    armTimer();
-  }, [armTimer]);
+    scheduleNext(autoplayInterval);
+  }, [autoplayInterval, scheduleNext]);
 
   useFocusEffect(
     useCallback(() => {
@@ -169,7 +213,7 @@ export default function HomeHeroCardStack({
         screenFocused.current = false;
         clearTimer();
       };
-    }, [armTimer, clearTimer])
+    }, [armTimer, clearTimer]),
   );
 
   useEffect(() => {
@@ -421,10 +465,11 @@ const styles = StyleSheet.create({
     left: 0,
     borderRadius: 28,
     overflow: "hidden",
+    // Stacked elevations on Android are a major Home scroll bottleneck
     shadowColor: "#000",
-    shadowOpacity: 0.26,
-    shadowRadius: 18,
-    shadowOffset: { width: 0, height: 10 },
-    elevation: 12,
+    shadowOpacity: 0.22,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 0,
   },
 });

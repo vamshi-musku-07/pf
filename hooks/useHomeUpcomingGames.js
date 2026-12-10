@@ -534,6 +534,18 @@ export function useHomeUpcomingGames() {
   const refresh = useCallback(async (options = {}) => {
     const { force = false, silent = false } = options;
 
+    // Soft focus revisits: serve memory cache immediately and skip network.
+    if (!force && isCacheFresh()) {
+      const mem = readMemoryUpcomingCache();
+      if (mem) {
+        if (mountedRef.current) {
+          setUpcoming(mem);
+          setLoading(false);
+        }
+        return;
+      }
+    }
+
     // Fetch the team list once and reuse it for both the active-team filter
     // and downstream getTeamsFast so we never hit /teams more than once per cycle.
     let prefetchedTeamList = null;

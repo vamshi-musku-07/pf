@@ -13,13 +13,24 @@ export default function CourtsScreen() {
   const params = useLocalSearchParams();
   const backTo = getBackToParam(params);
   const { isDark } = useAppearance();
+  const initialVenueId = String(params.venueId || "").trim();
+  // Opening a specific venue from Home search → land on courts + detail, not search tab
+  const initialTab = initialVenueId
+    ? "courts"
+    : String(params.tab || "courts");
+  const initialSearchQuery = String(params.q || params.search || "").trim();
 
   return (
     <CourtsAuthProvider>
       <PlaceProvider>
         <VenueDetailProvider>
           <StatusBar barStyle={isDark ? "light-content" : "dark-content"} />
-          <PlayScreen onClose={() => goBackTo(router, backTo, BACK_TO_HOME)} />
+          <PlayScreen
+            onClose={() => goBackTo(router, backTo, BACK_TO_HOME)}
+            initialTab={initialTab}
+            initialSearchQuery={initialSearchQuery}
+            initialVenueId={initialVenueId}
+          />
           <VenueDetailScreen />
         </VenueDetailProvider>
       </PlaceProvider>

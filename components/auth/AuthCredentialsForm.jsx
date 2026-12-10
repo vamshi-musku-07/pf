@@ -501,6 +501,9 @@ export default function AuthCredentialsForm({ initialMode = "signIn" }) {
               appleLoading={appleLoading}
               appleAvailable={appleAvailable}
               onComingSoon={onComingSoon}
+              onMobile={() =>
+                router.push({ pathname: "/(auth)/phone", params: authRedirectParams })
+              }
             />
           </View>
         </Animated.View>

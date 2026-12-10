@@ -156,10 +156,14 @@ function VenueResult({ venue, venues }) {
   );
 }
 
-export default function PlaySearchTab({ venues = [], loading = false }) {
+export default function PlaySearchTab({
+  venues = [],
+  loading = false,
+  initialQuery = "",
+}) {
   const insets = useSafeAreaInsets();
   const { colors, dark, icon } = useHomeTheme();
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery || "");
   const [sport, setSport] = useState(null);
 
   const filtered = useMemo(() => {

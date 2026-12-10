@@ -541,10 +541,15 @@ const PlayHome = memo(function PlayHome({
   );
 });
 
-export default function PlayScreen({ onClose }) {
+export default function PlayScreen({
+  onClose,
+  initialTab = "courts",
+  initialSearchQuery = "",
+  initialVenueId = "",
+}) {
   const { colors } = useHomeTheme();
   const [sportPage, setSportPage] = useState(null);
-  const { playlist, slotsVenue, closeVenue, closeSlots } = useVenueDetail();
+  const { playlist, slotsVenue, closeVenue, closeSlots, openVenue } = useVenueDetail();
   const venueOpen = playlist.length > 0;
   const navHidden = useSharedValue(0);
   const locationPicker = useLocationPicker();
@@ -552,6 +557,7 @@ export default function PlayScreen({ onClose }) {
   const headerPlace = locationPicker.place;
   const [liveVenues, setLiveVenues] = useState([]);
   const [venuesLoading, setVenuesLoading] = useState(() => Boolean(getCourtsCatalogBaseUrl()));
+  const openedVenueRef = useRef("");
   const catalog = useMemo(
     () => venuesForPlace(liveVenues, activePlace, NEARBY_RADIUS_KM),
     [activePlace, liveVenues]
@@ -609,8 +615,12 @@ export default function PlayScreen({ onClose }) {
     closeSport,
   ]);
 
+  const startTab =
+    initialTab === "search" || initialTab === "bookings" || initialTab === "profile"
+      ? initialTab
+      : "courts";
   const { activeTab, openTab } = useSectionBackStack({
-    initialTab: "courts",
+    initialTab: startTab,
     onLeave: leaveCourts,
     interceptBack: interceptCourtsBack,
   });
@@ -656,9 +666,26 @@ export default function PlayScreen({ onClose }) {
     if (activeTab !== "courts") navHidden.value = 0;
   }, [activeTab, navHidden]);
 
+  // Deep-link from Home search: open venue details once catalog is ready
+  useEffect(() => {
+    const id = String(initialVenueId || "").trim();
+    if (!id || !liveVenues.length) return;
+    if (openedVenueRef.current === id) return;
+    const venue = liveVenues.find((v) => String(v.id) === id);
+    if (!venue) return;
+    openedVenueRef.current = id;
+    openVenue(venue, liveVenues);
+  }, [initialVenueId, liveVenues, openVenue]);
+
   return (
     <View style={[styles.root, { backgroundColor: colors.bg }]}>
-      {activeTab === "search" ? <PlaySearchTab venues={catalog} loading={venuesLoading} /> : null}
+      {activeTab === "search" ? (
+        <PlaySearchTab
+          venues={liveVenues}
+          loading={venuesLoading}
+          initialQuery={initialSearchQuery}
+        />
+      ) : null}
       {activeTab === "courts" ? (
         <PlayHome
           catalog={catalog}

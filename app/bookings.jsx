@@ -9,10 +9,12 @@ import {
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import { Image as ExpoImage } from "expo-image";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useBackendAuth } from "@/context/BackendAuthContext";
 import { useAppearance } from "@/context/AppearanceContext";
 import { getAppTheme } from "@/constants/appearanceTheme";
+import { fonts } from "@/constants/typography";
 import { getAccessToken } from "@/lib/tokenStorage";
 import { goBackTo, getBackToParam, BACK_TO_PROFILE } from "@/lib/navigationBack";
 import { fetchMyPlayBookings } from "@/components/courts/courtsApi";
@@ -27,6 +29,8 @@ import {
   sortTickets,
 } from "@/components/courts/mapPlayBooking";
 import { CourtsAuthProvider } from "@/components/courts/useCourtsAuth";
+
+const BOOKINGS_EMPTY_ICON = require("../assets/images/bookings-empty-3d.png");
 
 const { width: SCREEN_W } = Dimensions.get("window");
 const CARD_W = Math.min(SCREEN_W - 32, 360);
@@ -176,10 +180,12 @@ function BookingsScreenBody() {
         </View>
       ) : cards.length === 0 ? (
         <View style={styles.empty}>
-          <Ionicons
-            name={tab === "upcoming" ? "ticket-outline" : "time-outline"}
-            size={36}
-            color={T.textMuted}
+          <ExpoImage
+            source={BOOKINGS_EMPTY_ICON}
+            style={styles.emptyImage}
+            contentFit="contain"
+            cachePolicy="memory-disk"
+            transition={0}
           />
           <Text style={[styles.emptyTitle, { color: T.text }]}>
             {tab === "upcoming" ? "No upcoming bookings" : "No past bookings"}
@@ -231,13 +237,22 @@ export default function BookingsScreen() {
 const styles = StyleSheet.create({
   root: { flex: 1 },
   header: {
-    height: 56,
+    // minHeight (not height): paddingTop already includes the status bar inset,
+    // a fixed height squeezed the row and pushed the arrow into the toggle
+    minHeight: 56,
     paddingHorizontal: 8,
+    paddingBottom: 8,
     flexDirection: "row",
     alignItems: "center",
   },
   backBtn: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
-  title: { flex: 1, textAlign: "center", fontSize: 18, fontWeight: "700" },
+  title: {
+    flex: 1,
+    textAlign: "center",
+    fontSize: 20,
+    fontFamily: fonts.oswaldBold,
+    letterSpacing: 0.3,
+  },
   headerSpacer: { width: 44 },
   tabsWrap: { paddingHorizontal: 16, paddingBottom: 12 },
   track: {
@@ -264,7 +279,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 32,
     gap: 8,
   },
-  emptyTitle: { fontSize: 17, fontWeight: "700", textAlign: "center", marginTop: 8 },
+  emptyImage: { width: 180, height: 150, marginBottom: 4 },
+  emptyTitle: {
+    fontSize: 20,
+    fontFamily: fonts.oswaldBold,
+    letterSpacing: 0.3,
+    textAlign: "center",
+    marginTop: 8,
+  },
   emptyHint: { fontSize: 14, lineHeight: 20, textAlign: "center" },
   retry: {
     marginTop: 12,

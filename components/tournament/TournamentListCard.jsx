@@ -3,6 +3,7 @@ import { View, Text, TouchableOpacity } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { Image as ExpoImage } from "expo-image";
 import { resolveTournamentSportIcon } from "@/lib/tournamentSportIcon";
+import { fonts } from "@/constants/typography";
 
 /**
  * Shared tournament row for Browse / Mine / Applied.
@@ -63,7 +64,13 @@ export default function TournamentListCard({
           <View style={{ flex: 1 }}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
               <Text
-                style={{ fontSize: 17, fontWeight: "700", color: titleColor, flex: 1 }}
+                style={{
+                  fontSize: 17,
+                  fontFamily: fonts.oswaldBold,
+                  letterSpacing: 0.2,
+                  color: titleColor,
+                  flex: 1,
+                }}
                 numberOfLines={1}
               >
                 {title}

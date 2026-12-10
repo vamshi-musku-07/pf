@@ -10,6 +10,20 @@ export const googleLoginAPI = (idToken) => {
     .then((response) => response.data);
 };
 
+/** Mobile number sign in — step 1: send a verification code by SMS. */
+export const phoneSendOtpAPI = (phone) => {
+  return authApi
+    .post("/phone/send-otp", { phone }, { isPublic: true })
+    .then((response) => response.data);
+};
+
+/** Mobile number sign in — step 2: verify the code, returns the session like other logins. */
+export const phoneVerifyOtpAPI = (phone, code) => {
+  return authApi
+    .post("/phone/verify-otp", { phone, code }, { isPublic: true })
+    .then((response) => response.data);
+};
+
 export const appleLoginAPI = ({ identityToken, nonce, fullName }) => {
   return authApi
     .post("/apple", { identityToken, nonce, fullName }, { isPublic: true })

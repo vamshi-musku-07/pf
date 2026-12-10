@@ -3,7 +3,7 @@ import { CREATE_TEAM_SPORT_ICONS } from "@/constants/sports";
 import { SkeletonTeamList } from "@/components/Skeleton";
 import { showToast } from "@/context/ToastContext";
 import MarqueeText from "@/components/MarqueeText";
-import { useState, useCallback, useRef } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { saveTeamsList, loadTeamsList, removeTeamFromCache } from "@/lib/teamCache";
 import { clearUpcomingCache } from "@/lib/homeUpcomingCache";
 import {
@@ -28,7 +28,7 @@ import { Swipeable } from "react-native-gesture-handler";
 import { useAppearance } from "@/context/AppearanceContext";
 import { getAppTheme } from "@/constants/appearanceTheme";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useFocusEffect, useRouter } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useBackendAuth } from "@/context/BackendAuthContext";
 import { getTeamsAPI, deleteTeamAPI } from "@/services/TeamApi";
 import { getUserInvitationsAPI } from "@/services/PlayerApi";
@@ -279,6 +279,7 @@ function TeamsEmptyState({
 const Teams = () => {
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  const params = useLocalSearchParams();
   const { isSignedIn } = useBackendAuth();
   const { isDark } = useAppearance();
   const T = getAppTheme(isDark);
@@ -292,8 +293,9 @@ const Teams = () => {
   const [total, setTotal] = useState(0);
   const [teamMode, setTeamMode] = useState("owned");
 
-  const [searchInput, setSearchInput] = useState("");
-  const [search, setSearch] = useState("");
+  const initialSearch = String(params.search || params.q || "").trim();
+  const [searchInput, setSearchInput] = useState(initialSearch);
+  const [search, setSearch] = useState(initialSearch);
   const searchTimer = useRef(null);
 
   const [menuVisible, setMenuVisible] = useState(false);
@@ -406,6 +408,14 @@ const Teams = () => {
     }, [initialLoad]),
   );
 
+  // Home search overlay can land here with ?search=
+  useEffect(() => {
+    const next = String(params.search || params.q || "").trim();
+    if (!next || next === search) return;
+    setSearchInput(next);
+    setSearch(next);
+  }, [params.search, params.q]);
+
   const onRefresh = async () => {
     setRefreshing(true);
     if (teamMode === "joined") {
@@ -471,7 +481,11 @@ const Teams = () => {
       if (!team?._id) return;
       router.push({
         pathname: "/(tabs)/CreateTeam",
-        params: { mode: "edit", teamId: team._id },
+        params: {
+          mode: "edit",
+          teamId: team._id,
+          backTo: "/(tabs)/teams",
+        },
       });
     },
     [router],

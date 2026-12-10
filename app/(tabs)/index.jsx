@@ -3,8 +3,7 @@ import { useRouter } from "expo-router";
 import Loading from "@/components/Loading";
 import { SPORTS_LIST, HOME_PICK_SPORT_ICONS, HOME_PICK_SPORT_ICONS_DARK } from "@/constants/sports";
 import { showToast } from "@/context/ToastContext";
-import { useVideoPlayer } from "expo-video";
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import {
   ActivityIndicator,
   Animated,
@@ -23,6 +22,8 @@ import {
 } from "react-native";
 import { Image as ExpoImage } from "expo-image";
 import { Asset } from "expo-asset";
+import { BlurView } from "expo-blur";
+import { LinearGradient } from "expo-linear-gradient";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect } from "expo-router";
 import { useInvitations } from "@/hooks/useInvitations";
@@ -30,9 +31,11 @@ import { useBackendAuth } from "@/context/BackendAuthContext";
 import { useRefresh } from "@/hooks/useRefresh";
 import { acceptInvitationAPI } from "@/services/PlayerApi";
 import { logoRequireMap } from "@/app/team/tabs/helpers";
-import LottieView from "lottie-react-native";
 import HomeUpcomingGamesSection from "@/components/HomeUpcomingGamesSection";
 import HomeTournamentsSection from "@/components/HomeTournamentsSection";
+import HomePopularCourtsSection from "@/components/HomePopularCourtsSection";
+import HomeGameDayPromo from "@/components/HomeGameDayPromo";
+import HomeFooterArt from "@/components/HomeFooterArt";
 import HomeHeroCardStack from "@/components/HomeHeroCardStack";
 import HomeScrollingHeader from "@/components/HomeScrollingHeader";
 import HomeHeroTopGradient from "@/components/HomeHeroTopGradient";
@@ -60,6 +63,7 @@ const HEADING_ACCENTS = {
 };
 
 const INVITES_EMPTY_ICON = require("../../assets/images/home-invitations-empty-3d.png");
+const PICK_SPORT_GLASS_BG = require("../../assets/images/home-chips/pick-sport-glass-bg.jpg");
 const LIME = "#9AEA62";
 
 const HOME_THEME = {
@@ -102,8 +106,9 @@ const sportsDark = SPORTS_LIST.map((s) => ({
   ...s,
   icon: HOME_PICK_SPORT_ICONS_DARK[s.name] || HOME_PICK_SPORT_ICONS_DARK.Football,
 }));
-/** Same tile language as Courts “PLAY YOUR GAME” sport cards — one horizontal row. */
-const EXPLORE_CARD = Math.round(width * 0.3);
+/** ~3.5 tiles wide — 3 full + half of the next (scroll peek). */
+const EXPLORE_GAP = 8;
+const EXPLORE_CARD = Math.floor((width - 32 - EXPLORE_GAP * 3) / 3.5);
 const EXPLORE_ACTIONS = [
   {
     key: "splitBill",
@@ -134,10 +139,39 @@ const EXPLORE_ACTIONS = [
     image: require("../../assets/images/explore-card-tournament-v8.jpg"),
   },
 ];
-const buildSportColumns = (list) =>
-  Array.from({ length: Math.ceil(list.length / 2) }, (_, index) =>
-    list.slice(index * 2, index * 2 + 2),
-  );
+/** Glass category chips between header and top hero cards (Hotels / Flight style). */
+const HOME_GLASS_CHIPS = [
+  {
+    key: "courts",
+    label: "Courts",
+    icon3d: require("../../assets/images/home-chips/courts-3d.png"),
+    pathname: "/courts",
+  },
+  {
+    key: "events",
+    label: "Events",
+    icon3d: require("../../assets/images/home-chips/events-3d.png"),
+    pathname: "/events",
+  },
+  {
+    key: "splitBill",
+    label: "Split Bill",
+    icon3d: require("../../assets/images/home-chips/split-3d.png"),
+    pathname: "/tricount",
+  },
+  {
+    key: "tournament",
+    label: "Tournament",
+    icon3d: require("../../assets/images/home-chips/tournament-3d.png"),
+    pathname: "/tournament",
+  },
+  {
+    key: "teams",
+    label: "Teams",
+    icon3d: require("../../assets/images/home-chips/teams-3d.png"),
+    pathname: "/(tabs)/teams",
+  },
+];
 
 const HERO_CARDS = [
   {
@@ -167,9 +201,11 @@ Asset.loadAsync([
   ...sportsLight.map((s) => s.icon),
   ...sportsDark.map((s) => s.icon),
   ...EXPLORE_ACTIONS.map((c) => c.image),
+  ...HOME_GLASS_CHIPS.map((c) => c.icon3d),
   ...Object.values(HEADING_ACCENTS),
   ...HERO_CARDS.map((c) => c.image),
   INVITES_EMPTY_ICON,
+  PICK_SPORT_GLASS_BG,
 ]).catch(() => {});
 
 const resolveInvitationLogoSource = (teamLogo) => {
@@ -234,7 +270,7 @@ const S = StyleSheet.create({
     shadowOpacity: 0.32,
     shadowRadius: 32,
     shadowOffset: { width: 0, height: 22 },
-    elevation: 24,
+    elevation: 0,
     overflow: "hidden",
   },
   heroSubtleBlob: {
@@ -267,7 +303,7 @@ const S = StyleSheet.create({
     shadowOpacity: 0.28,
     shadowRadius: 12,
     shadowOffset: { width: 0, height: 8 },
-    elevation: 7,
+    elevation: 0,
   },
   heroCtaText: { color: "#1f2937", fontFamily: FONT.bodyBold, fontSize: 15 },
   heroCtaBtn: {
@@ -281,29 +317,118 @@ const S = StyleSheet.create({
     shadowOpacity: 0.22,
     shadowRadius: 8,
     shadowOffset: { width: 0, height: 5 },
-    elevation: 5,
+    elevation: 0,
   },
   heroLottie: { position: "absolute", right: -56, bottom: -28 },
 
-  // Sport card
-  sportsSection: { paddingTop: 22, paddingBottom: 16 },
-  sportsHeadingRow: {
+  // Sport card — playground wash + crystal glass on top
+  sportsSection: { paddingTop: 18, paddingBottom: 12 },
+  sportsPopularCard: {
+    borderRadius: 28,
+    overflow: "hidden",
+    paddingTop: 18,
+    paddingBottom: 16,
+    backgroundColor: "#1a3a1a",
+  },
+  sportsPopularCardDark: {
+    backgroundColor: "#122012",
+  },
+  sportsPlayground: {
+    ...StyleSheet.absoluteFillObject,
+  },
+  sportsPlaygroundImage: {
+    ...StyleSheet.absoluteFillObject,
+    width: "100%",
+    height: "100%",
+  },
+  sportsPopularHeader: {
     flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    paddingHorizontal: 18,
+    marginBottom: 14,
+    zIndex: 2,
+  },
+  sportsPopularContent: {
+    zIndex: 2,
+  },
+  sportsPopularTitleBlock: {
+    alignSelf: "flex-start",
+    flexShrink: 1,
+    paddingRight: 8,
+  },
+  scoreboardRow: {
+    flexDirection: "row",
+    flexWrap: "nowrap",
     alignItems: "center",
-    marginBottom: 18,
-    gap: 12,
   },
-  sportsHeadingLine: {
-    flex: 1,
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: "#94A3B8",
+  scoreboardTile: {
+    width: 20,
+    height: 28,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#111111",
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: "#2A2A2E",
+    marginLeft: -StyleSheet.hairlineWidth,
+    overflow: "hidden",
   },
-  sportsHeadingText: {
-    fontSize: 12,
+  scoreboardTileFirst: {
+    marginLeft: 0,
+    borderTopLeftRadius: 4,
+    borderBottomLeftRadius: 4,
+  },
+  scoreboardTileLast: {
+    borderTopRightRadius: 4,
+    borderBottomRightRadius: 4,
+  },
+  scoreboardTileSpace: {
+    width: 12,
+    backgroundColor: "#111111",
+  },
+  scoreboardTileDark: {
+    backgroundColor: "#0A0A0A",
+    borderColor: "#3F3F46",
+  },
+  scoreboardFlipStage: {
+    width: "100%",
+    height: 28,
+    overflow: "hidden",
+  },
+  scoreboardReel: {
+    width: "100%",
+  },
+  scoreboardReelItem: {
+    height: 28,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  scoreboardLetter: {
     fontFamily: FONT.heading,
-    letterSpacing: 1.4,
-    color: "#64748B",
-    textTransform: "uppercase",
+    fontSize: 14,
+    color: "#F5F5F7",
+    letterSpacing: 0,
+    lineHeight: 16,
+    includeFontPadding: false,
+    textAlign: "center",
+  },
+  scoreboardLetterAccent: {
+    color: LIME,
+  },
+  sportsPopularShowAll: {
+    fontSize: 14,
+    fontFamily: FONT.bodySemi,
+    color: "#7C6CF0",
+    paddingTop: 4,
+  },
+  sportsPopularShowAllDark: {
+    color: "#A78BFA",
+  },
+  sportsPopularRow: {
+    paddingHorizontal: 14,
+    gap: 16,
+    paddingRight: 22,
+    alignItems: "flex-start",
   },
   sectionHeading: {
     marginBottom: 14,
@@ -374,50 +499,48 @@ const S = StyleSheet.create({
     width: 48,
   },
   sportCardAnim: {},
-  sportCardTouch: { alignItems: "center" },
+  sportCardTouch: { alignItems: "center", width: 108 },
   sportColumn: { gap: 8 },
-  sportCard: {
+  sportSquircle: {
     width: 108,
-    height: 144,
-    borderRadius: 16,
-    backgroundColor: "#FFFFFF",
+    height: 108,
+    borderRadius: 26,
     overflow: "hidden",
-    borderWidth: 1,
-    borderColor: "#E8E8EA",
+    backgroundColor: "#E8ECF1",
   },
-  sportNameBar: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    zIndex: 2,
-    paddingTop: 10,
-    paddingBottom: 8,
-    paddingHorizontal: 6,
-    alignItems: "center",
-    justifyContent: "center",
+  sportSquircleDark: {
+    backgroundColor: "#2A2A2E",
+  },
+  sportSquircleGlassBorder: {
+    ...StyleSheet.absoluteFillObject,
+    borderRadius: 26,
+    borderWidth: 2,
+    borderColor: "rgba(255,255,255,0.55)",
+  },
+  sportSquircleGlassBorderDark: {
+    borderColor: "rgba(255,255,255,0.4)",
   },
   sportCardLabel: {
-    fontSize: 12,
-    color: "#111827",
-    fontFamily: FONT.bodyBold,
+    marginTop: 10,
+    fontSize: 14,
+    color: "#1B2B4A",
+    fontFamily: FONT.heading,
     textAlign: "center",
-    letterSpacing: 0.2,
+    letterSpacing: 0.3,
+    width: "100%",
   },
   sportIconImage: {
     width: "100%",
-    height: "100%",
-  },
-  sportImageWrap: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: "#FFFFFF",
-  },
-  sportImageBlend: {
+    // Taller than the frame + bottom-anchored so top is cropped, bottom stays full
+    height: "118%",
     position: "absolute",
-    top: 0,
     left: 0,
     right: 0,
-    height: 30,
+    bottom: 0,
+  },
+  sportImageWrap: {
+    width: "100%",
+    height: "100%",
   },
 
   // Invitations section
@@ -506,7 +629,7 @@ const S = StyleSheet.create({
     shadowOpacity: 0.08,
     shadowRadius: 12,
     shadowOffset: { width: 0, height: 6 },
-    elevation: 3,
+    elevation: 0,
   },
   inviteCardRow: {
     flexDirection: "row",
@@ -522,7 +645,7 @@ const S = StyleSheet.create({
     shadowOpacity: 0.35,
     shadowRadius: 10,
     shadowOffset: { width: 0, height: 6 },
-    elevation: 5,
+    elevation: 0,
   },
   inviteLogoBox: {
     width: 48,
@@ -536,7 +659,7 @@ const S = StyleSheet.create({
     shadowOpacity: 0.16,
     shadowRadius: 10,
     shadowOffset: { width: 0, height: 6 },
-    elevation: 4,
+    elevation: 0,
   },
   inviteLogoImage: { width: "100%", height: "100%" },
   inviteTitleRow: {
@@ -580,20 +703,20 @@ const S = StyleSheet.create({
     shadowOpacity: 0.26,
     shadowRadius: 10,
     shadowOffset: { width: 0, height: 8 },
-    elevation: 6,
+    elevation: 0,
   },
   inviteActionText: { color: "#ffffff", fontFamily: FONT.bodyBold, fontSize: 12 },
 
   // Explore — Courts “PLAY YOUR GAME” card style (one scrolling row)
   featureSection: { paddingTop: 18, paddingBottom: 4 },
   exploreRow: {
-    gap: 10,
+    gap: EXPLORE_GAP,
     paddingRight: 8,
   },
   exploreSportCard: {
     width: EXPLORE_CARD,
     height: EXPLORE_CARD,
-    borderRadius: 18,
+    borderRadius: 14,
     overflow: "hidden",
     backgroundColor: "#111111",
   },
@@ -601,7 +724,487 @@ const S = StyleSheet.create({
     width: "100%",
     height: "100%",
   },
+  /** Glass border flush to all four inside edges — no inset gap */
+  exploreGlassInset: {
+    ...StyleSheet.absoluteFillObject,
+    borderRadius: 14,
+    borderWidth: 3,
+    borderColor: "rgba(255,255,255,0.48)",
+  },
+  exploreGlassInsetDark: {
+    borderColor: "rgba(255,255,255,0.36)",
+  },
+
+  // Glass category chips (Hotels / Flight style)
+  glassChipRow: {
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    paddingBottom: 8,
+    gap: 12,
+    paddingRight: 28,
+  },
+  glassChipShadow: {
+    borderRadius: 999,
+    shadowColor: "#0B1220",
+    shadowOpacity: Platform.OS === "ios" ? 0.16 : 0,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 5 },
+    elevation: 0,
+  },
+  glassChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    height: 48,
+    paddingLeft: 5,
+    paddingRight: 16,
+    borderRadius: 999,
+    overflow: "hidden",
+    gap: 9,
+  },
+  glassChipActive: {
+    backgroundColor: "rgba(17,17,17,0.94)",
+  },
+  glassChipActiveDark: {
+    backgroundColor: "rgba(245,245,247,0.96)",
+  },
+  /** Clear crystal glass — tint comes from the hero wash behind, not gray fill */
+  glassChipIdle: {
+    backgroundColor: "rgba(255,255,255,0.18)",
+  },
+  glassChipIdleDark: {
+    backgroundColor: "rgba(255,255,255,0.10)",
+  },
+  glassChipDepth: {
+    ...StyleSheet.absoluteFillObject,
+  },
+  glassChipSheen: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    height: "58%",
+  },
+  glassChipRim: {
+    ...StyleSheet.absoluteFillObject,
+    borderRadius: 999,
+    borderWidth: 1.5,
+    borderColor: "rgba(255,255,255,0.78)",
+  },
+  glassChipRimDark: {
+    borderColor: "rgba(255,255,255,0.42)",
+  },
+  glassChipRimInner: {
+    ...StyleSheet.absoluteFillObject,
+    margin: 1.5,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: "rgba(255,255,255,0.35)",
+  },
+  glassChipRimInnerDark: {
+    borderColor: "rgba(255,255,255,0.16)",
+  },
+  /** Frosted white icon well (idle) */
+  glassChipIconWrap: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+    backgroundColor: "rgba(255,255,255,0.88)",
+  },
+  glassChipIconWrapDark: {
+    backgroundColor: "rgba(255,255,255,0.22)",
+  },
+  /** Active pill — solid white well */
+  glassChipIconWrapSolid: {
+    backgroundColor: "#FFFFFF",
+  },
+  glassChipIconSheen: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    height: "55%",
+  },
+  glassChipIconRim: {
+    ...StyleSheet.absoluteFillObject,
+    borderRadius: 19,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.95)",
+  },
+  glassChipIconRimDark: {
+    borderColor: "rgba(255,255,255,0.4)",
+  },
+  glassChipIconImage: {
+    width: 28,
+    height: 28,
+    zIndex: 1,
+  },
+  glassChipLabel: {
+    fontFamily: FONT.bodySemi,
+    fontSize: 14,
+    letterSpacing: -0.2,
+  },
 });
+
+const SCOREBOARD_TILE_H = 28;
+const SCOREBOARD_ALPHA = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+/** Soft settle — ease out hard so it glides onto the letter. */
+const SCOREBOARD_EASE = Easing.bezier(0.16, 1, 0.3, 1);
+
+function randomLetter(exclude) {
+  let ch = SCOREBOARD_ALPHA[Math.floor(Math.random() * SCOREBOARD_ALPHA.length)];
+  if (exclude && SCOREBOARD_ALPHA.length > 1) {
+    while (ch === exclude) {
+      ch = SCOREBOARD_ALPHA[Math.floor(Math.random() * SCOREBOARD_ALPHA.length)];
+    }
+  }
+  return ch;
+}
+
+function buildReel(fromChar, toChar) {
+  const midCount = 4 + Math.floor(Math.random() * 3); // 4–6 intermediates
+  const reel = [fromChar];
+  let prev = fromChar;
+  for (let i = 0; i < midCount; i++) {
+    const next = randomLetter(prev);
+    reel.push(next);
+    prev = next;
+  }
+  if (reel[reel.length - 1] === toChar) {
+    reel[reel.length - 1] = randomLetter(toChar);
+  }
+  reel.push(toChar);
+  return reel;
+}
+
+/** One tile — butter-smooth reel; settled letter always stays visible (no empty/flicker). */
+function ScoreboardFlipTile({
+  char,
+  accent,
+  isDark,
+  isFirst,
+  isLast,
+  isSpace,
+  flipToken = 0,
+}) {
+  const [display, setDisplay] = useState(char);
+  const [reel, setReel] = useState(null); // null = resting on `display`
+  const offset = useRef(new Animated.Value(0)).current;
+  const animRef = useRef(null);
+  const busyRef = useRef(false);
+  const displayRef = useRef(char);
+  const targetRef = useRef(char);
+  targetRef.current = char;
+
+  useEffect(() => {
+    if (isSpace || !flipToken) return undefined;
+    // Don't interrupt an in-flight reel — that was causing empty tiles / flicker.
+    if (busyRef.current) return undefined;
+
+    const from = displayRef.current || targetRef.current;
+    const to = targetRef.current;
+    const nextReel = buildReel(from, to);
+    const distance = (nextReel.length - 1) * SCOREBOARD_TILE_H;
+    const duration = 560 + (nextReel.length - 1) * 75;
+
+    busyRef.current = true;
+    offset.setValue(0);
+    setReel(nextReel);
+
+    const handle = requestAnimationFrame(() => {
+      const anim = Animated.timing(offset, {
+        toValue: -distance,
+        duration,
+        easing: SCOREBOARD_EASE,
+        useNativeDriver: true,
+      });
+      animRef.current = anim;
+      anim.start(({ finished }) => {
+        // Reset offset FIRST so the letter never sits off-screen for a frame.
+        offset.setValue(0);
+        displayRef.current = to;
+        setDisplay(to);
+        setReel(null);
+        busyRef.current = false;
+        if (!finished) {
+          displayRef.current = targetRef.current;
+          setDisplay(targetRef.current);
+        }
+      });
+    });
+
+    return () => {
+      cancelAnimationFrame(handle);
+      // Only soft-cancel if this effect is torn down mid-flight.
+      if (busyRef.current) {
+        animRef.current?.stop?.();
+        offset.setValue(0);
+        displayRef.current = targetRef.current;
+        setDisplay(targetRef.current);
+        setReel(null);
+        busyRef.current = false;
+      }
+    };
+  }, [flipToken, isSpace, offset]);
+
+  if (isSpace) {
+    return (
+      <View
+        style={[
+          S.scoreboardTile,
+          S.scoreboardTileSpace,
+          isDark && S.scoreboardTileDark,
+          isFirst && S.scoreboardTileFirst,
+          isLast && S.scoreboardTileLast,
+        ]}
+      />
+    );
+  }
+
+  const letterStyle = [S.scoreboardLetter, accent && S.scoreboardLetterAccent];
+  const tileStyle = [
+    S.scoreboardTile,
+    isDark && S.scoreboardTileDark,
+    isFirst && S.scoreboardTileFirst,
+    isLast && S.scoreboardTileLast,
+  ];
+
+  return (
+    <View style={tileStyle}>
+      <View style={S.scoreboardFlipStage}>
+        {reel ? (
+          <Animated.View
+            style={[S.scoreboardReel, { transform: [{ translateY: offset }] }]}
+          >
+            {reel.map((ch, i) => (
+              <View key={`r-${i}`} style={S.scoreboardReelItem}>
+                <Text style={letterStyle}>{ch}</Text>
+              </View>
+            ))}
+          </Animated.View>
+        ) : (
+          <View style={S.scoreboardReelItem}>
+            <Text style={letterStyle}>{display}</Text>
+          </View>
+        )}
+      </View>
+    </View>
+  );
+}
+
+/** Scoreboard heading — random tiles periodically flip like a live board. */
+function ScoreboardHeading({ text = "PICK A SPORT", isDark = false }) {
+  const chars = useMemo(() => String(text).toUpperCase().split(""), [text]);
+  const sportStart = chars.join("").lastIndexOf("SPORT");
+  const letterIndexes = useMemo(
+    () => chars.map((c, i) => (c === " " ? -1 : i)).filter((i) => i >= 0),
+    [chars],
+  );
+  const [flipTokens, setFlipTokens] = useState(() => chars.map(() => 0));
+  const focusedRef = useRef(true);
+
+  useFocusEffect(
+    useCallback(() => {
+      focusedRef.current = true;
+      return () => {
+        focusedRef.current = false;
+      };
+    }, []),
+  );
+
+  useEffect(() => {
+    if (!letterIndexes.length) return undefined;
+    let lastPicks = [];
+    const tick = () => {
+      if (!focusedRef.current) return;
+      const picks = new Set();
+      let guard = 0;
+      while (picks.size < 1 && letterIndexes.length && guard < 20) {
+        guard += 1;
+        const idx =
+          letterIndexes[Math.floor(Math.random() * letterIndexes.length)];
+        if (lastPicks.includes(idx) && letterIndexes.length > 2) continue;
+        picks.add(idx);
+      }
+      lastPicks = [...picks];
+      setFlipTokens((prev) => {
+        const next = [...prev];
+        picks.forEach((i) => {
+          next[i] = (next[i] || 0) + 1;
+        });
+        return next;
+      });
+    };
+    const kickoff = setTimeout(tick, 1800);
+    const id = setInterval(tick, 4800);
+    return () => {
+      clearTimeout(kickoff);
+      clearInterval(id);
+    };
+  }, [letterIndexes]);
+
+  return (
+    <View
+      style={S.scoreboardRow}
+      accessibilityRole="header"
+      accessibilityLabel={text}
+    >
+      {chars.map((ch, i) => (
+        <ScoreboardFlipTile
+          key={`sb-${i}`}
+          char={ch}
+          isSpace={ch === " "}
+          accent={sportStart >= 0 && i >= sportStart && i < sportStart + 5}
+          isDark={isDark}
+          isFirst={i === 0}
+          isLast={i === chars.length - 1}
+          flipToken={flipTokens[i]}
+        />
+      ))}
+    </View>
+  );
+}
+
+function GlassSportChip({ chip, active, isDark, onPress }) {
+  const labelColor = active
+    ? isDark
+      ? "#111111"
+      : "#FFFFFF"
+    : isDark
+      ? "#FFFFFF"
+      : "#111827";
+
+  return (
+    <View style={S.glassChipShadow}>
+      <TouchableOpacity
+        onPress={onPress}
+        activeOpacity={0.85}
+        accessibilityRole="button"
+        accessibilityState={{ selected: active }}
+        accessibilityLabel={chip.label}
+        style={[
+          S.glassChip,
+          active
+            ? [S.glassChipActive, isDark && S.glassChipActiveDark]
+            : [S.glassChipIdle, isDark && S.glassChipIdleDark],
+        ]}
+      >
+        {!active ? (
+          <>
+            {/* Real frost on iOS only — Android stays clear translucent (no BlurView lag) */}
+            {Platform.OS === "ios" ? (
+              <BlurView
+                pointerEvents="none"
+                intensity={42}
+                tint="default"
+                style={StyleSheet.absoluteFillObject}
+              />
+            ) : null}
+            <LinearGradient
+              pointerEvents="none"
+              colors={
+                isDark
+                  ? [
+                      "rgba(255,255,255,0.16)",
+                      "rgba(255,255,255,0.05)",
+                      "rgba(255,255,255,0.02)",
+                    ]
+                  : [
+                      "rgba(255,255,255,0.42)",
+                      "rgba(255,255,255,0.12)",
+                      "rgba(255,255,255,0.04)",
+                    ]
+              }
+              locations={[0, 0.55, 1]}
+              style={S.glassChipDepth}
+            />
+            <LinearGradient
+              pointerEvents="none"
+              colors={[
+                "rgba(255,255,255,0.72)",
+                "rgba(255,255,255,0.18)",
+                "rgba(255,255,255,0)",
+              ]}
+              locations={[0, 0.45, 1]}
+              style={S.glassChipSheen}
+            />
+            <View
+              pointerEvents="none"
+              style={[S.glassChipRim, isDark && S.glassChipRimDark]}
+            />
+            <View
+              pointerEvents="none"
+              style={[S.glassChipRimInner, isDark && S.glassChipRimInnerDark]}
+            />
+          </>
+        ) : (
+          <>
+            <LinearGradient
+              pointerEvents="none"
+              colors={
+                isDark
+                  ? ["rgba(255,255,255,0.4)", "rgba(255,255,255,0)"]
+                  : ["rgba(255,255,255,0.2)", "rgba(255,255,255,0)"]
+              }
+              style={S.glassChipSheen}
+            />
+            <View
+              pointerEvents="none"
+              style={[
+                S.glassChipRim,
+                {
+                  borderColor: isDark
+                    ? "rgba(0,0,0,0.08)"
+                    : "rgba(255,255,255,0.2)",
+                },
+              ]}
+            />
+          </>
+        )}
+        <View
+          style={[
+            S.glassChipIconWrap,
+            !active && isDark && S.glassChipIconWrapDark,
+            active && S.glassChipIconWrapSolid,
+          ]}
+        >
+          {!active ? (
+            <>
+              <LinearGradient
+                pointerEvents="none"
+                colors={[
+                  "rgba(255,255,255,0.65)",
+                  "rgba(255,255,255,0.15)",
+                  "rgba(255,255,255,0)",
+                ]}
+                locations={[0, 0.5, 1]}
+                style={S.glassChipIconSheen}
+              />
+              <View
+                pointerEvents="none"
+                style={[
+                  S.glassChipIconRim,
+                  isDark && S.glassChipIconRimDark,
+                ]}
+              />
+            </>
+          ) : null}
+          <ExpoImage
+            source={chip.icon3d}
+            style={S.glassChipIconImage}
+            contentFit="contain"
+            cachePolicy="memory-disk"
+            recyclingKey={`home-chip-${chip.key}`}
+            transition={0}
+          />
+        </View>
+        <Text style={[S.glassChipLabel, { color: labelColor }]}>{chip.label}</Text>
+      </TouchableOpacity>
+    </View>
+  );
+}
 
 /**
  * Home section title — left stack + optional right action (same rhythm as Invitations).
@@ -648,7 +1251,7 @@ function HomeSectionHeading({
 }
 
 // ─── Invitations skeleton ────────────────────────────────────────────────────
-function InvitationsSkeleton() {
+function InvitationsSkeleton({ isDark = false }) {
   const pulse = useRef(new Animated.Value(0.4)).current;
   useEffect(() => {
     Animated.loop(
@@ -665,7 +1268,7 @@ function InvitationsSkeleton() {
           key={i}
           style={{
             opacity: pulse,
-            backgroundColor: "#E5E7EB",
+            backgroundColor: isDark ? "#27272A" : "#E5E7EB",
             borderRadius: 10,
             height: 110,
           }}
@@ -683,15 +1286,19 @@ const FLATLIST_PERF = {
   windowSize: 5,
 };
 
+/** Survives remounts so revisiting Home never flashes the full-screen Loading gate. */
+let homeScreenWarmed = false;
+
 // ─── Component ───────────────────────────────────────────────────────────────
 const Index = () => {
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !homeScreenWarmed);
   const [acceptingId, setAcceptingId] = useState(null);
   const router = useRouter();
   const { isSignedIn } = useBackendAuth();
   const { isDark } = useAppearance();
   const T = isDark ? HOME_THEME.dark : HOME_THEME.light;
-  const sportColumns = buildSportColumns(isDark ? sportsDark : sportsLight);
+  // Always use light sport art — dark variants look washed out on the glass playground.
+  const sportsForTheme = sportsLight;
   const { invitations, isLoading: invitationsLoading, fetchInvitations } = useInvitations();
   const upcomingRefreshRef = useRef(null);
   const handleUpcomingReady = useCallback(({ refresh }) => {
@@ -702,12 +1309,16 @@ const Index = () => {
     await upcomingRefreshRef.current?.();
   });
 
-
-  const fadeAnim = useRef(new Animated.Value(0)).current;
-  const slideAnim = useRef(new Animated.Value(30)).current;
-  const scaleAnim = useRef(new Animated.Value(0.95)).current;
+  const alreadyWarm = homeScreenWarmed;
+  const fadeAnim = useRef(new Animated.Value(alreadyWarm ? 1 : 0)).current;
+  const slideAnim = useRef(new Animated.Value(alreadyWarm ? 0 : 30)).current;
+  const scaleAnim = useRef(new Animated.Value(alreadyWarm ? 1 : 0.95)).current;
 
   useEffect(() => {
+    if (homeScreenWarmed) {
+      setLoading(false);
+      return;
+    }
     Animated.parallel([
       Animated.timing(fadeAnim, {
         toValue: 1,
@@ -727,7 +1338,10 @@ const Index = () => {
         tension: 40,
         useNativeDriver: true,
       }),
-    ]).start(() => setLoading(false));
+    ]).start(() => {
+      homeScreenWarmed = true;
+      setLoading(false);
+    });
   }, []);
 
   useFocusEffect(
@@ -736,52 +1350,77 @@ const Index = () => {
     }, [isSignedIn, fetchInvitations]),
   );
 
-  const invitationCards = invitations
-    .filter((inv) =>
-      // Skip invitations where the team was deleted, player removed, or invitation is invalid
-      !inv.teamDeleted &&
-      !inv.isRemoved &&
-      !inv.isRevoked &&
-      !inv.isExpired &&
-      inv.isActive !== false &&
-      (inv.canAccept || inv.isAccepted)
-    )
-    .sort((left, right) => getInvitationSortTimestamp(right) - getInvitationSortTimestamp(left))
-    .slice(0, 3)
-    .map((inv) => ({
-      id: inv.invitationId,
-      team: inv.teamName || "Team Invitation",
-      teamLogo: inv.teamLogo || inv.teamlogo || "",
-      coachName: formatCoachName(inv.inviterName),
-      sport: inv.sport || "",
-      members: inv.season || "",
-      icon:
-        inv.sport === "Football"
-          ? "football"
-          : inv.sport === "Basketball"
-            ? "basketball"
-            : inv.sport === "Cricket"
-              ? "tennisball"
-              : "people",
-      color:
-        inv.sport === "Football"
-          ? "#010911"
-          : inv.sport === "Basketball"
-            ? "#010911"
-            : "#010911",
-      isAccepted: inv.isAccepted,
-      teamId: inv.teamId,
-      invitationId: inv.invitationId,
-      invitationToken: inv.token || inv.invitationToken,
-      email: inv.email,
-      season: inv.season,
-      location: inv.location,
-      playerRole: inv.playerRole,
-      playerName: inv.playerName,
-      playerPosition: inv.playerPosition,
-      playerJerseyNumber: inv.playerJerseyNumber,
-      expiresAt: inv.expiresAt,
-    }));
+  // Coming back from a pill page → glide the pill row back to the start
+  const chipScrollRef = useRef(null);
+  const chipScrollX = useRef(0);
+  const chipLeftHome = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (chipLeftHome.current && chipScrollX.current > 4) {
+        const t = setTimeout(() => {
+          chipScrollRef.current?.scrollTo({ x: 0, y: 0, animated: true });
+        }, 120);
+        chipLeftHome.current = false;
+        return () => {
+          clearTimeout(t);
+          chipLeftHome.current = true;
+        };
+      }
+      chipLeftHome.current = false;
+      return () => {
+        chipLeftHome.current = true;
+      };
+    }, []),
+  );
+
+  const invitationCards = useMemo(
+    () =>
+      invitations
+        .filter(
+          (inv) =>
+            !inv.teamDeleted &&
+            !inv.isRemoved &&
+            !inv.isRevoked &&
+            !inv.isExpired &&
+            inv.isActive !== false &&
+            (inv.canAccept || inv.isAccepted),
+        )
+        .sort(
+          (left, right) =>
+            getInvitationSortTimestamp(right) - getInvitationSortTimestamp(left),
+        )
+        .slice(0, 3)
+        .map((inv) => ({
+          id: inv.invitationId,
+          team: inv.teamName || "Team Invitation",
+          teamLogo: inv.teamLogo || inv.teamlogo || "",
+          coachName: formatCoachName(inv.inviterName),
+          sport: inv.sport || "",
+          members: inv.season || "",
+          icon:
+            inv.sport === "Football"
+              ? "football"
+              : inv.sport === "Basketball"
+                ? "basketball"
+                : inv.sport === "Cricket"
+                  ? "tennisball"
+                  : "people",
+          color: "#010911",
+          isAccepted: inv.isAccepted,
+          teamId: inv.teamId,
+          invitationId: inv.invitationId,
+          invitationToken: inv.token || inv.invitationToken,
+          email: inv.email,
+          season: inv.season,
+          location: inv.location,
+          playerRole: inv.playerRole,
+          playerName: inv.playerName,
+          playerPosition: inv.playerPosition,
+          playerJerseyNumber: inv.playerJerseyNumber,
+          expiresAt: inv.expiresAt,
+        })),
+    [invitations],
+  );
 
   const handleViewInvitation = async (item) => {
     if (acceptingId) return;
@@ -820,12 +1459,18 @@ const Index = () => {
   };
 
   const goToCreateTeam = useCallback(() => {
-    router.push("/(tabs)/CreateTeam");
+    router.push({
+      pathname: "/(tabs)/CreateTeam",
+      params: { backTo: BACK_TO_HOME },
+    });
   }, [router]);
 
   const openCreateTeamWithSport = useCallback(
     (sportName) => {
-      router.push({ pathname: "/(tabs)/CreateTeam", params: { sport: sportName } });
+      router.push({
+        pathname: "/(tabs)/CreateTeam",
+        params: { sport: sportName, backTo: BACK_TO_HOME },
+      });
     },
     [router],
   );
@@ -835,80 +1480,48 @@ const Index = () => {
     transform: [{ translateY: slideAnim }, { scale: scaleAnim }],
   };
 
+  const sportDisplayName = useCallback((name) => {
+    if (name === "IceHockey") return "Ice Hockey";
+    return name;
+  }, []);
+
   const renderSportCard = useCallback(
     ({ item }) => (
-      <Animated.View style={animStyle}>
-        <TouchableOpacity
-          style={S.sportCardTouch}
-          accessibilityLabel={`${item.name} sport`}
-          accessibilityRole="button"
-          accessibilityHint={`Create a ${item.name} team`}
-          activeOpacity={0.85}
-          onPress={() => openCreateTeamWithSport(item.name)}
-        >
+      <TouchableOpacity
+        style={S.sportCardTouch}
+        accessibilityLabel={`${item.name} sport`}
+        accessibilityRole="button"
+        accessibilityHint={`Create a ${item.name} team`}
+        activeOpacity={0.85}
+        onPress={() => openCreateTeamWithSport(item.name)}
+      >
+          <View style={[S.sportSquircle, isDark && S.sportSquircleDark]}>
+          <ExpoImage
+            source={item.icon}
+            style={S.sportIconImage}
+            contentFit="cover"
+            contentPosition="bottom"
+            cachePolicy="memory-disk"
+            recyclingKey={`pick-${item.name}-${isDark ? "d" : "l"}`}
+            transition={0}
+          />
           <View
+            pointerEvents="none"
             style={[
-              S.sportCard,
-              {
-                backgroundColor: isDark ? "#000000" : "#FFFFFF",
-                borderColor: isDark ? "#2A2A2E" : "#E8E8EA",
-              },
+              S.sportSquircleGlassBorder,
+              isDark && S.sportSquircleGlassBorderDark,
             ]}
-          >
-            <View
-              style={[
-                S.sportImageWrap,
-                { backgroundColor: isDark ? "#000000" : "#FFFFFF" },
-              ]}
-            >
-              <ExpoImage
-                source={item.icon}
-                style={S.sportIconImage}
-                contentFit="cover"
-                contentPosition="center"
-                cachePolicy="memory-disk"
-                recyclingKey={`pick-${item.name}-${isDark ? "d" : "l"}`}
-                transition={0}
-              />
-            </View>
-            {/* Name sits on a bar matching the image header color so it blends seamless */}
-            <View
-              style={[
-                S.sportNameBar,
-                { backgroundColor: isDark ? "#000000" : "#FFFFFF" },
-              ]}
-              pointerEvents="none"
-            >
-              <Text
-                style={[
-                  S.sportCardLabel,
-                  isDark && { color: "#F5F5F7" },
-                ]}
-                numberOfLines={1}
-              >
-                {item.name === "IceHockey"
-                  ? "Ice Hockey"
-                  : item.name === "Table Tennis"
-                    ? "Table Tennis"
-                    : item.name}
-              </Text>
-            </View>
-          </View>
-        </TouchableOpacity>
-      </Animated.View>
+          />
+        </View>
+        <Text
+          style={[S.sportCardLabel, isDark && { color: "#F5F5F7" }]}
+          numberOfLines={1}
+        >
+          {sportDisplayName(item.name)}
+        </Text>
+      </TouchableOpacity>
     ),
-    [fadeAnim, slideAnim, scaleAnim, openCreateTeamWithSport, isDark],
-  );
-
-  const renderSportColumn = useCallback(
-    ({ item }) => (
-      <View style={S.sportColumn}>
-        {item.map((sport) => (
-          <View key={sport.name}>{renderSportCard({ item: sport })}</View>
-        ))}
-      </View>
-    ),
-    [renderSportCard],
+    [openCreateTeamWithSport, isDark, sportDisplayName],
   );
 
   const INVITE_CARD_BG = ["#27C6E4", "#C4E4A5", "#C7BAD4"];
@@ -1007,15 +1620,15 @@ const Index = () => {
   if (loading) return <Loading />;
 
   return (
-    <SafeAreaView style={[S.safe, { backgroundColor: "transparent" }]} edges={[]}>
+    <SafeAreaView style={[S.safe, { backgroundColor: T.bg }]} edges={[]}>
       <StatusBar
         translucent
         barStyle={isDark ? "light-content" : "dark-content"}
         backgroundColor="transparent"
       />
       <Animated.ScrollView
-        style={[S.scroll, { backgroundColor: "transparent" }]}
-        contentContainerStyle={[S.scrollContent, { backgroundColor: "transparent" }]}
+        style={[S.scroll, { backgroundColor: T.bg }]}
+        contentContainerStyle={[S.scrollContent, { backgroundColor: T.bg }]}
         showsVerticalScrollIndicator={false}
         scrollEventThrottle={16}
         refreshControl={
@@ -1030,6 +1643,33 @@ const Index = () => {
         <View style={{ position: "relative", backgroundColor: "transparent" }}>
           <HomeHeroTopGradient accents={HERO_ACCENTS} isDark={isDark} />
           <HomeScrollingHeader />
+
+          <ScrollView
+            ref={chipScrollRef}
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={S.glassChipRow}
+            scrollEventThrottle={32}
+            onScroll={(e) => {
+              chipScrollX.current = e.nativeEvent.contentOffset.x;
+            }}
+          >
+            {HOME_GLASS_CHIPS.map((chip) => (
+              <GlassSportChip
+                key={chip.key}
+                chip={chip}
+                active={chip.key === "courts"}
+                isDark={isDark}
+                onPress={() => {
+                  router.push({
+                    pathname: chip.pathname,
+                    params: { backTo: BACK_TO_HOME },
+                  });
+                }}
+              />
+            ))}
+          </ScrollView>
+
           {/* Hero sits on the accent wash — no opaque page bg behind it */}
           <View style={S.heroWrap}>
             <HomeHeroCardStack
@@ -1043,7 +1683,7 @@ const Index = () => {
           </View>
 
           <View style={S.upperSections}>
-          {/* Explore */}
+          {/* Explore — temporarily hidden; keep for restore
           <View className="mb-3" style={S.featureSection}>
             <HomeSectionHeading
               label="Explore"
@@ -1081,43 +1721,56 @@ const Index = () => {
                     recyclingKey={`explore-play-${action.key}`}
                     transition={0}
                   />
+                  <View
+                    pointerEvents="none"
+                    style={[S.exploreGlassInset, isDark && S.exploreGlassInsetDark]}
+                  />
                 </TouchableOpacity>
               ))}
             </ScrollView>
           </View>
+          */}
 
-   
-
-
-          {/* Featured Games */}
+          {/* Pick a Sport — playground wash + frosted glass */}
           <View style={S.sportsSection}>
-            <HomeSectionHeading
-              label="Pick a Sport"
-              subtitle="Start a team in your game"
-              underline={HEADING_ACCENTS.sportUnderline}
-              underlineWidth={72}
-              titleColor={T.text}
-              subtitleColor={T.textMuted}
-            />
+            <View style={[S.sportsPopularCard, isDark && S.sportsPopularCardDark]}>
+              {/* Pre-baked glassmorphism playground (no runtime BlurView) */}
+              <View pointerEvents="none" style={S.sportsPlayground}>
+                <ExpoImage
+                  source={PICK_SPORT_GLASS_BG}
+                  style={S.sportsPlaygroundImage}
+                  contentFit="cover"
+                  contentPosition="center"
+                  cachePolicy="memory-disk"
+                  recyclingKey="pick-sport-glass-bg"
+                  transition={0}
+                />
+              </View>
 
-            <View style={S.sportsFadeWrapper}>
-              <FlatList
-                data={sportColumns}
-                keyExtractor={(item) => item.map((sport) => sport.name).join("-")}
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={{
-                  gap: 8,
-                  paddingHorizontal: 2,
-                  paddingRight: 32,
-                }}
-                initialNumToRender={7}
-                renderItem={renderSportColumn}
-                accessibilityLabel="Featured games"
-                {...FLATLIST_PERF}
-              />
+              <View style={S.sportsPopularHeader}>
+                <View style={S.sportsPopularTitleBlock}>
+                  <ScoreboardHeading text="Pick a Sport" isDark={isDark} />
+                </View>
+              </View>
+
+              <View style={S.sportsPopularContent}>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  style={{ backgroundColor: "rgba(0,0,0,0)" }}
+                  contentContainerStyle={S.sportsPopularRow}
+                  accessibilityLabel="Pick a sport"
+                >
+                  {sportsForTheme.map((item) => (
+                    <View key={item.name}>{renderSportCard({ item })}</View>
+                  ))}
+                </ScrollView>
+              </View>
             </View>
           </View>
+
+          <HomePopularCourtsSection isDark={isDark} />
+          <HomeGameDayPromo isDark={isDark} />
           </View>
 
           <View style={[S.container, { backgroundColor: T.bg }]}>
@@ -1161,7 +1814,7 @@ const Index = () => {
             </View>
 
             {invitationsLoading ? (
-              <InvitationsSkeleton />
+              <InvitationsSkeleton isDark={isDark} />
             ) : invitationCards.length > 0 ? (
               <View style={{ gap: 12 }}>
                 {invitationCards.map((item, index) => (
@@ -1205,6 +1858,7 @@ const Index = () => {
               </View>
             )}
           </View>
+          <HomeFooterArt />
           </View>
         </View>
       </Animated.ScrollView>

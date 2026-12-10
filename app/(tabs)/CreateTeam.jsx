@@ -20,7 +20,11 @@ import {
 import { useTeams } from "@/hooks/useTeams";
 import GooglePlacesInput from "@/components/GooglePlacesInput";
 import { getTeamByIdAPI } from "@/services/TeamApi";
-import { goBackTo } from "@/lib/navigationBack";
+import {
+  BACK_TO_HOME,
+  getBackToParam,
+  resolveBackTarget,
+} from "@/lib/navigationBack";
 import { CREATE_TEAM_SPORT_ICONS } from "@/constants/sports";
 import { useAppearance } from "@/context/AppearanceContext";
 import { getAppTheme } from "@/constants/appearanceTheme";
@@ -132,10 +136,17 @@ const CreateTeam = () => {
   const editModeParam = Array.isArray(params.mode) ? params.mode[0] : params.mode;
   const editTeamIdParam = Array.isArray(params.teamId) ? params.teamId[0] : params.teamId;
   const isEditMode = editModeParam === "edit" && !!editTeamIdParam;
+  const backTo = getBackToParam(params);
   const { createTeam, updateTeam } = useTeams();
   
   const { isDark } = useAppearance();
   const T = getAppTheme(isDark);
+
+  /** CreateTeam is a tab — stack pop won't leave it; navigate back to the source page. */
+  const handleCancel = useCallback(() => {
+    const destination = resolveBackTarget(backTo, BACK_TO_HOME);
+    router.navigate(destination);
+  }, [backTo, router]);
 
   const [step, setStep] = useState(0);
   const [sport, setSport] = useState("");
@@ -686,7 +697,7 @@ const CreateTeam = () => {
                 <Ionicons name="arrow-back" size={24} color={T.text} />
               </TouchableOpacity>
             ) : (
-              <TouchableOpacity onPress={() => goBackTo(router)} className="p-1">
+              <TouchableOpacity onPress={handleCancel} className="p-1" accessibilityLabel="Cancel">
                 <Ionicons name="close" size={24} color={T.text} />
               </TouchableOpacity>
             )}

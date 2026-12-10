@@ -24,6 +24,10 @@ export const fonts = {
   /** Condensed display face for live scoreboards (broadcast / stadium feel). */
   scoreDisplay: "BebasNeue_400Regular",
 
+  // Instrument Serif — editorial / italic accent
+  serif: "InstrumentSerif_400Regular",
+  serifItalic: "InstrumentSerif_400Regular_Italic",
+
   // Oswald — Events home display headings
   oswald: "Oswald_400Regular",
   oswaldMedium: "Oswald_500Medium",

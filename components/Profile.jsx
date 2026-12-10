@@ -761,7 +761,33 @@ const Profile = () => {
           onLayout={scrollToNotificationsIfNeeded}
         >
           {/* Profile header — matches Strava-style: avatar + name/email, then Following/Followers */}
-          <View style={{ marginTop: 24 }}>
+          <View style={{ marginTop: 24, position: "relative" }}>
+            <TouchableOpacity
+              onPress={openEditModal}
+              activeOpacity={0.8}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              accessibilityRole="button"
+              accessibilityLabel="Edit your profile"
+              style={{
+                position: "absolute",
+                top: -4,
+                right: 0,
+                zIndex: 5,
+                height: 36,
+                paddingHorizontal: 12,
+                borderRadius: 18,
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 6,
+                backgroundColor: isDark ? "rgba(255,255,255,0.10)" : "rgba(17,24,39,0.06)",
+                borderWidth: 1,
+                borderColor: isDark ? "rgba(255,255,255,0.16)" : "rgba(17,24,39,0.08)",
+              }}
+            >
+              <Feather name="edit-2" size={15} color={T.text} />
+              <Text style={{ color: T.text, fontSize: 13, fontWeight: "600" }}>Edit</Text>
+            </TouchableOpacity>
             <View style={{ flexDirection: "row", alignItems: "center" }}>
               <View style={{ width: 88, height: 88 }}>
                 {profileImage ? (
@@ -815,7 +841,7 @@ const Profile = () => {
                 </TouchableOpacity>
               </View>
 
-              <View style={{ flex: 1, marginLeft: 16, justifyContent: "center" }}>
+              <View style={{ flex: 1, marginLeft: 16, marginRight: 72, justifyContent: "center" }}>
                 <Text
                   style={sideHeading(T.text, 24)}
                   numberOfLines={1}
@@ -908,16 +934,6 @@ const Profile = () => {
               </View>
             </View>
 
-            <TouchableOpacity
-              onPress={openEditModal}
-              style={{ marginTop: 12, paddingVertical: 2, alignSelf: "flex-start" }}
-            >
-              <Text
-                style={{ color: T.textDim, textDecorationLine: "underline", fontSize: 13 }}
-              >
-                Edit your profile
-              </Text>
-            </TouchableOpacity>
           </View>
 
 

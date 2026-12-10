@@ -19,6 +19,10 @@ import {
 } from "@expo-google-fonts/plus-jakarta-sans";
 import { BebasNeue_400Regular } from "@expo-google-fonts/bebas-neue";
 import {
+  InstrumentSerif_400Regular,
+  InstrumentSerif_400Regular_Italic,
+} from "@expo-google-fonts/instrument-serif";
+import {
   Oswald_400Regular,
   Oswald_500Medium,
   Oswald_600SemiBold,
@@ -26,13 +30,17 @@ import {
 } from "@expo-google-fonts/oswald";
 import { configureTypography } from "@/lib/configureTypography";
 import {
-  Slot,
+  Stack,
   useGlobalSearchParams,
   usePathname,
   useRouter,
   useSegments,
 } from "expo-router";
+import { enableFreeze } from "react-native-screens";
 import { Provider } from "react-redux";
+
+/** Freeze inactive screens so Home (blur/hero/scoreboard) stops work once pushed away. */
+enableFreeze(true);
 import { PersistGate } from "redux-persist/integration/react";
 import { useEffect, useMemo, useState } from "react";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
@@ -228,7 +236,31 @@ function AuthGate() {
     return <Loading />;
   }
 
-  return <Slot />;
+  /**
+   * Native stack push — default slide is GPU-composited and cheap.
+   * Avoid fade_from_bottom + transparent scenes: they keep Home (BlurViews /
+   * hero / scoreboard) painting under the incoming screen and feel stuck/laggy.
+   */
+  return (
+    <Stack
+      screenOptions={{
+        headerShown: false,
+        animation: "slide_from_right",
+        // When history is empty, goBackTo falls back to replace — use ← not →
+        animationTypeForReplace: "pop",
+        gestureEnabled: true,
+        fullScreenGestureEnabled: true,
+        freezeOnBlur: true,
+      }}
+    >
+      <Stack.Screen name="(auth)" options={{ animation: "fade" }} />
+      <Stack.Screen name="(tabs)" />
+      <Stack.Screen name="courts" />
+      <Stack.Screen name="events/index" />
+      <Stack.Screen name="tournament/index" />
+      <Stack.Screen name="tricount" />
+    </Stack>
+  );
 }
 
 function RootLayout() {
@@ -244,6 +276,8 @@ function RootLayout() {
     PlusJakartaSans_700Bold,
     PlusJakartaSans_800ExtraBold,
     BebasNeue_400Regular,
+    InstrumentSerif_400Regular,
+    InstrumentSerif_400Regular_Italic,
     Oswald_400Regular,
     Oswald_500Medium,
     Oswald_600SemiBold,
