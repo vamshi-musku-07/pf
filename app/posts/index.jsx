@@ -15,6 +15,7 @@ import {
   Pressable,
   Platform,
   StyleSheet,
+  AppState,
 } from "react-native";
 import { Image } from "expo-image";
 import { useVideoPlayer, VideoView } from "expo-video";
@@ -24,6 +25,24 @@ import { Ionicons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import * as ImagePicker from "expo-image-picker";
 import { ensurePhotoLibraryAccess } from "@/lib/photoLibraryAccess";
+import {
+  COURT_GAME_STATUS,
+  filterVisibleCourtGamePosts,
+  getCourtGamePostStatus,
+  isCourtGamePostClosed,
+  isCourtGamePostExpired,
+  isCourtGamePostHidden,
+  msUntilNextCourtGameExpiry,
+  parseCourtGamePostContent,
+  stripCourtGameMetaLines,
+} from "@/lib/courtGamePostFormat";
+import { isPostGoneError } from "@/lib/courtBookingPostStore";
+import { sendCourtQueryNotificationAPI } from "@/services/PlayerApi";
+import { buildJoinRequestComment } from "@/lib/courtGameJoinRequests";
+import {
+  CourtGameJoinSheet,
+  CourtGameQueryModal,
+} from "@/components/posts/CourtGameJoinSheet";
 import { useBackendAuth } from "@/context/BackendAuthContext";
 import { showToast } from "@/context/ToastContext";
 import { goBackTo, BACK_TO_HOME } from "@/lib/navigationBack";
@@ -31,6 +50,8 @@ import { recordStreakActivity } from "@/lib/streakStore";
 import { pingStreakAPI } from "@/services/StreakApi";
 import {
   listCommunityPostsAPI,
+  getCommunityPostAPI,
+  createCommunityCommentAPI,
   toggleCommunityPostLikeAPI,
   deleteCommunityPostAPI,
   updateCommunityPostAPI,
@@ -63,6 +84,8 @@ function Text({ style, ...props }) {
   return <RNText {...props} style={[style, { fontFamily: family }]} />;
 }
 
+/** setTimeout overflows past ~24.8 days; re-check at least hourly. */
+const MAX_EXPIRY_WAIT_MS = 60 * 60 * 1000;
 const MAX_MEDIA = 12;
 const EDIT_PREVIEW = 72;
 const KUDOS_AVATAR = 22;
@@ -522,6 +545,9 @@ function FeedTabBar({ activeTab, onChange }) {
 function FeedPostCard({
   item,
   isOwn,
+  hasRequested,
+  onJoinGame,
+  onSendQuery,
   onPressAuthor,
   onToggleKudos,
   onDelete,
@@ -543,6 +569,7 @@ function FeedPostCard({
   }, [item.media, item.imageUrl]);
 
   const caption = String(item.content || "").trim();
+  const courtGame = useMemo(() => parseCourtGamePostContent(caption), [caption]);
   const collapsed = useMemo(
     () => collapseCaptionForPreview(caption, { maxChars: 160 }),
     [caption],
@@ -560,7 +587,7 @@ function FeedPostCard({
   const onShare = async () => {
     try {
       await Share.share({
-        message: caption || "Check out this post on PlayFlash",
+        message: stripCourtGameMetaLines(caption) || "Check out this post on PlayFlash",
       });
     } catch {
       // user cancelled
@@ -730,7 +757,146 @@ function FeedPostCard({
       </View>
 
       {/* Title + body */}
-      {caption ? (
+      {courtGame ? (
+        <View style={{ paddingHorizontal: 16, marginTop: 14 }}>
+          <View
+            style={{
+              borderRadius: 14,
+              borderWidth: 1,
+              borderColor: BORDER,
+              backgroundColor: INPUT_BG,
+              padding: 14,
+              gap: 10,
+            }}
+          >
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1 }}>
+                <View
+                  style={{
+                    width: 32,
+                    height: 32,
+                    borderRadius: 10,
+                    backgroundColor: "rgba(0,182,101,0.14)",
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  <Ionicons name="tennisball" size={17} color="#00B665" />
+                </View>
+                <Text style={{ color: TEXT, fontSize: 16, fontWeight: "800", flex: 1 }} numberOfLines={1}>
+                  {courtGame.sport}
+                </Text>
+              </View>
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 5,
+                  backgroundColor: "#00B665",
+                  paddingHorizontal: 10,
+                  paddingVertical: 5,
+                  borderRadius: 999,
+                }}
+              >
+                <Ionicons name="people" size={13} color="#FFFFFF" />
+                <Text style={{ color: "#FFFFFF", fontSize: 11, fontWeight: "800" }}>
+                  {courtGame.playersGoing}/{courtGame.totalPlayers} GOING
+                </Text>
+              </View>
+            </View>
+
+            {courtGame.venue ? (
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <Ionicons name="location-outline" size={16} color="#00B665" />
+                <Text style={{ color: TEXT, fontSize: 14, fontWeight: "600", flex: 1 }}>
+                  {courtGame.venue}
+                </Text>
+              </View>
+            ) : null}
+
+            {courtGame.when ? (
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <Ionicons name="calendar-outline" size={16} color={MUTED} />
+                <Text style={{ color: MUTED, fontSize: 13, fontWeight: "600", flex: 1 }}>
+                  {courtGame.when}
+                </Text>
+              </View>
+            ) : null}
+
+            {courtGame.location ? (
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <Ionicons name="navigate-outline" size={15} color={MUTED} />
+                <Text style={{ color: MUTED, fontSize: 12, fontWeight: "500", flex: 1 }}>
+                  {courtGame.location}
+                </Text>
+              </View>
+            ) : null}
+
+            {courtGame.description ? (
+              <View style={{ borderTopWidth: 1, borderTopColor: BORDER, paddingTop: 10 }}>
+                <Text style={{ color: TEXT, fontSize: 14, lineHeight: 20 }}>
+                  {courtGame.description}
+                </Text>
+              </View>
+            ) : null}
+
+            {!isOwn ? (
+              <View style={{ flexDirection: "row", gap: 10, marginTop: 4 }}>
+                <TouchableOpacity
+                  onPress={() => onSendQuery?.(item, courtGame)}
+                  activeOpacity={0.85}
+                  style={{
+                    flex: 1,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 6,
+                    paddingVertical: 11,
+                    borderRadius: 11,
+                    borderWidth: 1,
+                    borderColor: BORDER,
+                    backgroundColor: POST_BG,
+                  }}
+                >
+                  <Ionicons name="help-circle-outline" size={16} color={TEXT} />
+                  <Text style={{ color: TEXT, fontSize: 13, fontWeight: "700" }}>Send Query</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  disabled={hasRequested}
+                  onPress={() => onJoinGame?.(item, courtGame)}
+                  activeOpacity={0.85}
+                  style={{
+                    flex: 1,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 6,
+                    paddingVertical: 11,
+                    borderRadius: 11,
+                    backgroundColor: hasRequested ? "rgba(0,182,101,0.16)" : "#00B665",
+                  }}
+                >
+                  <Ionicons
+                    name={hasRequested ? "checkmark-circle" : "person-add-outline"}
+                    size={15}
+                    color={hasRequested ? "#00B665" : "#FFFFFF"}
+                  />
+                  <Text
+                    style={{
+                      color: hasRequested ? "#00B665" : "#FFFFFF",
+                      fontSize: 13,
+                      fontWeight: "800",
+                    }}
+                  >
+                    {hasRequested ? "Request Sent" : "Join Game"}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            ) : null}
+          </View>
+        </View>
+      ) : caption ? (
         <View style={{ paddingHorizontal: 16, marginTop: 14 }}>
           <PostRichText
             content={shownCaption}
@@ -887,6 +1053,184 @@ export default function PostsScreen() {
   const [feedTab, setFeedTab] = useState("discover");
   const [menuOpenId, setMenuOpenId] = useState(null);
   const [optionsPost, setOptionsPost] = useState(null);
+  const [joinTarget, setJoinTarget] = useState(null);
+  const [queryTarget, setQueryTarget] = useState(null);
+  const [gameActionBusy, setGameActionBusy] = useState(false);
+  const [requestedPostIds, setRequestedPostIds] = useState(() => new Set());
+  const [clockNow, setClockNow] = useState(() => Date.now());
+
+  const visiblePosts = useMemo(
+    () => filterVisibleCourtGamePosts(posts, clockNow),
+    [posts, clockNow],
+  );
+
+  useEffect(() => {
+    const wait = msUntilNextCourtGameExpiry(posts, Date.now());
+    if (wait == null) return undefined;
+    const timer = setTimeout(
+      () => setClockNow(Date.now()),
+      Math.min(wait + 250, MAX_EXPIRY_WAIT_MS),
+    );
+    return () => clearTimeout(timer);
+  }, [posts, clockNow]);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active") setClockNow(Date.now());
+    });
+    return () => sub.remove();
+  }, []);
+
+  useEffect(() => {
+    if (joinTarget?.post && isCourtGamePostHidden(joinTarget.post, clockNow)) {
+      setJoinTarget(null);
+    }
+    if (queryTarget?.post && isCourtGamePostHidden(queryTarget.post, clockNow)) {
+      setQueryTarget(null);
+    }
+  }, [clockNow, joinTarget, queryTarget]);
+
+  const rejectIfGameEnded = useCallback((post) => {
+    const now = Date.now();
+    if (!isCourtGamePostExpired(post, now)) return false;
+    setJoinTarget(null);
+    setQueryTarget(null);
+    setClockNow(now);
+    Alert.alert("Game has ended", "This slot is over, so the game is no longer open.");
+    return true;
+  }, []);
+
+  /** freshPost: latest server copy when the host closed it (kept so it reappears if reopened). */
+  const handleGamePostGone = useCallback((postId, freshPost = null) => {
+    const id = String(postId || "");
+    setJoinTarget(null);
+    setQueryTarget(null);
+    if (id) {
+      setPosts((prev) =>
+        freshPost
+          ? prev.map((p) => (String(p._id) === id ? { ...p, content: freshPost.content } : p))
+          : prev.filter((p) => String(p._id) !== id),
+      );
+    }
+    if (getCourtGamePostStatus(freshPost?.content) === COURT_GAME_STATUS.PRIVATE) {
+      Alert.alert("Game is private", "The host made this game private, so it's no longer open to join.");
+    } else {
+      Alert.alert("Team is full", "The host marked this team as full, so it's no longer accepting players.");
+    }
+  }, []);
+
+  const verifyGameStillOpen = useCallback(
+    async (post) => {
+      if (rejectIfGameEnded(post)) return false;
+      const postId = String(post?._id || "");
+      if (!postId) return false;
+      try {
+        const res = await getCommunityPostAPI(postId);
+        const found = res?.data || res;
+        if (!found || !found._id) {
+          handleGamePostGone(postId);
+          return false;
+        }
+        if (isCourtGamePostClosed(found)) {
+          handleGamePostGone(postId, found);
+          return false;
+        }
+        if (rejectIfGameEnded(found)) return false;
+        return true;
+      } catch (err) {
+        if (isPostGoneError(err)) {
+          handleGamePostGone(postId);
+          return false;
+        }
+        // Network or transient error — let the user proceed rather than falsely saying team is full
+        return true;
+      }
+    },
+    [rejectIfGameEnded, handleGamePostGone],
+  );
+
+  const handleSubmitJoinRequest = useCallback(
+    async (skillLevel) => {
+      if (!joinTarget?.post?._id || gameActionBusy) return;
+      if (rejectIfGameEnded(joinTarget.post)) return;
+      const { post, courtGame } = joinTarget;
+      const postId = String(post._id);
+      setGameActionBusy(true);
+      try {
+        if (!(await verifyGameStillOpen(post))) return;
+        const myName =
+          backendUser?.name || backendUser?.username || backendUser?.email?.split("@")[0] || "Player";
+        const myAvatar =
+          backendUser?.profileImage || backendUser?.profilePicture || backendUser?.avatar || "";
+        await createCommunityCommentAPI(postId, {
+          content: buildJoinRequestComment(courtGame.sport, skillLevel),
+          authorName: myName,
+          authorAvatar: myAvatar,
+        });
+        setRequestedPostIds((prev) => {
+          const next = new Set(prev);
+          next.add(postId);
+          return next;
+        });
+        setPosts((prev) =>
+          prev.map((p) =>
+            String(p._id) === postId ? { ...p, commentCount: (p.commentCount || 0) + 1 } : p,
+          ),
+        );
+        setJoinTarget(null);
+        showToast("Join request sent! The host has been notified.", "success");
+      } catch (err) {
+        if (isPostGoneError(err)) {
+          handleGamePostGone(postId);
+        } else {
+          Alert.alert("Could not send request", err?.message || "Please try again.");
+        }
+      } finally {
+        setGameActionBusy(false);
+      }
+    },
+    [joinTarget, gameActionBusy, backendUser, rejectIfGameEnded, handleGamePostGone, verifyGameStillOpen],
+  );
+
+  const handleSubmitGameQuery = useCallback(
+    async (question) => {
+      if (!queryTarget?.post?._id || !question || gameActionBusy) return;
+      if (rejectIfGameEnded(queryTarget.post)) return;
+      const { post } = queryTarget;
+      const postId = String(post._id);
+      setGameActionBusy(true);
+      try {
+        if (!(await verifyGameStillOpen(post))) return;
+        const myName =
+          backendUser?.name || backendUser?.username || backendUser?.email?.split("@")[0] || "Player";
+        const myAvatar =
+          backendUser?.profileImage || backendUser?.profilePicture || backendUser?.avatar || "";
+        const hostUserId = String(post.authorId || post.userId || "");
+        if (!hostUserId) {
+          Alert.alert("Could not send query", "Host information is missing for this post.");
+          return;
+        }
+        await sendCourtQueryNotificationAPI({
+          hostUserId,
+          postId,
+          question,
+          sport: queryTarget?.game?.sport || "court",
+          senderName: myName,
+        });
+        setQueryTarget(null);
+        showToast("Query sent! The host has been notified.", "success");
+      } catch (err) {
+        if (isPostGoneError(err)) {
+          handleGamePostGone(postId);
+        } else {
+          Alert.alert("Could not send query", err?.message || "Please try again.");
+        }
+      } finally {
+        setGameActionBusy(false);
+      }
+    },
+    [queryTarget, gameActionBusy, backendUser, rejectIfGameEnded, handleGamePostGone, verifyGameStillOpen],
+  );
   const [followingMap, setFollowingMap] = useState({});
   const [followBusy, setFollowBusy] = useState(false);
   const [hideBusy, setHideBusy] = useState(false);
@@ -942,6 +1286,9 @@ export default function PostsScreen() {
       items = [...items].sort(
         (a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0),
       );
+      const loadedAt = Date.now();
+      items = filterVisibleCourtGamePosts(items, loadedAt);
+      setClockNow(loadedAt);
 
       const authorIds = [
         ...new Set(items.map((p) => String(p.authorId || "")).filter(Boolean)),
@@ -1524,7 +1871,7 @@ export default function PostsScreen() {
             <FeedSkeleton />
           ) : (
         <FlatList
-          data={posts}
+          data={visiblePosts}
           keyExtractor={(item) => String(item._id)}
           removeClippedSubviews={false}
           windowSize={5}
@@ -1583,6 +1930,13 @@ export default function PostsScreen() {
             <FeedPostCard
               item={item}
               isOwn={Boolean(myId && authorId === myId)}
+              hasRequested={requestedPostIds.has(String(item._id))}
+              onJoinGame={async (post, courtGame) => {
+                if (await verifyGameStillOpen(post)) setJoinTarget({ post, courtGame });
+              }}
+              onSendQuery={async (post, courtGame) => {
+                if (await verifyGameStillOpen(post)) setQueryTarget({ post, courtGame });
+              }}
               onPressAuthor={(post) => {
                 const id = String(post?.authorId || "");
                 if (!id) return;
@@ -1843,6 +2197,22 @@ export default function PostsScreen() {
         onClose={closeOptions}
         onToggleFollow={onToggleFollowFromSheet}
         onHideWithReason={onHideWithReason}
+      />
+
+      <CourtGameJoinSheet
+        visible={Boolean(joinTarget)}
+        sport={joinTarget?.courtGame?.sport || "Game"}
+        sending={gameActionBusy}
+        onClose={() => !gameActionBusy && setJoinTarget(null)}
+        onSubmit={handleSubmitJoinRequest}
+      />
+
+      <CourtGameQueryModal
+        visible={Boolean(queryTarget)}
+        sport={queryTarget?.courtGame?.sport || "Game"}
+        sending={gameActionBusy}
+        onClose={() => !gameActionBusy && setQueryTarget(null)}
+        onSubmit={handleSubmitGameQuery}
       />
     </View>
   );

@@ -28,7 +28,10 @@ import {
   Oswald_600SemiBold,
   Oswald_700Bold,
 } from "@expo-google-fonts/oswald";
+import { DancingScript_700Bold } from "@expo-google-fonts/dancing-script";
 import { configureTypography } from "@/lib/configureTypography";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { onboardingKeyForUser } from "@/app/onboarding-setup";
 import {
   Stack,
   useGlobalSearchParams,
@@ -181,7 +184,7 @@ function usePersistorReady(persistor) {
 }
 
 function AuthGate() {
-  const { isLoaded, isSignedIn } = useBackendAuth();
+  const { isLoaded, isSignedIn, backendUser } = useBackendAuth();
   const router = useRouter();
   const segments = useSegments();
   const pathname = usePathname();
@@ -191,6 +194,9 @@ function AuthGate() {
     () => parseRedirectParam(redirectParam),
     [redirectParam],
   );
+  const currentUserId = String(
+    backendUser?._id || backendUser?.id || backendUser?.userId || "",
+  );
 
   useEffect(() => {
     if (!isLoaded) return;
@@ -198,20 +204,40 @@ function AuthGate() {
     SplashScreen.hideAsync().catch(() => {});
 
     const inAuthGroup = segments[0] === "(auth)";
+    const inOnboarding = segments[0] === "onboarding-setup";
     const isPublicRoute =
       segments[0] === "team-join" ||
       segments[0] === "data-protection" ||
       segments[0] === "terms-of-use";
     if (isSignedIn && inAuthGroup) {
-      if (redirectTarget?.pathname) {
-        router.replace({
-          pathname: redirectTarget.pathname,
-          params: redirectTarget.params,
+      let alive = true;
+      AsyncStorage.getItem(onboardingKeyForUser(currentUserId))
+        .then((done) => {
+          if (!alive) return;
+          if (done !== "1") {
+            router.replace({
+              pathname: "/onboarding-setup",
+              params: redirectParam ? { redirect: redirectParam } : undefined,
+            });
+            return;
+          }
+          if (redirectTarget?.pathname) {
+            router.replace({
+              pathname: redirectTarget.pathname,
+              params: redirectTarget.params,
+            });
+          } else {
+            router.replace("/(tabs)");
+          }
+        })
+        .catch(() => {
+          if (!alive) return;
+          router.replace("/(tabs)");
         });
-      } else {
-        router.replace("/(tabs)");
-      }
-    } else if (!isSignedIn && !inAuthGroup && !isPublicRoute) {
+      return () => {
+        alive = false;
+      };
+    } else if (!isSignedIn && !inAuthGroup && !inOnboarding && !isPublicRoute) {
       const redirect = buildRedirectParam(pathname, globalSearchParams);
       if (redirect) {
         router.replace({
@@ -223,10 +249,12 @@ function AuthGate() {
       }
     }
   }, [
+    currentUserId,
     globalSearchParams,
     isLoaded,
     isSignedIn,
     pathname,
+    redirectParam,
     redirectTarget,
     router,
     segments,
@@ -282,6 +310,7 @@ function RootLayout() {
     Oswald_500Medium,
     Oswald_600SemiBold,
     Oswald_700Bold,
+    DancingScript_700Bold,
   });
   const [fontTimedOut, setFontTimedOut] = useState(false);
   const persistReady = usePersistorReady(persistor);

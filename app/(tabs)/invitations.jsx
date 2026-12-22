@@ -23,7 +23,7 @@ import { useMyTournaments } from "@/hooks/useMyTournaments";
 import TournamentInviteSheet from "@/components/tournament/TournamentInviteSheet";
 import { useBackendAuth } from "@/context/BackendAuthContext";
 import { useRefresh } from "@/hooks/useRefresh";
-import { openTeamInvitation } from "@/lib/openTeamInvitation";
+import { invitationParamsFromRecord, openTeamInvitation } from "@/lib/openTeamInvitation";
 import { resolveTournamentSportIcon } from "@/lib/tournamentSportIcon";
 import { logoRequireMap } from "@/app/team/tabs/helpers";
 import { useAppearance } from "@/context/AppearanceContext";
@@ -399,6 +399,17 @@ const MobileInvitations = () => {
   const handleViewInvitation = async (invitation) => {
     if (isInactive(invitation)) return;
     if (acceptingId) return;
+
+    if (!invitation.isAccepted) {
+      router.push({
+        pathname: "/invitation-rsvp",
+        params: {
+          ...invitationParamsFromRecord(invitation),
+          backTo: "/(tabs)/invitations",
+        },
+      });
+      return;
+    }
 
     setAcceptingId(invitation.invitationId);
     try {

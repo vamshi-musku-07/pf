@@ -3,6 +3,27 @@ import { getTeamsAPI, getTeamByIdAPI } from "@/services/TeamApi";
 import { getSchedulesByTeamAPI } from "@/services/ScheduleApi";
 import { getGamesByTeamAPI } from "@/services/GameApi";
 import { getJoinedEventsAPI } from "@/services/EventApi";
+import {
+  listCommunityCommentsAPI,
+  listCommunityPostsAPI,
+} from "@/services/CommunityPostApi";
+import { useBackendAuth } from "@/context/BackendAuthContext";
+import {
+  getCourtGamePostEndMs,
+  isCourtGamePostExpired,
+  parseCourtGamePostContent,
+} from "@/lib/courtGamePostFormat";
+import {
+  extractJoinRequests,
+} from "@/lib/courtGameJoinRequests";
+import { fetchMyPlayBookings, playImageUrl } from "@/components/courts/courtsApi";
+import {
+  playMoment,
+  playShowOver,
+  playSlotPhase,
+  playTicketPaidRupees,
+} from "@/components/courts/playTicketTime";
+import { getAccessToken } from "@/lib/tokenStorage";
 import { loadTeamsList, loadTeamDetail } from "@/lib/teamCache";
 import {
   readUpcomingCache,
@@ -31,7 +52,7 @@ import {
   teamHasLinkedOpponent,
 } from "@/lib/homeUpcomingGames";
 
-const DISPLAY_LIMIT = 3;
+const DISPLAY_LIMIT = 4;
 const SCAN_TEAM_LIMIT = 6;
 const CONCURRENCY = 3;
 const CANDIDATE_TARGET = 4;
@@ -98,6 +119,7 @@ function filterCardsForActiveTeams(cards, activeTeamIds) {
   return cards.filter(
     (card) =>
       card?.kind === "joinedEvent" ||
+      card?.kind === "courtBooking" ||
       (activeTeamIds?.size && activeTeamIds.has(String(card.teamId))),
   );
 }
@@ -347,27 +369,180 @@ async function fetchJoinedEventCards() {
     );
 }
 
-function mergeUpcomingCards(teamCards, eventCards) {
-  const merged = [...teamCards, ...eventCards].sort(
-    (a, b) =>
-      new Date(a.startTime).getTime() - new Date(b.startTime).getTime(),
-  );
-  const selected = merged.slice(0, DISPLAY_LIMIT);
+const CLOSED_BOOKING_STATUSES = ["cancelled", "expired", "failed"];
 
-  // A busy game schedule should not completely hide events the user joined.
-  if (
-    eventCards.length > 0 &&
-    selected.length === DISPLAY_LIMIT &&
-    !selected.some((card) => card.kind === "joinedEvent")
-  ) {
-    selected[selected.length - 1] = eventCards[0];
-    selected.sort(
+function slotClock(min) {
+  const total = Number(min || 0);
+  const hour = Math.floor(total / 60) % 24;
+  const minute = total % 60;
+  const suffix = hour >= 12 ? "PM" : "AM";
+  return `${hour % 12 || 12}:${String(minute).padStart(2, "0")} ${suffix}`;
+}
+
+function slotDurationLabel(startMin, endMin) {
+  const mins = Number(endMin) - Number(startMin);
+  if (!Number.isFinite(mins) || mins <= 0) return "";
+  const hours = Math.floor(mins / 60);
+  const rest = mins % 60;
+  if (!hours) return `${rest} min`;
+  return rest ? `${hours} hr ${rest} min` : `${hours} hr${hours > 1 ? "s" : ""}`;
+}
+
+function toCourtBookingCard(booking) {
+  const startMs = playMoment(booking, booking.startMin, { field: "start" });
+  if (!startMs) return null;
+  const startIso = new Date(startMs).toISOString();
+  const id = booking.id || booking.publicId;
+  if (!id) return null;
+
+  const paid = playTicketPaidRupees(booking);
+  const phase = playSlotPhase(booking);
+  const statusLabel =
+    booking.status === "checked_in"
+      ? "Checked in"
+      : phase === "active"
+        ? "Live now"
+        : "Confirmed";
+
+  return {
+    kind: "courtBooking",
+    id: `court-${id}`,
+    bookingId: id,
+    title: String(booking.venueName || "Court booking").trim(),
+    courtName: String(booking.courtName || "Court").trim(),
+    sport: String(booking.sport || "").trim(),
+    cover: playImageUrl(booking.cover, "card") || null,
+    eventLabel: booking.sport ? `${booking.sport} court` : "Court booking",
+    timeLabel: `${slotClock(booking.startMin)} – ${slotClock(booking.endMin)}`,
+    durationLabel: slotDurationLabel(booking.startMin, booking.endMin),
+    dateLabel: formatUpcomingDate(startIso),
+    dateLongLabel: formatUpcomingDateLong(startIso),
+    place: [booking.area, booking.city].filter(Boolean).join(", "),
+    startTime: startIso,
+    ticketCode: booking.ticket?.code || "",
+    amountLabel: paid > 0 ? `₹${paid.toLocaleString("en-IN")}` : "",
+    statusLabel,
+    booking,
+  };
+}
+
+export async function fetchCourtBookingCards() {
+  const token = await getAccessToken();
+  if (!token) return [];
+  const data = await fetchMyPlayBookings(token);
+  const bookings = Array.isArray(data?.bookings) ? data.bookings : [];
+  return bookings
+    .filter(
+      (booking) =>
+        booking?.ticket &&
+        !CLOSED_BOOKING_STATUSES.includes(booking.status) &&
+        !playShowOver(booking),
+    )
+    .map(toCourtBookingCard)
+    .filter(Boolean)
+    .sort(
       (a, b) =>
         new Date(a.startTime).getTime() - new Date(b.startTime).getTime(),
     );
+}
+
+function durationFromTimeRange(timeRange) {
+  const m = String(timeRange || "").match(
+    /(\d{1,2}):(\d{2})\s*([AP]M)\s*[-–]\s*(\d{1,2}):(\d{2})\s*([AP]M)/i,
+  );
+  if (!m) return "—";
+  const toMin = (h, min, ap) =>
+    ((Number(h) % 12) + (ap.toUpperCase() === "PM" ? 12 : 0)) * 60 + Number(min);
+  const start = toMin(m[1], m[2], m[3]);
+  let end = toMin(m[4], m[5], m[6]);
+  if (end <= start) end += 24 * 60;
+  return slotDurationLabel(start, end);
+}
+
+async function fetchJoinedCourtGameCards(myId) {
+  if (!myId) return [];
+  let posts = [];
+  try {
+    const res = await listCommunityPostsAPI({ page: 1, limit: 30, feed: "discover" });
+    posts = Array.isArray(res?.data) ? res.data : [];
+  } catch {
+    return [];
   }
 
-  return selected;
+  const now = Date.now();
+  const candidates = posts.filter((p) => {
+    if (!p?._id || String(p.authorId || "") === myId) return false;
+    if (!parseCourtGamePostContent(p.content)) return false;
+    return !isCourtGamePostExpired(p, now);
+  });
+
+  if (!candidates.length) return [];
+
+  const matched = await mapPool(candidates, CONCURRENCY, async (post) => {
+    try {
+      const res = await listCommunityCommentsAPI(String(post._id));
+      const comments = res?.data?.comments || res?.comments || [];
+      const hostId = String(post.authorId || "");
+      const mine = extractJoinRequests(comments, { hostId }).find(
+        (r) => r.authorId === myId,
+      );
+      if (!mine || mine.decision !== "accepted" || mine.retired || mine.hostRetired) return null;
+
+      const game = parseCourtGamePostContent(post.content);
+      const [venueName, courtName] = String(game.venue || "").split(" · ");
+      const [dateDisplay, timeRange] = String(game.when || "").split(" · ");
+      const endMs = getCourtGamePostEndMs(post);
+      const sortIso = endMs ? new Date(endMs).toISOString() : new Date().toISOString();
+
+      return {
+        kind: "courtBooking",
+        isJoinedCourtGame: true,
+        id: `joined-court-${post._id}`,
+        postId: String(post._id),
+        bookingRef: game.bookingRef || "",
+        title: (venueName || "Court game").trim(),
+        courtName: (courtName || "Court").trim(),
+        sport: game.sport || "",
+        cover: null,
+        eventLabel: game.sport ? `${game.sport} court` : "Court game",
+        timeLabel: (timeRange || "TBD").trim(),
+        durationLabel: durationFromTimeRange(timeRange),
+        dateLabel: (dateDisplay || "").trim(),
+        dateLongLabel: (dateDisplay || "Upcoming").trim(),
+        place: game.location || "",
+        startTime: sortIso,
+        ticketCode: "",
+        amountLabel: "",
+        statusLabel: "Joined",
+        hostName: String(post.authorName || "Host").trim(),
+      };
+    } catch {
+      return null;
+    }
+  });
+
+  return matched.filter(Boolean).sort(byStartTime);
+}
+
+const byStartTime = (a, b) =>
+  new Date(a.startTime).getTime() - new Date(b.startTime).getTime();
+
+// A busy game schedule should not completely hide bookings or events the user
+// has, so the earliest card of every kind is always kept.
+function mergeUpcomingCards(...groups) {
+  const selected = [];
+  for (const group of groups) {
+    if (group.length && selected.length < DISPLAY_LIMIT) selected.push(group[0]);
+  }
+  const rest = groups
+    .flat()
+    .filter((card) => !selected.includes(card))
+    .sort(byStartTime);
+  for (const card of rest) {
+    if (selected.length >= DISPLAY_LIMIT) break;
+    selected.push(card);
+  }
+  return selected.sort(byStartTime);
 }
 
 function collectFromSchedules(schedules, team, teamId, raw, seenScheduleKeys) {
@@ -497,27 +672,30 @@ async function fetchUpcomingCards(prefetched) {
   return filterCardsForActiveTeams(cards, activeTeamIds);
 }
 
-async function runRefresh(prefetched) {
-  const [teamsResult, eventsResult] = await Promise.allSettled([
+async function runRefresh(prefetched, myId) {
+  const results = await Promise.allSettled([
     fetchUpcomingCards(prefetched),
+    fetchCourtBookingCards(),
+    fetchJoinedCourtGameCards(myId),
     fetchJoinedEventCards(),
   ]);
 
-  if (teamsResult.status === "rejected" && eventsResult.status === "rejected") {
-    throw teamsResult.reason || eventsResult.reason;
+  if (results.every((result) => result.status === "rejected")) {
+    throw results[0].reason;
   }
 
-  const teamCards =
-    teamsResult.status === "fulfilled" ? teamsResult.value : [];
-  const eventCards =
-    eventsResult.status === "fulfilled" ? eventsResult.value : [];
+  const [teamCards, courtCards, joinedCourtCards, eventCards] = results.map((result) =>
+    result.status === "fulfilled" ? result.value : [],
+  );
 
-  return mergeUpcomingCards(teamCards, eventCards);
+  return mergeUpcomingCards(courtCards, joinedCourtCards, eventCards, teamCards);
 }
 
 export { clearUpcomingCache };
 
 export function useHomeUpcomingGames() {
+  const { backendUser } = useBackendAuth();
+  const myId = String(backendUser?._id || backendUser?.id || backendUser?.userId || "");
   const [upcoming, setUpcoming] = useState(() => readMemoryUpcomingCache() || []);
   const [loading, setLoading] = useState(() => !readMemoryUpcomingCache());
   const [refreshing, setRefreshing] = useState(false);
@@ -602,7 +780,7 @@ export function useHomeUpcomingGames() {
       return;
     }
 
-    inflightRefresh = runRefresh(prefetched)
+    inflightRefresh = runRefresh(prefetched, myId)
       .then(async (cards) => {
         await writeUpcomingCache(cards);
         return cards;
@@ -630,7 +808,7 @@ export function useHomeUpcomingGames() {
         setRefreshing(false);
       }
     }
-  }, []);
+  }, [myId]);
 
   return { upcoming, loading, refreshing, error, refresh };
 }

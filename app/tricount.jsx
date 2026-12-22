@@ -4728,16 +4728,20 @@ export default function TricountPage() {
   useEffect(() => {
     if (!groupIdParam || !isSignedIn) return;
 
+    // Deep link (e.g. from a notification) opens the group exactly once. Without this guard the
+    // effect re-ran whenever `groups` refreshed after tapping Back, re-selecting the group and
+    // trapping the user on the group screen.
+    if (handledGroupIdRef.current === groupIdParam) return;
+
     const openGroup = async () => {
       const fromList = groups.find((g) => String(g._id) === groupIdParam);
       if (fromList) {
-        setSelectedGroup(fromList);
         handledGroupIdRef.current = groupIdParam;
+        setSelectedGroup(fromList);
         return;
       }
 
-      if (handledGroupIdRef.current === groupIdParam && selectedGroup) return;
-
+      handledGroupIdRef.current = groupIdParam;
       try {
         const data = await getGroupByIdAPI(groupIdParam);
         const group = data.group || data.data || data;

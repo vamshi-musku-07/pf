@@ -77,6 +77,8 @@ export default function SlideToGetStarted({
   trackColor = "#9AEA62",
   labelColor = "#0B1324",
   thumbIconColor = "#0B1324",
+  trackBorderColor,
+  labelFontFamily,
 }) {
   const x = useSharedValue(0);
   const startX = useSharedValue(0);
@@ -151,11 +153,22 @@ export default function SlideToGetStarted({
   return (
     <View
       onLayout={onLayout}
-      style={[styles.track, { backgroundColor: trackColor }]}
+      style={[
+        styles.track,
+        { backgroundColor: trackColor },
+        trackBorderColor ? { borderWidth: 2, borderColor: trackBorderColor } : null,
+      ]}
       accessibilityRole="adjustable"
       accessibilityLabel={`${label}. Slide right to continue`}
     >
-      <Animated.Text style={[styles.label, { color: labelColor }, labelStyle]}>
+      <Animated.Text
+        style={[
+          styles.label,
+          { color: labelColor },
+          labelFontFamily ? { fontFamily: labelFontFamily } : null,
+          labelStyle,
+        ]}
+      >
         {label}
       </Animated.Text>
 

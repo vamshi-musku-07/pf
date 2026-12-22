@@ -33,6 +33,9 @@ export const fonts = {
   oswaldMedium: "Oswald_500Medium",
   oswaldSemiBold: "Oswald_600SemiBold",
   oswaldBold: "Oswald_700Bold",
+
+  // Dancing Script — cursive / script accent
+  script: "DancingScript_700Bold",
 };
 
 export const fontWeights = {

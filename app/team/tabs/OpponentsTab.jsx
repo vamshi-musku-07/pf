@@ -71,17 +71,31 @@ function TeamMembersAvatars({ players = [], maxDisplay = 5, isDark = false }) {
   );
 }
 
-export default function OpponentsTab({ team, teamId, onRefresh, refreshing, pullRefresh, onOpponentAdded }) {
+export default function OpponentsTab({
+  team,
+  teamId,
+  onRefresh,
+  refreshing,
+  pullRefresh,
+  onOpponentAdded,
+  onOpponentCreated,
+  autoOpenCreate = false,
+  onConsumeAutoOpenCreate,
+}) {
   const { isDark } = useAppearance();
   const T = getAppTheme(isDark);
   const [showConfetti, setShowConfetti] = useState(false);
   const [hasLiveGame, setHasLiveGame] = useState(false);
 
-  const triggerConfettiAndRedirect = () => {
+  const triggerConfettiAndRedirect = (isCreated = false) => {
     setShowConfetti(true);
     setTimeout(() => {
       setShowConfetti(false);
-      onOpponentAdded?.();
+      if (isCreated && onOpponentCreated) {
+        onOpponentCreated();
+      } else {
+        onOpponentAdded?.();
+      }
     }, 2200);
   };
 
@@ -352,6 +366,13 @@ export default function OpponentsTab({ team, teamId, onRefresh, refreshing, pull
     setCreateStep(1);
   };
 
+  useEffect(() => {
+    if (!autoOpenCreate) return;
+    openCreateSheet();
+    onConsumeAutoOpenCreate?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoOpenCreate]);
+
   const pickOpponentLogo = async () => {
     const allowed = await ensurePhotoLibraryAccess();
     if (!allowed) {
@@ -407,7 +428,7 @@ export default function OpponentsTab({ team, teamId, onRefresh, refreshing, pull
       resetCreateModal();
       loadData();
       onRefresh();
-      triggerConfettiAndRedirect();
+      triggerConfettiAndRedirect(true);
     } catch (err) {
       Alert.alert("Couldn't create opponent", err.response?.data?.message || "Please try again.");
     } finally {
@@ -840,7 +861,7 @@ export default function OpponentsTab({ team, teamId, onRefresh, refreshing, pull
           <Text style={{ color: isDark ? T.textMuted : "#9CA3AF", fontSize: 11, textAlign: "center", marginBottom: 8 }}>
             All {oppTotal} opponent{oppTotal !== 1 ? "s" : ""} loaded
           </Text>
-        ) : null}}
+        ) : null}
 
         <View className="h-10" />
       </ScrollView>

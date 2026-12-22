@@ -32,6 +32,7 @@ import { useRefresh } from "@/hooks/useRefresh";
 import { acceptInvitationAPI } from "@/services/PlayerApi";
 import { logoRequireMap } from "@/app/team/tabs/helpers";
 import HomeUpcomingGamesSection from "@/components/HomeUpcomingGamesSection";
+import HomeActivityCard from "@/components/HomeActivityCard";
 import HomeTournamentsSection from "@/components/HomeTournamentsSection";
 import HomePopularCourtsSection from "@/components/HomePopularCourtsSection";
 import HomeGameDayPromo from "@/components/HomeGameDayPromo";
@@ -203,7 +204,7 @@ Asset.loadAsync([
   ...EXPLORE_ACTIONS.map((c) => c.image),
   ...HOME_GLASS_CHIPS.map((c) => c.icon3d),
   ...Object.values(HEADING_ACCENTS),
-  ...HERO_CARDS.map((c) => c.image),
+  ...HERO_CARDS.flatMap((card) => (card.image ? [card.image] : [])),
   INVITES_EMPTY_ICON,
   PICK_SPORT_GLASS_BG,
 ]).catch(() => {});
@@ -1779,6 +1780,8 @@ const Index = () => {
             onReady={handleUpcomingReady}
             isDark={isDark}
           />
+
+          <HomeActivityCard isDark={isDark} />
 
           {/* <HomeTournamentsSection /> */}
 

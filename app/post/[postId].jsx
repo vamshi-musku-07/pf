@@ -14,6 +14,7 @@ import {
   Alert,
   Modal,
   Pressable,
+  AppState,
 } from "react-native";
 import { Image } from "expo-image";
 import { useVideoPlayer, VideoView } from "expo-video";
@@ -48,6 +49,15 @@ import { useCommunityPostTheme } from "@/lib/communityPostTheme";
 import MediaLightbox from "@/components/community/MediaLightbox";
 import PostRichText from "@/components/community/PostRichText";
 import PostTagChips from "@/components/community/PostTagChips";
+import {
+  COURT_GAME_STATUS,
+  getCourtGamePostEndMs,
+  getCourtGamePostStatus,
+  stripCourtGameMetaLines,
+} from "@/lib/courtGamePostFormat";
+
+/** setTimeout overflows past ~24.8 days; re-check at least hourly. */
+const MAX_EXPIRY_WAIT_MS = 60 * 60 * 1000;
 
 const SCREEN_W = Dimensions.get("window").width;
 const MEDIA_W = Math.round(SCREEN_W * 0.72);
@@ -439,6 +449,43 @@ export default function PostDetailScreen() {
   const [lightboxItem, setLightboxItem] = useState(null);
   const postLikeInFlight = useRef(false);
   const commentLikeInFlight = useRef(new Set());
+  const [clockNow, setClockNow] = useState(() => Date.now());
+  const gameEndMs = useMemo(() => getCourtGamePostEndMs(post), [post]);
+  const gameStatus = useMemo(() => getCourtGamePostStatus(post?.content), [post?.content]);
+  const gameEnded = gameEndMs != null && clockNow >= gameEndMs;
+  const gameUnavailable = gameEnded || gameStatus !== COURT_GAME_STATUS.OPEN;
+  const unavailableCopy = gameEnded
+    ? {
+        icon: "time-outline",
+        title: "This game has ended",
+        body: "The booked slot is over, so this game post is no longer available.",
+      }
+    : gameStatus === COURT_GAME_STATUS.PRIVATE
+      ? {
+          icon: "lock-closed-outline",
+          title: "This game is private",
+          body: "The host made this game private, so it's no longer open to join.",
+        }
+      : {
+          icon: "people-outline",
+          title: "Team is full",
+          body: "The host marked this team as full, so it's no longer accepting players.",
+        };
+  const displayContent = useMemo(() => stripCourtGameMetaLines(post?.content), [post?.content]);
+
+  useEffect(() => {
+    if (gameEndMs == null || clockNow >= gameEndMs) return undefined;
+    const wait = Math.max(0, gameEndMs - Date.now());
+    const timer = setTimeout(() => setClockNow(Date.now()), Math.min(wait + 250, MAX_EXPIRY_WAIT_MS));
+    return () => clearTimeout(timer);
+  }, [gameEndMs, clockNow]);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active") setClockNow(Date.now());
+    });
+    return () => sub.remove();
+  }, []);
 
   const myId = String(backendUser?._id || backendUser?.id || backendUser?.userId || "");
   const allowComments = post?.allowComments !== false;
@@ -516,6 +563,7 @@ export default function PostDetailScreen() {
             ),
           };
         }
+        setClockNow(Date.now());
         setPost(rawPost);
         setComments(commentsRes?.data?.comments || []);
       } catch (error) {
@@ -555,6 +603,10 @@ export default function PostDetailScreen() {
   const submitComment = async () => {
     const text = draft.trim();
     if (!text || sending || !allowComments || !postId) return;
+    if (gameStatus !== COURT_GAME_STATUS.OPEN || (gameEndMs != null && Date.now() >= gameEndMs)) {
+      setClockNow(Date.now());
+      return;
+    }
 
     const parentId = replyTo?._id ? String(replyTo._id) : null;
     const tempId = `temp_${Date.now()}`;
@@ -848,6 +900,29 @@ export default function PostDetailScreen() {
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24 }}>
           <Text style={{ color: MUTED }}>Post not found</Text>
         </View>
+      ) : gameUnavailable ? (
+        <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24 }}>
+          <Ionicons name={unavailableCopy.icon} size={44} color={MUTED} />
+          <Text style={{ marginTop: 12, color: TEXT, fontSize: 18, fontWeight: "700" }}>
+            {unavailableCopy.title}
+          </Text>
+          <Text style={{ marginTop: 6, color: MUTED, textAlign: "center", lineHeight: 20 }}>
+            {unavailableCopy.body}
+          </Text>
+          <TouchableOpacity
+            onPress={() => goBackTo(router, backTo, "/(tabs)/posts")}
+            activeOpacity={0.85}
+            style={{
+              marginTop: 18,
+              paddingHorizontal: 20,
+              paddingVertical: 10,
+              borderRadius: 999,
+              backgroundColor: GREEN,
+            }}
+          >
+            <Text style={{ color: ON_GREEN, fontWeight: "700" }}>Back to Posts</Text>
+          </TouchableOpacity>
+        </View>
       ) : (
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
           <FlatList
@@ -899,9 +974,9 @@ export default function PostDetailScreen() {
                   </View>
                 </View>
 
-                {post.content ? (
+                {displayContent ? (
                   <PostRichText
-                    content={post.content}
+                    content={displayContent}
                     style={{
                       color: TEXT,
                       fontSize: 17,
@@ -1045,7 +1120,7 @@ export default function PostDetailScreen() {
                   </TouchableOpacity>
                   <TouchableOpacity
                     onPress={() =>
-                      Share.share({ message: post.content || "Check out this post on PlayFlash" })
+                      Share.share({ message: displayContent || "Check out this post on PlayFlash" })
                     }
                     style={{ flex: 1, alignItems: "center", paddingVertical: 12 }}
                   >

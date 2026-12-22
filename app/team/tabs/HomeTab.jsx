@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Alert, RefreshControl, ScrollView, Text, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, Alert, Modal, Pressable, RefreshControl, ScrollView, Text, TextInput, TouchableOpacity, View } from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Image as ExpoImage } from "expo-image";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
@@ -14,6 +15,15 @@ import { logoRequireMap, EventIcon, formatDate, FONT } from "./helpers";
 import TeamTournamentsStrip from "./TeamTournamentsStrip";
 import { useAppearance } from "@/context/AppearanceContext";
 import { getAppTheme } from "@/constants/appearanceTheme";
+import {
+  readCourtBookingPostState,
+  updateCourtBookingPostVisibility,
+} from "@/lib/courtBookingPostStore";
+import { showToast } from "@/context/ToastContext";
+import { createCommunityPostAPI } from "@/services/CommunityPostApi";
+import { buildCourtGamePostContent } from "@/lib/courtGamePostFormat";
+import useKeyboardInset from "@/hooks/useKeyboardInset";
+import { IosSpinner } from "@/components/posts/CourtGameJoinSheet";
 
 const TABLE_TENNIS_MATCH_FORMATS = [
   { value: "best_of_3", label: "Best of 3" },
@@ -128,6 +138,7 @@ export default function HomeTab({
   games,
   isOwner,
   onTabChange,
+  onCreateCustomOpponent,
   onSetGameId,
   refreshing,
   onRefresh,
@@ -139,6 +150,114 @@ export default function HomeTab({
   const [opponentLoading, setOpponentLoading] = useState(true);
   const [tournamentEntry, setTournamentEntry] = useState(null);
   const [teamTournaments, setTeamTournaments] = useState([]);
+  const [isPrivate, setIsPrivate] = useState(true);
+  const [hasAttachedPost, setHasAttachedPost] = useState(false);
+  const [switchingVisibility, setSwitchingVisibility] = useState(false);
+  const [postModalOpen, setPostModalOpen] = useState(false);
+  const [postPlayersNeeded, setPostPlayersNeeded] = useState("2");
+  const [postNote, setPostNote] = useState("");
+  const [postingTeamReq, setPostingTeamReq] = useState(false);
+  const keyboardHeight = useKeyboardInset();
+  const attachedBookingId = String(team?.homeCourt?.bookingId || "");
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      if (attachedBookingId) {
+        const state = await readCourtBookingPostState(attachedBookingId).catch(() => null);
+        if (!alive) return;
+        if (state?.postId) {
+          setHasAttachedPost(true);
+          setIsPrivate(!!state.isPrivate);
+          return;
+        }
+        setHasAttachedPost(false);
+      }
+      if (!teamId) return;
+      const saved = await AsyncStorage.getItem(`team_privacy_v1:${teamId}`).catch(() => null);
+      if (alive && saved != null) setIsPrivate(saved !== "public");
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [attachedBookingId, teamId]);
+
+  const applyPrivacy = useCallback(
+    async (nextIsPrivate) => {
+      if (switchingVisibility) return;
+      setSwitchingVisibility(true);
+      try {
+        if (attachedBookingId && hasAttachedPost) {
+          await updateCourtBookingPostVisibility(attachedBookingId, { isPrivate: nextIsPrivate });
+        }
+        if (teamId) {
+          await AsyncStorage.setItem(`team_privacy_v1:${teamId}`, nextIsPrivate ? "private" : "public");
+        }
+        setIsPrivate(nextIsPrivate);
+        showToast(nextIsPrivate ? "Team set to Private" : "Team set to Public", "success");
+      } catch (err) {
+        Alert.alert("Could not update privacy", err?.message || "Please try again.");
+      } finally {
+        setSwitchingVisibility(false);
+      }
+    },
+    [switchingVisibility, attachedBookingId, hasAttachedPost, teamId],
+  );
+
+  const handleSelectPrivacy = useCallback(
+    (nextIsPrivate) => {
+      if (switchingVisibility || nextIsPrivate === isPrivate) return;
+      if (nextIsPrivate && hasAttachedPost) {
+        Alert.alert(
+          "Switch to Private?",
+          "Your game will be hidden from the Posts feed so other players can't join. Switch back to Public any time to show it again.",
+          [
+            { text: "Cancel", style: "cancel" },
+            { text: "Make Private", style: "destructive", onPress: () => applyPrivacy(true) },
+          ],
+        );
+        return;
+      }
+      applyPrivacy(nextIsPrivate);
+    },
+    [switchingVisibility, isPrivate, hasAttachedPost, applyPrivacy],
+  );
+
+  const handlePostTeamRequirement = useCallback(async () => {
+    const needed = parseInt(postPlayersNeeded, 10);
+    if (!Number.isFinite(needed) || needed < 1) {
+      Alert.alert("Players needed", "Please enter how many players you need (at least 1).");
+      return;
+    }
+    if (postingTeamReq) return;
+    setPostingTeamReq(true);
+    try {
+      const hc = team?.homeCourt;
+      const content = buildCourtGamePostContent({
+        sport: team?.sport || hc?.sport || "Team Game",
+        venueName: hc?.venueName || team?.teamName || "Team",
+        courtName: hc?.courtName || "",
+        playersGoing: Math.max(1, (players || []).length),
+        playersNeeded: needed,
+        area: hc?.area || team?.location || "",
+        city: hc?.city || "",
+        description: postNote.trim() || `Join ${team?.teamName || "our team"} on PlayFlash!`,
+        bookingRef: attachedBookingId,
+      });
+      await createCommunityPostAPI({
+        content,
+        sport: team?.sport || hc?.sport || "",
+        teamId: teamId || undefined,
+      });
+      setPostModalOpen(false);
+      setPostNote("");
+      showToast("Posted to the Posts feed!", "success");
+    } catch (err) {
+      Alert.alert("Could not post", err?.message || "Please try again.");
+    } finally {
+      setPostingTeamReq(false);
+    }
+  }, [postPlayersNeeded, postingTeamReq, team, players, postNote, attachedBookingId, teamId]);
   const [tournamentLoading, setTournamentLoading] = useState(false);
   const [startingGame, setStartingGame] = useState(false);
   const [currentGame, setCurrentGame] = useState(null);
@@ -147,6 +266,34 @@ export default function HomeTab({
   const [selectedHockeyFormat, setSelectedHockeyFormat] = useState(DEFAULT_HOCKEY_MATCH_FORMAT);
   const hydratedMatchFormatGameIdRef = useRef(null);
   const teamId = getEntityId(team);
+  const [teamBillsSummary, setTeamBillsSummary] = useState({ count: 0, total: 0, latestTitle: "" });
+  const [customOpponentInfoOpen, setCustomOpponentInfoOpen] = useState(false);
+  const [addOpponentInfoOpen, setAddOpponentInfoOpen] = useState(false);
+
+  useEffect(() => {
+    if (!teamId) return;
+    let alive = true;
+    AsyncStorage.getItem(`team_bills_v1:${teamId}`)
+      .then((raw) => {
+        if (!alive) return;
+        if (!raw) {
+          setTeamBillsSummary({ count: 0, total: 0, latestTitle: "" });
+          return;
+        }
+        const parsed = JSON.parse(raw);
+        const list = Array.isArray(parsed?.bills) ? parsed.bills : [];
+        const total = Math.round(list.reduce((s, b) => s + (Number(b?.amount) || 0), 0) * 100) / 100;
+        setTeamBillsSummary({
+          count: list.length,
+          total,
+          latestTitle: list[0]?.title || "",
+        });
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [teamId, refreshing]);
   const opponentId = getEntityId(opponent);
 
   const loadOpponent = useCallback(async () => {
@@ -610,8 +757,242 @@ export default function HomeTab({
         />
       }
     >
+      {/* Top row: Post Requirement on left (when Public) + Private / Public toggle on right */}
+      {isOwner ? (
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            marginBottom: 12,
+          }}
+        >
+          <TouchableOpacity
+            onPress={() => {
+              if (isPrivate) {
+                showToast("Please set your team to Public to post a requirement", "info");
+                return;
+              }
+              setPostModalOpen(true);
+            }}
+            activeOpacity={0.85}
+            accessibilityRole="button"
+            accessibilityLabel="Post team requirement"
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 8,
+              height: 40,
+              paddingLeft: 6,
+              paddingRight: 14,
+              borderRadius: 12,
+              backgroundColor: "#000000",
+              borderWidth: 1,
+              borderColor: "#1F2937",
+              shadowColor: "#000000",
+              shadowOffset: { width: 0, height: 4 },
+              shadowOpacity: 0.25,
+              shadowRadius: 8,
+              elevation: 5,
+            }}
+          >
+            <View
+              style={{
+                width: 28,
+                height: 28,
+                borderRadius: 8,
+                backgroundColor: "rgba(255,255,255,0.14)",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <Ionicons name="megaphone" size={15} color="#FFFFFF" />
+            </View>
+            <Text style={{ fontFamily: FONT.bodyBold, fontSize: 13, color: "#FFFFFF", letterSpacing: 0.2 }}>
+              Post Requirement
+            </Text>
+          </TouchableOpacity>
+          <View
+            style={{
+              flexDirection: "row",
+              borderRadius: 999,
+              padding: 3,
+              backgroundColor: isDark ? "#2C2C2E" : "#E5E7EB",
+            }}
+          >
+            {[
+              { id: true, icon: "lock-closed", label: "Private" },
+              { id: false, icon: "globe-outline", label: "Public" },
+            ].map((opt) => {
+              const active = isPrivate === opt.id;
+              return (
+                <Pressable
+                  key={opt.label}
+                  onPress={() => handleSelectPrivacy(opt.id)}
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 4,
+                    paddingHorizontal: 12,
+                    paddingVertical: 6,
+                    borderRadius: 999,
+                    backgroundColor: active ? (isDark ? "#3A3A3C" : "#FFFFFF") : "transparent",
+                    shadowColor: "#000",
+                    shadowOffset: { width: 0, height: 1 },
+                    shadowRadius: 3,
+                    shadowOpacity: active ? 0.12 : 0,
+                    elevation: active ? 2 : 0,
+                  }}
+                >
+                  <Ionicons
+                    name={opt.icon}
+                    size={12}
+                    color={active ? "#00B665" : isDark ? T.textDim : "#6B7280"}
+                  />
+                  <Text
+                    style={{
+                      fontFamily: FONT.bodyBold,
+                      fontSize: 12,
+                      color: active ? (isDark ? T.text : "#111827") : isDark ? T.textDim : "#6B7280",
+                    }}
+                  >
+                    {opt.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      ) : null}
+
+      {/* Attached Home Court — shown at top when a booked court is linked to this team */}
+      {team?.homeCourt && (team.homeCourt.bookingId || team.homeCourt.venueName) ? (
+        <TouchableOpacity
+          activeOpacity={team.homeCourt.bookingId ? 0.85 : 1}
+          disabled={!team.homeCourt.bookingId}
+          onPress={() => {
+            if (!team.homeCourt?.bookingId) return;
+            router.push({
+              pathname: "/court-booking",
+              params: { bookingId: String(team.homeCourt.bookingId) },
+            });
+          }}
+          style={{
+            borderRadius: 18,
+            padding: 14,
+            marginBottom: 16,
+            borderWidth: 1,
+            borderColor: isDark ? T.border : "#E5E7EB",
+            backgroundColor: isDark ? T.surface : "#FFFFFF",
+          }}
+        >
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <View
+                style={{
+                  width: 22,
+                  height: 22,
+                  borderRadius: 11,
+                  backgroundColor: isDark ? "rgba(0,182,101,0.18)" : "#ECFDF5",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <Ionicons name="link" size={12} color="#00B665" />
+              </View>
+              <Text
+                style={{
+                  fontFamily: FONT.bodyBold,
+                  fontSize: 11,
+                  letterSpacing: 0.8,
+                  color: "#00B665",
+                }}
+              >
+                HOME COURT
+              </Text>
+            </View>
+            {team.homeCourt.bookingId ? (
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
+                <Text style={{ fontFamily: FONT.bodySemiBold, fontSize: 12, color: isDark ? T.textDim : "#6B7280" }}>
+                  View booking
+                </Text>
+                <Ionicons name="chevron-forward" size={14} color={isDark ? T.textDim : "#6B7280"} />
+              </View>
+            ) : null}
+          </View>
+
+          <View style={{ flexDirection: "row", alignItems: "center" }}>
+            <View
+              style={{
+                width: 58,
+                height: 58,
+                borderRadius: 14,
+                overflow: "hidden",
+                backgroundColor: isDark ? "#232326" : "#F3F4F6",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              {team.homeCourt.cover ? (
+                <ExpoImage
+                  source={{ uri: team.homeCourt.cover }}
+                  style={{ width: 58, height: 58 }}
+                  contentFit="cover"
+                  cachePolicy="memory-disk"
+                />
+              ) : (
+                <Ionicons name="tennisball-outline" size={24} color="#00B665" />
+              )}
+            </View>
+
+            <View style={{ flex: 1, minWidth: 0, marginLeft: 12 }}>
+              <Text
+                numberOfLines={1}
+                style={{
+                  fontFamily: FONT.heading,
+                  fontSize: 17,
+                  color: isDark ? T.text : "#111827",
+                }}
+              >
+                {team.homeCourt.venueName || "Attached Court"}
+              </Text>
+              {team.homeCourt.courtName || team.homeCourt.sport ? (
+                <Text
+                  numberOfLines={1}
+                  style={{
+                    fontFamily: FONT.bodySemiBold,
+                    fontSize: 12,
+                    color: isDark ? T.textDim : "#4B5563",
+                    marginTop: 2,
+                  }}
+                >
+                  {[team.homeCourt.courtName, team.homeCourt.sport].filter(Boolean).join(" • ")}
+                </Text>
+              ) : null}
+              {team.homeCourt.area || team.homeCourt.city ? (
+                <View style={{ flexDirection: "row", alignItems: "center", marginTop: 4 }}>
+                  <Ionicons name="location-outline" size={13} color={isDark ? T.textDim : "#6B7280"} />
+                  <Text
+                    numberOfLines={1}
+                    style={{
+                      fontFamily: FONT.body,
+                      fontSize: 12,
+                      color: isDark ? T.textDim : "#6B7280",
+                      marginLeft: 4,
+                      flexShrink: 1,
+                    }}
+                  >
+                    {[team.homeCourt.area, team.homeCourt.city].filter(Boolean).join(", ")}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+          </View>
+        </TouchableOpacity>
+      ) : null}
+
       {/* Opponent vs Section — leave branded black card alone (light + dark) */}
-      <View className="bg-black relative rounded-2xl p-5 mb-4 shadow-2xl ">
+      <View className="bg-black relative rounded-2xl p-5 mb-4 shadow-2xl overflow-hidden">
         {opponent ? (
           <>
             {tournamentEntry?.tournament?._id ? (
@@ -634,7 +1015,7 @@ export default function HomeTab({
                     <View style={{ backgroundColor: "#22C55E", paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 }}>
                       <Text style={{ fontFamily: FONT.bodyBold, color: "#fff", fontSize: 10 }}>LIVE</Text>
                     </View>
-                  ) : null}}
+                  ) : null}
                 </View>
                 <Text style={{ color: "#CBD5E1", fontSize: 12, lineHeight: 17, marginBottom: 10 }}>
                   {tournamentVsSameOpponent
@@ -670,7 +1051,7 @@ export default function HomeTab({
                         {tournamentIsLive ? "Watch tourney" : "Tourney score"}
                       </Text>
                     </TouchableOpacity>
-                  ) : null}}
+                  ) : null}
                 </View>
               </View>
             ) : null}
@@ -722,8 +1103,6 @@ export default function HomeTab({
                   {opponent.location || opponent.sport}
                 </Text> */}
               </View>
-
-              <View className="absolute h-25 w-25 -bottom-28  left-1/2 -translate-x-1/2 bg-black rounded-full px-3 py-1 shadow-lg" />
             </View>
             {isTableTennis && (
               <View
@@ -1117,34 +1496,482 @@ export default function HomeTab({
               No opponent selected
             </Text>
             {isOwner && (
-              <TouchableOpacity
-                onPress={() => onTabChange("OPPONENTS")}
-                className="mt-3 bg-[#081126] px-5 py-2.5 rounded-xl"
-              >
-                <Text className="text-[#9AEA62] text-sm" style={{ fontFamily: FONT.bodyBold }}>
-                  Add Opponent
-                </Text>
-              </TouchableOpacity>
+              <View style={{ marginTop: 14, width: "100%", gap: 10, alignItems: "center" }}>
+                {/* Add Opponent (App Green + ? info button) */}
+                <View
+                  style={{
+                    width: "100%",
+                    flexDirection: "row",
+                    alignItems: "center",
+                    borderRadius: 12,
+                    backgroundColor: "#9AEA62",
+                    overflow: "hidden",
+                  }}
+                >
+                  <TouchableOpacity
+                    onPress={() => onTabChange("OPPONENTS")}
+                    activeOpacity={0.85}
+                    style={{
+                      flex: 1,
+                      paddingVertical: 11,
+                      paddingLeft: 14,
+                      paddingRight: 8,
+                      flexDirection: "row",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: 6,
+                    }}
+                  >
+                    <Ionicons name="search-outline" size={16} color="#081126" />
+                    <Text style={{ fontFamily: FONT.bodyBold, fontSize: 13.5, color: "#081126" }}>
+                      Add Opponent
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    onPress={() => setAddOpponentInfoOpen(true)}
+                    activeOpacity={0.75}
+                    accessibilityLabel="About Add Opponent"
+                    style={{
+                      paddingHorizontal: 12,
+                      paddingVertical: 11,
+                      borderLeftWidth: 1,
+                      borderLeftColor: "rgba(8,17,38,0.14)",
+                      alignItems: "center",
+                      justifyContent: "center",
+                    }}
+                  >
+                    <Ionicons name="help-circle-outline" size={19} color="#081126" />
+                  </TouchableOpacity>
+                </View>
+
+                {/* Create Custom Opponent (+ ? info button) */}
+                <View
+                  style={{
+                    width: "100%",
+                    flexDirection: "row",
+                    alignItems: "center",
+                    borderRadius: 12,
+                    borderWidth: 1.5,
+                    borderColor: isDark ? "#2F3542" : "#E5E7EB",
+                    backgroundColor: isDark ? "#181B22" : "#F9FAFB",
+                    overflow: "hidden",
+                  }}
+                >
+                  <TouchableOpacity
+                    onPress={() => onCreateCustomOpponent?.()}
+                    activeOpacity={0.8}
+                    style={{
+                      flex: 1,
+                      paddingVertical: 10,
+                      paddingLeft: 14,
+                      paddingRight: 8,
+                      flexDirection: "row",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: 6,
+                    }}
+                  >
+                    <Ionicons name="add-circle-outline" size={16} color={isDark ? "#9AEA62" : "#00B665"} />
+                    <Text
+                      style={{
+                        fontFamily: FONT.bodyBold,
+                        fontSize: 13.5,
+                        color: isDark ? T.text : "#111827",
+                      }}
+                    >
+                      Create Custom Opponent
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    onPress={() => setCustomOpponentInfoOpen(true)}
+                    activeOpacity={0.75}
+                    accessibilityLabel="About Create Custom Opponent"
+                    style={{
+                      paddingHorizontal: 12,
+                      paddingVertical: 10,
+                      borderLeftWidth: 1,
+                      borderLeftColor: isDark ? "#2F3542" : "#E5E7EB",
+                      alignItems: "center",
+                      justifyContent: "center",
+                    }}
+                  >
+                    <Ionicons name="help-circle-outline" size={19} color={isDark ? "#9CA3AF" : "#4B5563"} />
+                  </TouchableOpacity>
+                </View>
+              </View>
             )}
           </View>
         )}
       </View>
 
-      {teamTournaments.length > 0 ? (
+      {/* Custom Opponent Info Modal */}
+      <Modal
+        visible={customOpponentInfoOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setCustomOpponentInfoOpen(false)}
+      >
         <View
-          className="rounded-3xl p-5 mb-4 border border-white/20"
           style={{
-            backgroundColor: isDark ? T.surface : "#f2f4f5",
-            shadowColor: "#0B1324",
-            shadowOffset: { width: 0, height: 10 },
-            shadowOpacity: 0.12,
-            shadowRadius: 16,
-            elevation: 6,
+            flex: 1,
+            backgroundColor: "rgba(0,0,0,0.55)",
+            justifyContent: "center",
+            paddingHorizontal: 22,
           }}
         >
-          <TeamTournamentsStrip teamId={teamId} tournaments={teamTournaments} isDark={isDark} />
+          <View
+            style={{
+              backgroundColor: isDark ? "#15171C" : "#FFFFFF",
+              borderRadius: 22,
+              padding: 20,
+              borderWidth: 1,
+              borderColor: isDark ? "#262932" : "#E5E7EB",
+            }}
+          >
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <View
+                  style={{
+                    width: 34,
+                    height: 34,
+                    borderRadius: 10,
+                    backgroundColor: isDark ? "rgba(154,234,98,0.14)" : "#F0FDE8",
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  <Ionicons name="help-circle-outline" size={20} color="#00B665" />
+                </View>
+                <Text style={{ fontFamily: FONT.heading, fontSize: 18, color: isDark ? T.text : "#0B1324" }}>
+                  Create Custom Opponent
+                </Text>
+              </View>
+              <TouchableOpacity onPress={() => setCustomOpponentInfoOpen(false)} activeOpacity={0.7}>
+                <Ionicons name="close" size={22} color={isDark ? T.textDim : "#6B7280"} />
+              </TouchableOpacity>
+            </View>
+
+            <Text
+              style={{
+                fontFamily: FONT.body,
+                fontSize: 14,
+                lineHeight: 21,
+                color: isDark ? "#D1D5DB" : "#374151",
+                marginBottom: 14,
+              }}
+            >
+              Playing against a local squad, friends, or a team that isn&apos;t on PlayFlash yet? Create your own opponent team so you still get the full match experience.
+            </Text>
+
+            <View style={{ gap: 10, marginBottom: 18 }}>
+              {[
+                { icon: "people-outline", text: "Add their players and track lineups for your match." },
+                { icon: "stats-chart-outline", text: "Record live scores, stats, and match history." },
+                { icon: "receipt-outline", text: "Split court or snack bills with both teams in the Bill tab." },
+              ].map((row) => (
+                <View key={row.text} style={{ flexDirection: "row", alignItems: "flex-start", gap: 10 }}>
+                  <Ionicons name={row.icon} size={17} color="#00B665" style={{ marginTop: 2 }} />
+                  <Text
+                    style={{
+                      flex: 1,
+                      fontFamily: FONT.bodyMedium,
+                      fontSize: 13.5,
+                      lineHeight: 19,
+                      color: isDark ? "#E5E7EB" : "#1F2937",
+                    }}
+                  >
+                    {row.text}
+                  </Text>
+                </View>
+              ))}
+            </View>
+
+            <View style={{ flexDirection: "row", gap: 10 }}>
+              <TouchableOpacity
+                onPress={() => setCustomOpponentInfoOpen(false)}
+                activeOpacity={0.8}
+                style={{
+                  flex: 1,
+                  height: 44,
+                  borderRadius: 12,
+                  backgroundColor: isDark ? "#23262F" : "#F3F4F6",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <Text style={{ fontFamily: FONT.bodyBold, fontSize: 14, color: isDark ? T.text : "#111827" }}>
+                  Got it
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => {
+                  setCustomOpponentInfoOpen(false);
+                  onCreateCustomOpponent?.();
+                }}
+                activeOpacity={0.85}
+                style={{
+                  flex: 1.4,
+                  height: 44,
+                  borderRadius: 12,
+                  backgroundColor: "#9AEA62",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <Text style={{ fontFamily: FONT.bodyBold, fontSize: 14, color: "#081126" }}>
+                  Create Now
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
         </View>
-      ) : null}
+      </Modal>
+
+      {/* Add Opponent Info Modal */}
+      <Modal
+        visible={addOpponentInfoOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setAddOpponentInfoOpen(false)}
+      >
+        <View
+          style={{
+            flex: 1,
+            backgroundColor: "rgba(0,0,0,0.55)",
+            justifyContent: "center",
+            paddingHorizontal: 22,
+          }}
+        >
+          <View
+            style={{
+              backgroundColor: isDark ? "#15171C" : "#FFFFFF",
+              borderRadius: 22,
+              padding: 20,
+              borderWidth: 1,
+              borderColor: isDark ? "#262932" : "#E5E7EB",
+            }}
+          >
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <View
+                  style={{
+                    width: 34,
+                    height: 34,
+                    borderRadius: 10,
+                    backgroundColor: isDark ? "rgba(154,234,98,0.14)" : "#F0FDE8",
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  <Ionicons name="search-outline" size={19} color="#00B665" />
+                </View>
+                <Text style={{ fontFamily: FONT.heading, fontSize: 18, color: isDark ? T.text : "#0B1324" }}>
+                  Add Opponent
+                </Text>
+              </View>
+              <TouchableOpacity onPress={() => setAddOpponentInfoOpen(false)} activeOpacity={0.7}>
+                <Ionicons name="close" size={22} color={isDark ? T.textDim : "#6B7280"} />
+              </TouchableOpacity>
+            </View>
+
+            <Text
+              style={{
+                fontFamily: FONT.body,
+                fontSize: 14,
+                lineHeight: 21,
+                color: isDark ? "#D1D5DB" : "#374151",
+                marginBottom: 14,
+              }}
+            >
+              Browse and select an existing PlayFlash team to challenge or schedule a match against.
+            </Text>
+
+            <View style={{ gap: 10, marginBottom: 18 }}>
+              {[
+                { icon: "search-outline", text: "Search nearby teams playing the same sport." },
+                { icon: "trophy-outline", text: "View their roster, head-to-head record, and schedule games." },
+                { icon: "chatbubbles-outline", text: "Coordinate match details and track live stats together." },
+              ].map((row) => (
+                <View key={row.text} style={{ flexDirection: "row", alignItems: "flex-start", gap: 10 }}>
+                  <Ionicons name={row.icon} size={17} color="#00B665" style={{ marginTop: 2 }} />
+                  <Text
+                    style={{
+                      flex: 1,
+                      fontFamily: FONT.bodyMedium,
+                      fontSize: 13.5,
+                      lineHeight: 19,
+                      color: isDark ? "#E5E7EB" : "#1F2937",
+                    }}
+                  >
+                    {row.text}
+                  </Text>
+                </View>
+              ))}
+            </View>
+
+            <View style={{ flexDirection: "row", gap: 10 }}>
+              <TouchableOpacity
+                onPress={() => setAddOpponentInfoOpen(false)}
+                activeOpacity={0.8}
+                style={{
+                  flex: 1,
+                  height: 44,
+                  borderRadius: 12,
+                  backgroundColor: isDark ? "#23262F" : "#F3F4F6",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <Text style={{ fontFamily: FONT.bodyBold, fontSize: 14, color: isDark ? T.text : "#111827" }}>
+                  Got it
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => {
+                  setAddOpponentInfoOpen(false);
+                  onTabChange("OPPONENTS");
+                }}
+                activeOpacity={0.85}
+                style={{
+                  flex: 1.4,
+                  height: 44,
+                  borderRadius: 12,
+                  backgroundColor: "#9AEA62",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <Text style={{ fontFamily: FONT.bodyBold, fontSize: 14, color: "#081126" }}>
+                  Browse Teams
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Split Bill / Add Expense Card — opens team-only Bill tab */}
+      {teamBillsSummary.count > 0 ? (
+        <TouchableOpacity
+          activeOpacity={0.85}
+          onPress={() => onTabChange?.("BILL")}
+          style={{
+            borderRadius: 18,
+            borderWidth: 1,
+            padding: 16,
+            marginBottom: 16,
+            backgroundColor: isDark ? T.surface : "#FFFFFF",
+            borderColor: isDark ? "rgba(154,234,98,0.35)" : "#BBF7D0",
+          }}
+        >
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+              <View
+                style={{
+                  width: 38,
+                  height: 38,
+                  borderRadius: 12,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  backgroundColor: isDark ? "rgba(154,234,98,0.14)" : "#F0FDE8",
+                }}
+              >
+                <Ionicons name="receipt-outline" size={19} color="#00B665" />
+              </View>
+              <View>
+                <Text style={{ fontFamily: FONT.heading, fontSize: 16, color: isDark ? T.text : "#111827" }}>
+                  Split Bill
+                </Text>
+                <Text style={{ fontFamily: FONT.body, fontSize: 11.5, color: isDark ? T.textDim : "#6B7280" }}>
+                  {teamBillsSummary.count} {teamBillsSummary.count === 1 ? "expense" : "expenses"} added
+                </Text>
+              </View>
+            </View>
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 4,
+                backgroundColor: "#9AEA62",
+                paddingHorizontal: 12,
+                paddingVertical: 6,
+                borderRadius: 999,
+              }}
+            >
+              <Text style={{ fontFamily: FONT.bodyBold, fontSize: 12, color: "#081126" }}>View</Text>
+              <Ionicons name="arrow-forward" size={13} color="#081126" />
+            </View>
+          </View>
+
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "baseline",
+              justifyContent: "space-between",
+              paddingTop: 10,
+              borderTopWidth: 1,
+              borderTopColor: isDark ? T.border : "#F3F4F6",
+            }}
+          >
+            <View>
+              <Text style={{ fontFamily: FONT.body, fontSize: 11, color: isDark ? T.textDim : "#6B7280" }}>
+                TOTAL SPEND
+              </Text>
+              <Text style={{ fontFamily: FONT.heading, fontSize: 22, color: isDark ? T.text : "#0B1324", marginTop: 1 }}>
+                ₹{teamBillsSummary.total.toLocaleString("en-IN")}
+              </Text>
+            </View>
+            {teamBillsSummary.latestTitle ? (
+              <Text
+                style={{ fontFamily: FONT.bodyMedium, fontSize: 12, color: isDark ? T.textDim : "#6B7280", maxWidth: "55%" }}
+                numberOfLines={1}
+              >
+                Latest: {teamBillsSummary.latestTitle}
+              </Text>
+            ) : null}
+          </View>
+        </TouchableOpacity>
+      ) : (
+        <TouchableOpacity
+          activeOpacity={0.85}
+          onPress={() => onTabChange?.("BILL")}
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 12,
+            borderRadius: 16,
+            borderWidth: 1,
+            padding: 16,
+            marginBottom: 16,
+            backgroundColor: isDark ? T.surface : "#FFFFFF",
+            borderColor: isDark ? T.border : "#E5E7EB",
+          }}
+        >
+          <View
+            style={{
+              width: 42,
+              height: 42,
+              borderRadius: 12,
+              alignItems: "center",
+              justifyContent: "center",
+              backgroundColor: isDark ? "#2E2514" : "#FEF3C7",
+            }}
+          >
+            <Ionicons name="git-branch-outline" size={22} color="#D97706" />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontFamily: FONT.heading, fontSize: 16, color: isDark ? T.text : "#111827" }}>
+              Split Bill
+            </Text>
+            <Text style={{ fontFamily: FONT.body, fontSize: 12, marginTop: 2, color: isDark ? T.textDim : "#6B7280" }}>
+              Start adding your expenses to split cost among players
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={20} color={isDark ? T.textDim : "#6B7280"} />
+        </TouchableOpacity>
+      )}
 
       {/* Upcoming Events */}
       <View
@@ -1534,6 +2361,156 @@ export default function HomeTab({
  
 
       <View className="h-24" />
+
+      <Modal
+        visible={postModalOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => !postingTeamReq && setPostModalOpen(false)}
+        statusBarTranslucent
+      >
+        <Pressable
+          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.45)" }}
+          onPress={() => !postingTeamReq && setPostModalOpen(false)}
+        />
+        <View
+          style={{
+            borderTopLeftRadius: 24,
+            borderTopRightRadius: 24,
+            paddingHorizontal: 20,
+            paddingTop: 12,
+            paddingBottom: keyboardHeight > 0 ? keyboardHeight + 16 : 28,
+            backgroundColor: isDark ? T.surface : "#FFFFFF",
+          }}
+        >
+          <View
+            style={{
+              alignSelf: "center",
+              width: 40,
+              height: 4,
+              borderRadius: 2,
+              backgroundColor: isDark ? T.border : "#E5E7EB",
+              marginBottom: 14,
+            }}
+          />
+          <Text style={{ fontFamily: FONT.heading, fontSize: 20, color: isDark ? T.text : "#111827" }}>
+            Post Team Requirement
+          </Text>
+          <Text style={{ fontFamily: FONT.body, fontSize: 13, color: isDark ? T.textDim : "#6B7280", marginTop: 4 }}>
+            Share on the Posts feed so nearby players can request to join {team?.teamName || "your team"}.
+          </Text>
+
+          <Text
+            style={{
+              fontFamily: FONT.bodyBold,
+              fontSize: 11,
+              letterSpacing: 0.6,
+              color: isDark ? T.textDim : "#6B7280",
+              marginTop: 16,
+              marginBottom: 6,
+            }}
+          >
+            PLAYERS NEEDED
+          </Text>
+          <TextInput
+            value={postPlayersNeeded}
+            onChangeText={(v) => setPostPlayersNeeded(v.replace(/[^0-9]/g, ""))}
+            keyboardType="number-pad"
+            maxLength={2}
+            placeholder="2"
+            placeholderTextColor={isDark ? T.textMuted : "#9CA3AF"}
+            editable={!postingTeamReq}
+            style={{
+              borderWidth: 1,
+              borderColor: isDark ? T.border : "#E5E7EB",
+              backgroundColor: isDark ? T.inputBg : "#F9FAFB",
+              color: isDark ? T.text : "#111827",
+              borderRadius: 12,
+              paddingHorizontal: 14,
+              paddingVertical: 12,
+              fontFamily: FONT.bodyBold,
+              fontSize: 15,
+            }}
+          />
+
+          <Text
+            style={{
+              fontFamily: FONT.bodyBold,
+              fontSize: 11,
+              letterSpacing: 0.6,
+              color: isDark ? T.textDim : "#6B7280",
+              marginTop: 14,
+              marginBottom: 6,
+            }}
+          >
+            DETAILS (OPTIONAL)
+          </Text>
+          <TextInput
+            value={postNote}
+            onChangeText={setPostNote}
+            multiline
+            maxLength={280}
+            placeholder="Positions needed, skill level, timings..."
+            placeholderTextColor={isDark ? T.textMuted : "#9CA3AF"}
+            editable={!postingTeamReq}
+            style={{
+              minHeight: 88,
+              maxHeight: 150,
+              borderWidth: 1,
+              borderColor: isDark ? T.border : "#E5E7EB",
+              backgroundColor: isDark ? T.inputBg : "#F9FAFB",
+              color: isDark ? T.text : "#111827",
+              borderRadius: 12,
+              paddingHorizontal: 14,
+              paddingVertical: 12,
+              fontFamily: FONT.body,
+              fontSize: 14,
+              textAlignVertical: "top",
+            }}
+          />
+
+          <View style={{ flexDirection: "row", gap: 12, marginTop: 18 }}>
+            <TouchableOpacity
+              onPress={() => setPostModalOpen(false)}
+              disabled={postingTeamReq}
+              activeOpacity={0.85}
+              style={{
+                flex: 1,
+                height: 48,
+                borderRadius: 12,
+                alignItems: "center",
+                justifyContent: "center",
+                backgroundColor: isDark ? "#2C2C2E" : "#F3F4F6",
+              }}
+            >
+              <Text style={{ fontFamily: FONT.bodyBold, fontSize: 15, color: isDark ? T.text : "#111827" }}>
+                Cancel
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={handlePostTeamRequirement}
+              disabled={postingTeamReq}
+              activeOpacity={0.85}
+              style={{
+                flex: 1,
+                height: 48,
+                borderRadius: 12,
+                alignItems: "center",
+                justifyContent: "center",
+                backgroundColor: "#00B665",
+              }}
+            >
+              {postingTeamReq ? (
+                <IosSpinner size={20} color="#FFFFFF" />
+              ) : (
+                <Text style={{ fontFamily: FONT.bodyBold, fontSize: 15, color: "#FFFFFF" }}>
+                  Post to Feed
+                </Text>
+              )}
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </ScrollView>
   );
 }

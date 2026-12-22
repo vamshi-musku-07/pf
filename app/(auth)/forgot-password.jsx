@@ -9,6 +9,7 @@ import {
   View,
 } from "react-native";
 import KeyboardAwareScreen from "@/components/KeyboardAwareScreen";
+import { fonts } from "@/constants/typography";
 import { useBackendAuth } from "@/context/BackendAuthContext";
 import { getAuthRedirectParams } from "@/lib/authRedirect";
 import { goBackTo } from "@/lib/navigationBack";
@@ -24,7 +25,7 @@ export default function ForgotPasswordScreen() {
   const authRedirectParams = getAuthRedirectParams(params.redirect);
 
   const [step, setStep] = useState(1);
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(typeof params.email === "string" ? params.email : "");
   const [otp, setOtp] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -174,7 +175,7 @@ export default function ForgotPasswordScreen() {
             }}>
               <Ionicons name={current.icon} size={32} color="#161515" />
             </View>
-            <Text style={{ color: "#1F2937", fontSize: 26, fontWeight: "900", textTransform: "uppercase", letterSpacing: -0.5 }}>
+            <Text style={{ color: "#1F2937", fontSize: 28, fontFamily: fonts.oswaldBold, textTransform: "uppercase", letterSpacing: 0.4 }}>
               {current.title}
             </Text>
             <Text style={{ color: "#6B7280", fontSize: 14, marginTop: 8, textAlign: "center", paddingHorizontal: 16 }}>

@@ -78,6 +78,10 @@ const groupLabel = (dateValue) => {
   return "Earlier";
 };
 
+/** Notification card backgrounds: white (light theme) / gray (dark theme). */
+const NOTIF_CARD_LIGHT = "#FFFFFF";
+const NOTIF_CARD_DARK = "#2A2A2E";
+
 function NotifRow({ item, unread, onPress, T, isDark }) {
   return (
     <TouchableOpacity
@@ -86,8 +90,8 @@ function NotifRow({ item, unread, onPress, T, isDark }) {
       style={[
         styles.row,
         {
-          backgroundColor: isDark ? T.surface : "#F3F4F6",
-          borderColor: isDark ? T.border : "#ECEEF2",
+          backgroundColor: isDark ? NOTIF_CARD_DARK : NOTIF_CARD_LIGHT,
+          borderColor: isDark ? "#3A3A40" : "#E5E7EB",
         },
       ]}
     >
@@ -142,8 +146,8 @@ function SkeletonRows({ T, isDark }) {
           style={[
             styles.row,
             {
-              backgroundColor: isDark ? T.surface : "#F3F4F6",
-              borderColor: isDark ? T.border : "#ECEEF2",
+              backgroundColor: isDark ? NOTIF_CARD_DARK : NOTIF_CARD_LIGHT,
+              borderColor: isDark ? "#3A3A40" : "#E5E7EB",
             },
           ]}
         >
@@ -302,7 +306,7 @@ export default function NotificationsPage() {
     if (item.route === "/tricount") {
       router.push({
         pathname: item.route,
-        params: { ...(item.params || {}) },
+        params: { ...(item.params || {}), backTo: "/notifications" },
       });
       return;
     }
@@ -325,7 +329,7 @@ export default function NotificationsPage() {
     if (item.route) {
       router.push({
         pathname: item.route,
-        params: { ...(item.params || {}) },
+        params: { ...(item.params || {}), backTo: "/notifications" },
       });
     }
   };

@@ -101,3 +101,8 @@ export const getUserByEmailAPI = (email) =>
   authApi
     .get(`/user/email/${encodeURIComponent(email)}`)
     .then((response) => response.data);
+
+export const getUserByIdAPI = (userId) =>
+  authApi
+    .get(`/user/${encodeURIComponent(userId)}`)
+    .then((response) => response.data);

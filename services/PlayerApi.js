@@ -53,6 +53,12 @@ export const getNotificationInboxAPI = (limit = 50) => {
     .then((response) => response.data);
 };
 
+export const sendCourtQueryNotificationAPI = ({ hostUserId, postId, question, sport, senderName }) => {
+  return playerApi
+    .post("/notifications/court-query", { hostUserId, postId, question, sport, senderName })
+    .then((response) => response.data);
+};
+
 export const acceptInvitationAPI = (token, email) => {
   return playerApi
     .post("/invitations/accept", { token, email })

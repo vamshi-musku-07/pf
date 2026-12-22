@@ -29,6 +29,22 @@ export const getProfileAPI = () => {
   return profileApi.get("/").then((response) => response.data);
 };
 
+/** Link a verified email — step 1: email a 6-digit code. */
+export const linkEmailSendOtpAPI = (email) =>
+  profileApi.post("/link/email/send-otp", { email }).then((response) => response.data);
+
+/** Link a verified email — step 2: verify the code; returns the updated profile in `data`. */
+export const linkEmailVerifyAPI = (email, code) =>
+  profileApi.post("/link/email/verify", { email, code }).then((response) => response.data);
+
+/** Link a verified mobile number — step 1: SMS a code. */
+export const linkPhoneSendOtpAPI = (phone) =>
+  profileApi.post("/link/phone/send-otp", { phone }).then((response) => response.data);
+
+/** Link a verified mobile number — step 2: verify the code; returns the updated profile in `data`. */
+export const linkPhoneVerifyAPI = (phone, code) =>
+  profileApi.post("/link/phone/verify", { phone, code }).then((response) => response.data);
+
 export const updateProfileAPI = (profileData) => {
   return profileApi.put("/", profileData).then((response) => response.data);
 };

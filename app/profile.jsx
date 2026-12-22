@@ -53,7 +53,7 @@ const Profile = () => {
 
   // Edit profile modal
   const [showEditProfile, setShowEditProfile] = useState(false);
-  const [profileForm, setProfileForm] = useState({ username: '', phone: '', location: '', age: '' });
+  const [profileForm, setProfileForm] = useState({ username: '', location: '', age: '' });
   const [savingProfile, setSavingProfile] = useState(false);
 
   const displayName =
@@ -87,7 +87,6 @@ const Profile = () => {
   const openEditProfile = () => {
     setProfileForm({
       username: backendUser?.username || backendUser?.name || '',
-      phone: backendUser?.phone || '',
       location: backendUser?.location || '',
       age: backendUser?.age ? String(backendUser.age) : '',
     });
@@ -101,7 +100,6 @@ const Profile = () => {
       const payload = {
         username: trimmedUsername || undefined,
         fullname: trimmedUsername || undefined,
-        phone: profileForm.phone.trim() || undefined,
         location: profileForm.location.trim() || undefined,
         age: profileForm.age ? parseInt(profileForm.age, 10) : undefined,
       };
@@ -257,14 +255,6 @@ const Profile = () => {
                   value={profileForm.username}
                   onChangeText={(v) => setProfileForm({ ...profileForm, username: v })}
                   placeholder="Your display name"
-                />
-                <Field
-                  icon="call-outline"
-                  label="Phone"
-                  value={profileForm.phone}
-                  onChangeText={(v) => setProfileForm({ ...profileForm, phone: v })}
-                  placeholder="e.g. +1 555 000 0000"
-                  keyboardType="phone-pad"
                 />
                 <Field
                   icon="location-outline"

@@ -28,15 +28,19 @@ import Constants from "expo-constants";
 import { BACK_TO_PROFILE } from "@/lib/navigationBack";
 import { useBackendAuth } from "@/context/BackendAuthContext";
 import { useRefresh } from "@/hooks/useRefresh";
+import useKeyboardInset from "@/hooks/useKeyboardInset";
 import * as ImagePicker from "expo-image-picker";
 import { ensurePhotoLibraryAccess } from "@/lib/photoLibraryAccess";
 import { Asset } from "expo-asset";
 import * as FileSystem from "expo-file-system/legacy";
 import {
+  getProfileAPI,
   updateProfileFieldAPI,
   uploadProfilePictureAPI,
   deleteProfilePictureAPI,
 } from "@/services/ProfileApi";
+import LinkContactSheet from "@/components/profile/LinkContactSheet";
+import { showToast } from "@/context/ToastContext";
 import { getFollowCountsAPI } from "@/services/CommunityPostApi";
 import { getTeamsAPI } from "@/services/TeamApi";
 import { getBackendUser } from "@/lib/tokenStorage";
@@ -46,6 +50,7 @@ import {
 } from "@/lib/notificationsStore";
 import { registerForPushNotifications } from "@/services/PushNotificationService";
 import { useAppearance } from "@/context/AppearanceContext";
+import HealthSettingsRow from "@/components/health/HealthSettingsRow";
 import { getAppTheme } from "@/constants/appearanceTheme";
 import { LinearGradient } from "expo-linear-gradient";
 import TrophyCase from "@/components/TrophyCase";
@@ -125,6 +130,88 @@ const AVATAR_PLACEHOLDER_COLORS = [
   "#FDBA74", // orange
   "#A5B4FC", // indigo
 ];
+
+const PLACEHOLDER_EMAIL_SUFFIX = "@phone.playflash.invalid";
+
+/** Real email or null (phone sign-ups carry a non-deliverable placeholder). */
+const getRealEmail = (email) =>
+  email && !String(email).toLowerCase().endsWith(PLACEHOLDER_EMAIL_SUFFIX) ? String(email) : null;
+
+const formatPhoneDisplay = (phoneE164) => {
+  const digits = String(phoneE164 || "").replace(/\D/g, "");
+  if (digits.length === 12 && digits.startsWith("91")) {
+    return `+91 ${digits.slice(2, 7)} ${digits.slice(7)}`;
+  }
+  return phoneE164 ? String(phoneE164) : null;
+};
+
+const CONTACT_FIELDS = ["email", "isEmailVerified", "phone", "phoneE164", "phoneVerified", "primaryIdentifier"];
+
+const ContactRow = ({ icon, label, value, verified, isPrimary, onPress, colors: T, last }) => (
+  <TouchableOpacity
+    activeOpacity={isPrimary ? 1 : 0.7}
+    onPress={isPrimary ? undefined : onPress}
+    style={{
+      flexDirection: "row",
+      alignItems: "center",
+      paddingVertical: 14,
+      borderBottomWidth: last ? 0 : 1,
+      borderBottomColor: T.borderSubtle,
+    }}
+  >
+    <View
+      style={{
+        width: 34,
+        height: 34,
+        borderRadius: 17,
+        alignItems: "center",
+        justifyContent: "center",
+        backgroundColor: T.surfaceAlt || "rgba(0,0,0,0.05)",
+        marginRight: 12,
+      }}
+    >
+      <Ionicons name={icon} size={17} color={T.text} />
+    </View>
+    <View style={{ flex: 1, minWidth: 0 }}>
+      <Text style={{ color: T.textDim, fontWeight: "500", fontSize: 12 }}>{label}</Text>
+      {value ? (
+        <View style={{ flexDirection: "row", alignItems: "center", marginTop: 2 }}>
+          <Text style={{ color: T.text, fontWeight: "600", fontSize: 14, flexShrink: 1 }} numberOfLines={1}>
+            {value}
+          </Text>
+          {verified ? (
+            <Ionicons name="checkmark-circle" size={15} color="#00B665" style={{ marginLeft: 6 }} />
+          ) : null}
+        </View>
+      ) : (
+        <Text style={{ color: T.textDim, fontSize: 14, marginTop: 2 }}>Not added</Text>
+      )}
+      {isPrimary ? (
+        <Text style={{ color: T.textDim, fontSize: 11, marginTop: 3 }}>Used to sign in</Text>
+      ) : value && verified ? (
+        <Text style={{ color: T.textDim, fontSize: 11, marginTop: 3 }}>Verified · can be used to sign in</Text>
+      ) : null}
+    </View>
+    {isPrimary ? (
+      <Ionicons name="lock-closed" size={16} color={T.textDim} />
+    ) : (
+      <View
+        style={{
+          paddingHorizontal: 12,
+          paddingVertical: 6,
+          borderRadius: 999,
+          backgroundColor: value ? "transparent" : "#111827",
+          borderWidth: value ? 1 : 0,
+          borderColor: T.border,
+        }}
+      >
+        <Text style={{ color: value ? T.text : "#FFFFFF", fontWeight: "700", fontSize: 12 }}>
+          {value ? "Change" : "Add"}
+        </Text>
+      </View>
+    )}
+  </TouchableOpacity>
+);
 
 const getProfileInitials = (name = "") => {
   const parts = String(name || "")
@@ -345,6 +432,8 @@ const Profile = () => {
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams();
   const scrollRef = useRef(null);
+  const editScrollRef = useRef(null);
+  const keyboardInset = useKeyboardInset();
   const contentRef = useRef(null);
   const notificationsRef = useRef(null);
   const pendingNotificationsScroll = useRef(false);
@@ -372,6 +461,57 @@ const Profile = () => {
   const [roleIds, setRoleIds] = useState([]);
   const [rolesSheetOpen, setRolesSheetOpen] = useState(false);
   const [savingRole, setSavingRole] = useState(false);
+  const [linkSheetMode, setLinkSheetMode] = useState(null); // "email" | "phone" | null
+
+  const backendUserRef = useRef(backendUser);
+  backendUserRef.current = backendUser;
+
+  const mergeContactFields = useCallback(
+    async (profile) => {
+      const current = backendUserRef.current;
+      if (!profile || !current) return;
+      const patch = {};
+      CONTACT_FIELDS.forEach((key) => {
+        if (profile[key] !== undefined && profile[key] !== current[key]) patch[key] = profile[key];
+      });
+      if (Object.keys(patch).length) await updateBackendUser({ ...current, ...patch });
+    },
+    [updateBackendUser],
+  );
+
+  // Keep verified email / mobile in sync with the server (they can change from another device).
+  useFocusEffect(
+    useCallback(() => {
+      let alive = true;
+      getProfileAPI()
+        .then((res) => {
+          if (alive) mergeContactFields(res?.data);
+        })
+        .catch(() => {});
+      return () => {
+        alive = false;
+      };
+    }, [mergeContactFields]),
+  );
+
+  const contactEmail = getRealEmail(backendUser?.email);
+  const contactPhoneE164 =
+    backendUser?.phoneE164 ||
+    (backendUser?.authProvider === "phone" && /^\+\d{8,15}$/.test(String(backendUser?.phone || ""))
+      ? backendUser.phone
+      : null);
+  const contactPhoneDisplay = formatPhoneDisplay(contactPhoneE164);
+  const primaryIdentifier =
+    backendUser?.primaryIdentifier || (backendUser?.authProvider === "phone" ? "phone" : "email");
+  const emailVerified = Boolean(contactEmail && (backendUser?.isEmailVerified ?? true));
+  const phoneVerified = Boolean(contactPhoneE164 && (backendUser?.phoneVerified ?? true));
+
+  const handleContactLinked = async (profile, message) => {
+    const mode = linkSheetMode;
+    await mergeContactFields(profile);
+    setLinkSheetMode(null);
+    showToast(message || (mode === "email" ? "Email linked" : "Mobile number linked"), "success");
+  };
 
   const myUserId = String(
     backendUser?._id || backendUser?.id || backendUser?.userId || "",
@@ -511,6 +651,9 @@ const Profile = () => {
 
   const startEditing = (field) => {
     setEditingField(field);
+    setTimeout(() => {
+      editScrollRef.current?.scrollToEnd({ animated: true });
+    }, 180);
   };
 
   const cancelEditing = (field) => {
@@ -721,7 +864,7 @@ const Profile = () => {
     (savedValues.username !== undefined ? String(savedValues.username) : null) ||
     backendUser?.username ||
     backendUser?.fullname ||
-    backendUser?.email ||
+    contactEmail ||
     "User";
   const profileImage =
     localProfileImage || backendUser?.profileImage || backendUser?.profilePicture;
@@ -848,12 +991,14 @@ const Profile = () => {
                 >
                   {displayName}
                 </Text>
-                {backendUser?.email ? (
+                {contactEmail || contactPhoneDisplay ? (
                   <Text
                     style={{ color: T.textDim, fontSize: 14, marginTop: 4 }}
                     numberOfLines={1}
                   >
-                    {backendUser.email}
+                    {primaryIdentifier === "phone"
+                      ? contactPhoneDisplay || contactEmail
+                      : contactEmail || contactPhoneDisplay}
                   </Text>
                 ) : null}
                 {roleIds.length > 0 ? (
@@ -1366,6 +1511,8 @@ const Profile = () => {
                   />
                 </View>
 
+                <HealthSettingsRow T={T} isDark={isDark} headingStyle={sideHeading(T.text)} />
+
                 {/* Delete Account */}
                 <TouchableOpacity
                   onPress={handleDeleteAccount}
@@ -1538,8 +1685,13 @@ const Profile = () => {
           </View>
 
           <ScrollView
+            ref={editScrollRef}
+            keyboardShouldPersistTaps="handled"
+            automaticallyAdjustKeyboardInsets
             style={{ flex: 1, paddingHorizontal: 20, paddingTop: 24, backgroundColor: T.bg }}
-            contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 24) + 24 }}
+            contentContainerStyle={{
+              paddingBottom: Math.max(insets.bottom, 24) + 24 + keyboardInset,
+            }}
           >
             {/* Profile Picture */}
             <View style={{ alignItems: "center", marginBottom: 28 }}>
@@ -1636,37 +1788,68 @@ const Profile = () => {
                 borderColor: T.border,
               }}
             >
-              {/* Email (read-only) */}
-              <View
-                style={{
-                  flexDirection: "row",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  paddingVertical: 12,
-                  borderBottomWidth: 1,
-                  borderBottomColor: T.borderSubtle,
-                }}
-              >
-                <Text style={{ color: T.textDim, fontWeight: "500" }}>Email</Text>
-                <Text
-                  style={{ color: T.text, fontWeight: "600", fontSize: 14, maxWidth: 180 }}
-                  numberOfLines={1}
-                >
-                  {backendUser?.email || "Not set"}
-                </Text>
-              </View>
-
               <EditableRow label="Name" field="username" editingField={editingField} fieldValues={fieldValues} savingField={savingField} setFieldValues={setFieldValues} saveField={saveField} cancelEditing={cancelEditing} startEditing={startEditing} getDisplayValue={getDisplayValue} colors={T} />
-              <EditableRow
-                label="Phone"
-                field="phone"
-                keyboardType="phone-pad"
-                editingField={editingField} fieldValues={fieldValues} savingField={savingField} setFieldValues={setFieldValues} saveField={saveField} cancelEditing={cancelEditing} startEditing={startEditing} getDisplayValue={getDisplayValue} colors={T}
-              />
               <EditableRow label="Location" field="location" editingField={editingField} fieldValues={fieldValues} savingField={savingField} setFieldValues={setFieldValues} saveField={saveField} cancelEditing={cancelEditing} startEditing={startEditing} getDisplayValue={getDisplayValue} colors={T} />
               <EditableRow label="Age" field="age" keyboardType="numeric" editingField={editingField} fieldValues={fieldValues} savingField={savingField} setFieldValues={setFieldValues} saveField={saveField} cancelEditing={cancelEditing} startEditing={startEditing} getDisplayValue={getDisplayValue} colors={T} />
             </View>
+
+            {/* Login & contact — verified email / mobile number */}
+            <Text
+              style={{
+                color: T.textDim,
+                fontSize: 12,
+                fontWeight: "700",
+                letterSpacing: 0.6,
+                marginTop: 24,
+                marginBottom: 8,
+                marginLeft: 4,
+              }}
+            >
+              LOGIN & CONTACT
+            </Text>
+            <View
+              style={{
+                backgroundColor: T.surface,
+                borderRadius: 12,
+                paddingHorizontal: 16,
+                borderWidth: isDark ? 1 : 0,
+                borderColor: T.border,
+              }}
+            >
+              <ContactRow
+                icon="mail-outline"
+                label="Email"
+                value={contactEmail}
+                verified={emailVerified}
+                isPrimary={primaryIdentifier === "email" && Boolean(contactEmail)}
+                onPress={() => setLinkSheetMode("email")}
+                colors={T}
+              />
+              <ContactRow
+                icon="phone-portrait-outline"
+                label="Mobile number"
+                value={contactPhoneDisplay}
+                verified={phoneVerified}
+                isPrimary={primaryIdentifier === "phone" && Boolean(contactPhoneDisplay)}
+                onPress={() => setLinkSheetMode("phone")}
+                colors={T}
+                last
+              />
+            </View>
+            <Text style={{ color: T.textDim, fontSize: 12, lineHeight: 17, marginTop: 8, marginHorizontal: 4 }}>
+              {primaryIdentifier === "phone"
+                ? "Add an email so you can also sign in with Google or an email password, and receive receipts and invites."
+                : "Add a mobile number so you can also sign in with a one-time SMS code."}
+            </Text>
           </ScrollView>
+
+          <LinkContactSheet
+            visible={Boolean(linkSheetMode)}
+            mode={linkSheetMode || "email"}
+            currentValue={linkSheetMode === "phone" ? contactPhoneDisplay : contactEmail}
+            onClose={() => setLinkSheetMode(null)}
+            onLinked={handleContactLinked}
+          />
 
           {/* ── Avatar picker bottom sheet (inside edit modal so it stacks on iOS) ── */}
           <Modal

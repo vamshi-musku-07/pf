@@ -14,14 +14,17 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
+import { fonts } from "@/constants/typography";
 
 const DURATION = 3500; // ms a toast stays visible
 
+const COAL_BG = "#18181B";
+
 const VARIANTS = {
-  success: { bg: "#166534", icon: "checkmark-circle", iconColor: "#4ade80" },
-  error:   { bg: "#991B1B", icon: "alert-circle",     iconColor: "#fca5a5" },
-  info:    { bg: "#1E40AF", icon: "information-circle",iconColor: "#93c5fd" },
-  warning: { bg: "#92400E", icon: "warning",           iconColor: "#fcd34d" },
+  success: { icon: "checkmark-circle", iconColor: "#22C55E", badgeBg: "rgba(34, 197, 94, 0.16)" },
+  error:   { icon: "alert-circle",     iconColor: "#EF4444", badgeBg: "rgba(239, 68, 68, 0.16)" },
+  info:    { icon: "information-circle", iconColor: "#60A5FA", badgeBg: "rgba(96, 165, 250, 0.16)" },
+  warning: { icon: "warning",          iconColor: "#F59E0B", badgeBg: "rgba(245, 158, 11, 0.16)" },
 };
 
 const ToastContext = createContext(null);
@@ -84,7 +87,7 @@ export function ToastProvider({ children }) {
         key={id}
         style={[
           S.toast,
-          { backgroundColor: v.bg },
+          { backgroundColor: COAL_BG },
           {
             opacity: anim,
             transform: [
@@ -98,17 +101,20 @@ export function ToastProvider({ children }) {
           },
         ]}
       >
-        <Ionicons name={v.icon} size={18} color={v.iconColor} />
+        <View style={[S.iconWrap, { backgroundColor: v.badgeBg }]}>
+          <Ionicons name={v.icon} size={18} color={v.iconColor} />
+        </View>
         <Text style={S.text} numberOfLines={3}>
           {message}
         </Text>
         <TouchableOpacity
           onPress={() => dismiss(id, anim)}
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           accessibilityLabel="Dismiss notification"
           accessibilityRole="button"
+          style={S.closeBtn}
         >
-          <Ionicons name="close" size={16} color="rgba(255,255,255,0.7)" />
+          <Ionicons name="close" size={16} color="rgba(255,255,255,0.65)" />
         </TouchableOpacity>
       </Animated.View>
     );
@@ -159,21 +165,36 @@ const S = StyleSheet.create({
   toast: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
+    gap: 12,
+    minHeight: 56,
     paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderRadius: 12,
+    paddingVertical: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.10)",
     shadowColor: "#000",
-    shadowOpacity: 0.25,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 8,
+    shadowOpacity: 0.32,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 10,
+  },
+  iconWrap: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    alignItems: "center",
+    justifyContent: "center",
   },
   text: {
     flex: 1,
-    color: "#ffffff",
-    fontSize: 13,
-    fontWeight: "600",
-    lineHeight: 18,
+    color: "#FFFFFF",
+    fontSize: 14,
+    fontFamily: fonts.semiBold,
+    lineHeight: 20,
+    letterSpacing: -0.1,
+  },
+  closeBtn: {
+    padding: 4,
+    borderRadius: 8,
   },
 });

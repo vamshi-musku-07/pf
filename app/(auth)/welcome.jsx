@@ -1,97 +1,32 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useState } from "react";
 import {
-  View,
+  Image,
+  Platform,
+  StyleSheet,
   Text,
   TouchableOpacity,
-  Image,
-  StyleSheet,
+  useWindowDimensions,
+  View,
 } from "react-native";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { LinearGradient } from "expo-linear-gradient";
-import { createVideoPlayer, VideoView } from "expo-video";
 import { StatusBar } from "expo-status-bar";
 import { getAuthRedirectParams } from "@/lib/authRedirect";
+import { fonts } from "@/constants/typography";
 import SlideToGetStarted from "@/components/SlideToGetStarted";
 
-// Optimized for mobile (~4 MB, 720p). Original was ~53 MB at 4K.
-const onboardingVideo = require("../../assets/videos/onboarding-optimized.mp4");
-const onboardingPoster = require("../../assets/images/welcome2.jpg");
-
-function OnboardingBackgroundVideo() {
-  const [player, setPlayer] = useState(null);
-  const [showPoster, setShowPoster] = useState(true);
-  const playerRef = useRef(null);
-
-  useEffect(() => {
-    const p = createVideoPlayer(onboardingVideo);
-    p.loop = true;
-    p.muted = true;
-    p.volume = 0;
-    p.bufferOptions = {
-      preferredForwardBufferDuration: 1,
-      minBufferForPlayback: 0.1,
-    };
-
-    playerRef.current = p;
-    setPlayer(p);
-    p.play();
-
-    const playingSub = p.addListener("playingChange", ({ isPlaying }) => {
-      if (isPlaying) setShowPoster(false);
-    });
-
-    const statusSub = p.addListener("statusChange", ({ status }) => {
-      if (status === "readyToPlay") setShowPoster(false);
-    });
-
-    return () => {
-      playingSub.remove();
-      statusSub.remove();
-      setPlayer(null);
-      setShowPoster(true);
-      playerRef.current = null;
-      requestAnimationFrame(() => {
-        try {
-          p.pause();
-          p.release();
-        } catch {
-          /* player may already be released during fast refresh */
-        }
-      });
-    };
-  }, []);
-
-  return (
-    <View style={styles.videoWrap} pointerEvents="none">
-      {showPoster ? (
-        <Image
-          source={onboardingPoster}
-          style={styles.video}
-          resizeMode="cover"
-        />
-      ) : null}
-      {player ? (
-        <VideoView
-          player={player}
-          style={styles.video}
-          contentFit="cover"
-          nativeControls={false}
-          allowsFullscreen={false}
-          allowsPictureInPicture={false}
-        />
-      ) : null}
-    </View>
-  );
-}
+const BG = "#F6F7F5";
+const BRAND_GREEN = "#00B665";
+const heroImage = require("../../assets/images/welcome-hero-green.jpg");
 
 const WelcomeScreen = () => {
   const router = useRouter();
   const params = useLocalSearchParams();
+  const { height: windowHeight } = useWindowDimensions();
   const authRedirectParams = getAuthRedirectParams(params.redirect);
   const [sliderKey, setSliderKey] = useState(0);
 
-  // Remount slider whenever this screen is focused so the ball resets
   useFocusEffect(
     useCallback(() => {
       setSliderKey((k) => k + 1);
@@ -104,88 +39,92 @@ const WelcomeScreen = () => {
       params: authRedirectParams,
     });
 
+  const goSignIn = () =>
+    router.push({
+      pathname: "/(auth)/sign-in",
+      params: authRedirectParams,
+    });
+
+  const heroHeight = Math.round(windowHeight * 0.58);
+
   return (
     <View style={styles.root}>
-      <StatusBar style="light" translucent backgroundColor="transparent" />
+      <StatusBar style="dark" translucent backgroundColor="transparent" />
 
-      <OnboardingBackgroundVideo />
-
-      <LinearGradient
-        colors={["transparent", "rgba(0,0,0,0.55)", "rgba(0,0,0,0.92)", "#000000"]}
-        locations={[0, 0.35, 0.65, 1]}
-        start={{ x: 0.5, y: 0 }}
-        end={{ x: 0.5, y: 1.2 }}
-        style={StyleSheet.absoluteFillObject}
-        pointerEvents="none"
-      />
-
-      <SafeAreaView style={styles.overlay} edges={["top", "bottom"]}>
-        <Image
-          source={require("../../assets/logos/applogo-hero.png")}
-          style={styles.logo}
-          resizeMode="contain"
+      {/* Top Editorial Hero Image */}
+      <View style={[styles.heroWrap, { height: heroHeight }]}>
+        <Image source={heroImage} style={styles.heroImg} resizeMode="cover" />
+        <LinearGradient
+          colors={["transparent", "rgba(246,247,245,0.25)", "rgba(246,247,245,0.88)", BG]}
+          locations={[0, 0.55, 0.85, 1]}
+          style={styles.heroFade}
+          pointerEvents="none"
         />
+      </View>
 
-        <View style={styles.bottomContent}>
-          <View style={{ marginBottom: 24 }}>
-            <Text style={styles.title}>Welcome to</Text>
-            <Text style={styles.subtitle}>The Ultimate Player's Arena</Text>
+      {/* Bottom Content */}
+      <SafeAreaView style={styles.content} edges={["bottom"]}>
+        <View style={styles.copyWrap}>
+          <Text style={styles.titleLine1}>Discover Your</Text>
+          <Text style={styles.titleLine2}>Ultimate Arena</Text>
+
+          <Text style={styles.subtitle}>
+            Courts, teams, and pickup games matched to your level in seconds.
+          </Text>
+        </View>
+
+        <View style={styles.actionsWrap}>
+          <View style={styles.sliderShadow}>
+            <SlideToGetStarted
+              key={sliderKey}
+              label="Swipe to start"
+              onComplete={goSignUp}
+              trackColor="#FFFFFF"
+              trackBorderColor="#E6FAD9"
+              labelFontFamily={fonts.oswaldBold}
+              labelColor="#111827"
+              thumbIconColor="#9AEA62"
+            />
           </View>
-
-          <SlideToGetStarted
-            key={sliderKey}
-            label="Get Started"
-            onComplete={goSignUp}
-            trackColor="#9AEA62"
-            labelColor="#0B1324"
-            thumbIconColor="#15803D"
-          />
 
           <TouchableOpacity
-            style={styles.secondaryBtn}
-            activeOpacity={0.8}
-            onPress={() =>
-              router.push({
-                pathname: "/(auth)/sign-in",
-                params: authRedirectParams,
-              })
-            }
+            onPress={goSignIn}
+            activeOpacity={0.75}
+            style={styles.signInRow}
           >
-            <Text style={styles.secondaryBtnText}>Already have an account</Text>
+            <Text style={styles.signInText}>
+              Already have an account?{" "}
+              <Text style={styles.signInLink}>Sign in</Text>
+            </Text>
           </TouchableOpacity>
 
-          <View style={styles.legalWrap}>
-            <Text style={styles.legalText}>
-              By continuing you agree to the{" "}
-              <Text
-                style={styles.legalLink}
-                onPress={() =>
-                  router.push({
-                    pathname: "/data-protection",
-                    params: { backTo: "/(auth)/welcome" },
-                  })
-                }
-              >
-                Privacy Policy
-              </Text>
-              {" "}and{" "}
-              <Text
-                style={styles.legalLink}
-                onPress={() =>
-                  router.push({
-                    pathname: "/terms-of-use",
-                    params: { backTo: "/(auth)/welcome" },
-                  })
-                }
-              >
-                Terms of Use
-              </Text>
-              .
+          <Text style={styles.legalText}>
+            By continuing you agree to the{" "}
+            <Text
+              style={styles.legalLink}
+              onPress={() =>
+                router.push({
+                  pathname: "/data-protection",
+                  params: { backTo: "/(auth)/welcome" },
+                })
+              }
+            >
+              Privacy Policy
             </Text>
-            <Text style={styles.legalSubtext}>
-              Children under 13 years old may not create an account.
+            {" "}and{" "}
+            <Text
+              style={styles.legalLink}
+              onPress={() =>
+                router.push({
+                  pathname: "/terms-of-use",
+                  params: { backTo: "/(auth)/welcome" },
+                })
+              }
+            >
+              Terms of Use
             </Text>
-          </View>
+            .
+          </Text>
         </View>
       </SafeAreaView>
     </View>
@@ -195,90 +134,93 @@ const WelcomeScreen = () => {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: "#000",
+    backgroundColor: BG,
   },
-  videoWrap: {
-    ...StyleSheet.absoluteFillObject,
+  heroWrap: {
+    width: "100%",
     overflow: "hidden",
   },
-  video: {
-    ...StyleSheet.absoluteFillObject,
+  heroImg: {
     width: "100%",
     height: "100%",
   },
-  overlay: {
+  heroFade: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 120,
+  },
+  content: {
     flex: 1,
-    justifyContent: "space-between",
-    paddingHorizontal: 16,
+    justifyContent: "flex-end",
+    paddingHorizontal: 24,
+    paddingBottom: 14,
   },
-  logo: {
-    width: 0,
-    height: 0,
-    marginTop: 8,
-    marginLeft: 4,
+  copyWrap: {
+    marginBottom: 22,
   },
-  bottomContent: {
-    paddingBottom: 16,
+  titleLine1: {
+    fontSize: 46,
+    lineHeight: 50,
+    fontFamily: fonts.jakarta,
+    color: "#0B0B0D",
+    letterSpacing: -0.8,
   },
-  title: {
-    color: "white",
-    fontSize: 48,
-    fontWeight: "800",
-    textTransform: "uppercase",
-    textAlign: "left",
-    marginBottom: 1,
-    textShadowColor: "rgba(0,0,0,0.5)",
-    textShadowOffset: { width: 2, height: 2 },
-    textShadowRadius: 4,
+  titleLine2: {
+    fontSize: 42,
+    lineHeight: 48,
+    fontFamily: fonts.script,
+    color: "#9CA3AF",
+    marginTop: 2,
   },
   subtitle: {
-    color: "white",
-    fontSize: 18,
-    fontWeight: "600",
-    textAlign: "left",
-    textShadowColor: "rgba(0,0,0,0.5)",
-    textShadowOffset: { width: 1, height: 1 },
-    textShadowRadius: 2,
+    fontSize: 14.5,
+    lineHeight: 21,
+    fontFamily: fonts.medium,
+    color: "#6B7280",
+    marginTop: 12,
+    maxWidth: 310,
   },
-  secondaryBtn: {
-    width: "100%",
-    maxWidth: 400,
-    alignSelf: "center",
-    paddingVertical: 14,
-    borderRadius: 999,
-    backgroundColor: "transparent",
-    borderWidth: 2,
-    borderColor: "white",
+  actionsWrap: {
+    marginTop: 0,
   },
-  secondaryBtnText: {
-    color: "white",
-    fontWeight: "bold",
-    fontSize: 18,
-    textAlign: "center",
+  sliderShadow: {
+    ...Platform.select({
+      ios: {
+        shadowColor: "#111827",
+        shadowOffset: { width: 0, height: 8 },
+        shadowOpacity: 0.08,
+        shadowRadius: 16,
+      },
+      android: { elevation: 3 },
+      default: {},
+    }),
   },
-  legalWrap: {
-    marginTop: 18,
-    paddingHorizontal: 8,
+  signInRow: {
     alignItems: "center",
+    marginTop: 8,
+    paddingVertical: 4,
   },
-  legalText: {
-    color: "rgba(226, 232, 240, 0.82)",
-    fontSize: 12,
-    lineHeight: 18,
-    textAlign: "center",
+  signInText: {
+    fontSize: 13.5,
+    color: "#6B7280",
     fontWeight: "500",
   },
-  legalLink: {
-    color: "#9AEA62",
+  signInLink: {
+    color: BRAND_GREEN,
     fontWeight: "700",
   },
-  legalSubtext: {
-    marginTop: 6,
-    color: "rgba(226, 232, 240, 0.72)",
+  legalText: {
+    marginTop: 8,
     fontSize: 11,
     lineHeight: 16,
+    color: "#9CA3AF",
     textAlign: "center",
-    fontWeight: "500",
+  },
+  legalLink: {
+    color: "#4B5563",
+    fontWeight: "600",
   },
 });
 

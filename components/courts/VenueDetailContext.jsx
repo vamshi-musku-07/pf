@@ -2,8 +2,8 @@ import { createContext, useCallback, useContext, useMemo, useState } from "react
 
 const VenueDetailContext = createContext(null);
 
-export function VenueDetailProvider({ children }) {
-  const [playlist, setPlaylist] = useState([]);
+export function VenueDetailProvider({ children, initialVenue = null }) {
+  const [playlist, setPlaylist] = useState(() => (initialVenue ? [initialVenue] : []));
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [slotsVenue, setSlotsVenue] = useState(null);
 

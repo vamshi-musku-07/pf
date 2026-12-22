@@ -1,18 +1,25 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   View,
   Text,
   TouchableOpacity,
   StyleSheet,
   ActivityIndicator,
+  Modal,
 } from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Image as ExpoImage } from "expo-image";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter, useFocusEffect } from "expo-router";
 import { useHomeUpcomingGames } from "@/hooks/useHomeUpcomingGames";
+import { homeCourtFromCard } from "@/components/teams/AttachBookedCourt";
+import PlayTicketScreen from "@/components/courts/PlayTicketScreen";
+import { CourtsAuthProvider } from "@/components/courts/useCourtsAuth";
+import { getTeamsAPI } from "@/services/TeamApi";
 import { fonts } from "@/constants/typography";
 
 const UPCOMING_EMPTY_ICON = require("../assets/images/upcoming-empty-calendar-3d.png");
+const COURT_FALLBACK_IMAGE = require("../assets/play/venue-rooftop-court.png");
 const LIME = "#9AEA62";
 
 const FONT = {
@@ -313,7 +320,163 @@ function UpcomingJoinedEventCard({ item, onPress, colors, isDark }) {
             </Text>
           </View>
         ) : null}
+
+        {item.creatorName ? (
+          <View style={S.joinedLocationRow}>
+            <Ionicons name="person-circle-outline" size={14} color={meta.accent} />
+            <Text style={[S.joinedLocation, { color: colors.date }]} numberOfLines={1}>
+              Hosted by {item.creatorName}
+            </Text>
+          </View>
+        ) : null}
       </View>
+    </TouchableOpacity>
+  );
+}
+
+function TicketDetail({ icon, label, value, colors, accent }) {
+  if (!value) return null;
+  return (
+    <View style={S.ticketDetail}>
+      <Ionicons name={icon} size={13} color={accent} />
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text style={[S.ticketDetailLabel, { color: colors.date }]}>{label}</Text>
+        <Text style={[S.ticketDetailValue, { color: colors.teamName }]} numberOfLines={1}>
+          {value}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+function UpcomingCourtTicketCard({ item, onPress, onViewTicket, onCreateTeam, linkedTeamId, onGoToTeam, colors, isDark }) {
+  const accent = "#15803D";
+  const notchBg = isDark ? "#0A0A0C" : "#F3F4F6";
+  const live = item.statusLabel === "Live now" || item.statusLabel === "Checked in";
+
+  return (
+    <TouchableOpacity
+      activeOpacity={onPress ? 0.88 : 1}
+      disabled={!onPress}
+      onPress={onPress}
+      style={[
+        S.ticketCard,
+        {
+          backgroundColor: colors.cardBg,
+          borderColor: colors.cardBorder,
+          borderWidth: colors.cardBorderWidth,
+          shadowOpacity: colors.cardShadowOpacity,
+        },
+      ]}
+    >
+      <View style={S.ticketTop}>
+        <ExpoImage
+          source={item.cover ? { uri: item.cover } : COURT_FALLBACK_IMAGE}
+          style={S.ticketPoster}
+          contentFit="cover"
+          cachePolicy="memory-disk"
+        />
+        <View style={S.ticketHead}>
+          <View style={S.joinedBadgeRow}>
+            <View style={[S.joinedCategoryBadge, { backgroundColor: isDark ? "#14532D" : "#DCFCE7" }]}>
+              <Ionicons name="tennisball-outline" size={13} color={isDark ? "#86EFAC" : accent} />
+              <Text
+                style={[S.joinedCategoryText, { color: isDark ? "#86EFAC" : accent }]}
+                numberOfLines={1}
+              >
+                {item.eventLabel}
+              </Text>
+            </View>
+            {item.isJoinedCourtGame ? (
+              <View style={[S.joinedStatusBadge, live ? { backgroundColor: "#FEF3C7" } : null]}>
+                <Ionicons
+                  name={live ? "radio-button-on" : "checkmark-circle"}
+                  size={12}
+                  color={live ? "#B45309" : "#15803D"}
+                />
+                <Text style={[S.joinedStatusText, live ? { color: "#B45309" } : null]}>
+                  {item.statusLabel}
+                </Text>
+              </View>
+            ) : (
+              <TouchableOpacity
+                onPress={onViewTicket}
+                activeOpacity={0.8}
+                style={S.ticketViewTopBtn}
+              >
+                <Ionicons name="qr-code-outline" size={12} color="#081126" />
+                <Text style={S.ticketViewTopText}>View ticket</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+          <Text style={[S.joinedTitle, { color: colors.teamName }]} numberOfLines={2}>
+            {item.title}
+          </Text>
+          {item.place ? (
+            <View style={S.joinedLocationRow}>
+              <Ionicons name="location-outline" size={13} color={accent} />
+              <Text style={[S.joinedLocation, { color: colors.date }]} numberOfLines={1}>
+                {item.place}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+      </View>
+
+      <View style={S.ticketDetailsGrid}>
+        <TicketDetail icon="calendar-outline" label="DATE" value={item.dateLongLabel} colors={colors} accent={accent} />
+        <TicketDetail icon="time-outline" label="TIME" value={item.timeLabel} colors={colors} accent={accent} />
+        <TicketDetail icon="grid-outline" label="COURT" value={item.courtName} colors={colors} accent={accent} />
+        <TicketDetail icon="hourglass-outline" label="DURATION" value={item.durationLabel} colors={colors} accent={accent} />
+      </View>
+
+      <View style={S.ticketDivider}>
+        <View style={[S.ticketNotch, S.ticketNotchLeft, { backgroundColor: notchBg }]} />
+        <View style={[S.ticketDash, { borderColor: colors.date }]} />
+        <View style={[S.ticketNotch, S.ticketNotchRight, { backgroundColor: notchBg }]} />
+      </View>
+
+      <View style={S.ticketFooter}>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={[S.ticketDetailLabel, { color: colors.date }]}>
+            {item.isJoinedCourtGame ? "HOSTED BY" : "BOOKING ID"}
+          </Text>
+          <Text style={[S.ticketCode, { color: colors.teamName }]} numberOfLines={1}>
+            {item.isJoinedCourtGame ? item.hostName || "Host" : item.ticketCode || "—"}
+          </Text>
+        </View>
+        {!item.isJoinedCourtGame && item.amountLabel ? (
+          <View style={{ alignItems: "flex-end" }}>
+            <Text style={[S.ticketDetailLabel, { color: colors.date }]}>PAID</Text>
+            <Text style={[S.ticketCode, { color: colors.teamName }]}>{item.amountLabel}</Text>
+          </View>
+        ) : null}
+      </View>
+
+      {linkedTeamId && onGoToTeam ? (
+        <View style={S.ticketCtaWrap}>
+          <TouchableOpacity
+            onPress={onGoToTeam}
+            activeOpacity={0.85}
+            style={S.ticketCreateTeamBtn}
+          >
+            <Ionicons name="people-outline" size={16} color="#081126" />
+            <Text style={S.ticketCreateTeamText}>Go to team</Text>
+            <Ionicons name="arrow-forward" size={15} color="#081126" />
+          </TouchableOpacity>
+        </View>
+      ) : onCreateTeam ? (
+        <View style={S.ticketCtaWrap}>
+          <TouchableOpacity
+            onPress={onCreateTeam}
+            activeOpacity={0.85}
+            style={S.ticketCreateTeamBtn}
+          >
+            <Ionicons name="people-outline" size={16} color="#081126" />
+            <Text style={S.ticketCreateTeamText}>Create your team</Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
     </TouchableOpacity>
   );
 }
@@ -382,6 +545,57 @@ export default function HomeUpcomingGamesSection({
       };
   const router = useRouter();
   const { upcoming, loading, refreshing, error, refresh } = useHomeUpcomingGames();
+  const [ticketBooking, setTicketBooking] = useState(null);
+  const [teamIdByBookingId, setTeamIdByBookingId] = useState({});
+  const [myTeams, setMyTeams] = useState([]);
+
+  const loadBookingTeamMap = useCallback(async () => {
+    if (!isSignedIn) return;
+    const merged = {};
+    try {
+      const raw = await AsyncStorage.getItem("court_booking_team_map_v1");
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object") Object.assign(merged, parsed);
+      }
+    } catch {
+      /* ignore */
+    }
+    try {
+      const res = await getTeamsAPI();
+      const list = res?.data || res?.teams || [];
+      setMyTeams(Array.isArray(list) ? list : []);
+      for (const t of list) {
+        const bId = String(t?.homeCourt?.bookingId || "");
+        const tId = String(t?._id || t?.id || "");
+        if (bId && tId) merged[bId] = tId;
+      }
+    } catch {
+      /* ignore */
+    }
+    setTeamIdByBookingId(merged);
+  }, [isSignedIn]);
+
+  const resolveLinkedTeamId = useCallback(
+    (item) => {
+      const bId = String(item?.bookingId || "");
+      if (bId && teamIdByBookingId[bId]) return teamIdByBookingId[bId];
+      const venue = String(item?.title || "").trim().toLowerCase();
+      if (!venue || myTeams.length === 0) return "";
+      const match = myTeams.find((t) => {
+        const loc = String(t?.location || "").trim().toLowerCase();
+        return loc && loc.includes(venue);
+      });
+      return match ? String(match._id || match.id || "") : "";
+    },
+    [teamIdByBookingId, myTeams],
+  );
+
+  useFocusEffect(
+    useCallback(() => {
+      loadBookingTeamMap();
+    }, [loadBookingTeamMap]),
+  );
 
   useFocusEffect(
     useCallback(() => {
@@ -398,6 +612,9 @@ export default function HomeUpcomingGamesSection({
 
   const openItem = useCallback(
     (item) => {
+      if (item?.kind === "courtBooking") {
+        return;
+      }
       if (item?.kind === "joinedEvent" && item.eventId) {
         router.push({
           pathname: "/events",
@@ -432,7 +649,7 @@ export default function HomeUpcomingGamesSection({
     return (
       <View style={S.section}>
         <UpcomingTitle color={colors.title} />
-        <Text style={[S.subtitle, { color: colors.subtitle }]}>Games and joined events</Text>
+        <Text style={[S.subtitle, { color: colors.subtitle }]}>Games, court bookings and events</Text>
         <View
           style={[
             S.emptyBox,
@@ -450,7 +667,7 @@ export default function HomeUpcomingGamesSection({
             Sign in to see your schedule
           </Text>
           <Text style={[S.emptyBody, { color: colors.emptyBody }]}>
-            Team games and events you join will show up here.
+            Team games, court bookings and events you join will show up here.
           </Text>
         </View>
       </View>
@@ -462,7 +679,7 @@ export default function HomeUpcomingGamesSection({
       <View style={S.headerRow}>
         <View>
           <UpcomingTitle color={colors.title} />
-          <Text style={[S.subtitle, { color: colors.subtitle }]}>Games and joined events</Text>
+          <Text style={[S.subtitle, { color: colors.subtitle }]}>Games, court bookings and events</Text>
         </View>
         <TouchableOpacity
           onPress={() => refresh({ force: true })}
@@ -527,7 +744,7 @@ export default function HomeUpcomingGamesSection({
             Nothing booked yet
           </Text>
           <Text style={[S.emptyBody, { color: colors.emptyBody }]}>
-            Create a team to schedule games, or browse local events to join.
+            Book a court, create a team to schedule games, or browse local events to join.
           </Text>
           <TouchableOpacity onPress={openEvents} style={S.emptyBtn} activeOpacity={0.85}>
             <Ionicons name="compass-outline" size={16} color="#111827" />
@@ -549,7 +766,35 @@ export default function HomeUpcomingGamesSection({
       ) : (
         <View style={S.list}>
           {upcoming.map((item) =>
-            item.kind === "joinedEvent" ? (
+            item.kind === "courtBooking" ? (
+              <UpcomingCourtTicketCard
+                key={String(item.id)}
+                item={item}
+                colors={colors}
+                isDark={isDark}
+                linkedTeamId={resolveLinkedTeamId(item)}
+                onGoToTeam={() => {
+                  const tId = resolveLinkedTeamId(item);
+                  if (tId) router.push(`/team/${tId}`);
+                }}
+                onViewTicket={() => {
+                  if (item.booking) setTicketBooking(item.booking);
+                }}
+                onCreateTeam={() => {
+                  const court = homeCourtFromCard(item);
+                  router.push({
+                    pathname: "/(tabs)/CreateTeam",
+                    params: {
+                      backTo: "home",
+                      ...(court.bookingId || court.venueName
+                        ? { homeCourt: JSON.stringify(court) }
+                        : {}),
+                      ...(court.sport ? { sport: court.sport } : {}),
+                    },
+                  });
+                }}
+              />
+            ) : item.kind === "joinedEvent" ? (
               <UpcomingJoinedEventCard
                 key={String(item.id)}
                 item={item}
@@ -575,11 +820,156 @@ export default function HomeUpcomingGamesSection({
           )}
         </View>
       )}
+
+      <Modal
+        visible={Boolean(ticketBooking)}
+        animationType="slide"
+        onRequestClose={() => setTicketBooking(null)}
+        statusBarTranslucent
+      >
+        {ticketBooking ? (
+          <CourtsAuthProvider>
+            <PlayTicketScreen
+              bookings={[ticketBooking]}
+              onClose={() => setTicketBooking(null)}
+            />
+          </CourtsAuthProvider>
+        ) : null}
+      </Modal>
     </View>
   );
 }
 
 const S = StyleSheet.create({
+  ticketCard: {
+    borderRadius: 20,
+    paddingTop: 14,
+    borderWidth: 1,
+    shadowColor: "#0F172A",
+    shadowOpacity: 0.1,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 0,
+    overflow: "hidden",
+  },
+  ticketTop: {
+    flexDirection: "row",
+    paddingHorizontal: 14,
+    gap: 12,
+  },
+  ticketPoster: {
+    width: 76,
+    height: 76,
+    borderRadius: 14,
+    backgroundColor: "#E5E7EB",
+  },
+  ticketHead: {
+    flex: 1,
+    minWidth: 0,
+  },
+  ticketDetailsGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    paddingHorizontal: 14,
+    marginTop: 14,
+    rowGap: 10,
+  },
+  ticketDetail: {
+    width: "50%",
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 6,
+    paddingRight: 8,
+  },
+  ticketDetailLabel: {
+    fontSize: 9,
+    letterSpacing: 0.8,
+    fontFamily: FONT.bodySemi,
+  },
+  ticketDetailValue: {
+    marginTop: 1,
+    fontSize: 12,
+    fontFamily: FONT.bodyBold,
+  },
+  ticketDivider: {
+    marginTop: 14,
+    height: 20,
+    justifyContent: "center",
+  },
+  ticketDash: {
+    marginHorizontal: 16,
+    borderTopWidth: 1,
+    borderStyle: "dashed",
+    opacity: 0.5,
+  },
+  ticketNotch: {
+    position: "absolute",
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+  },
+  ticketNotchLeft: { left: -10 },
+  ticketNotchRight: { right: -10 },
+  ticketFooter: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 14,
+    paddingTop: 4,
+    paddingBottom: 14,
+  },
+  ticketCode: {
+    marginTop: 1,
+    fontSize: 13,
+    fontFamily: FONT.bodyBold,
+    letterSpacing: 0.4,
+  },
+  ticketViewTopBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: LIME,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  ticketViewTopText: {
+    fontSize: 11.5,
+    fontFamily: FONT.bodyBold,
+    color: "#081126",
+  },
+  ticketCtaWrap: {
+    paddingHorizontal: 14,
+    paddingBottom: 14,
+    paddingTop: 2,
+  },
+  ticketCreateTeamBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    backgroundColor: LIME,
+    height: 44,
+    borderRadius: 12,
+  },
+  ticketCreateTeamText: {
+    fontSize: 14,
+    fontFamily: FONT.bodyBold,
+    color: "#081126",
+  },
+  ticketViewBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    backgroundColor: LIME,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 12,
+  },
+  ticketViewText: {
+    fontSize: 12,
+    fontFamily: FONT.bodyBold,
+    color: "#111827",
+  },
   section: {
     marginBottom: 22,
     marginTop: 4,
@@ -733,10 +1123,10 @@ const S = StyleSheet.create({
     fontFamily: FONT.bodyBold,
   },
   joinedTitle: {
-    fontSize: 16,
-    lineHeight: 20,
-    fontFamily: FONT.bodyBold,
-    letterSpacing: -0.2,
+    fontSize: 18,
+    lineHeight: 22,
+    fontFamily: FONT.heading,
+    letterSpacing: 0.2,
   },
   joinedMetaRow: {
     marginTop: 8,
@@ -842,11 +1232,12 @@ const S = StyleSheet.create({
   },
   teamName: {
     marginTop: 8,
-    fontSize: 11,
-    fontFamily: FONT.bodyBold,
+    fontSize: 13,
+    fontFamily: FONT.heading,
+    letterSpacing: 0.2,
     color: "#111827",
     textAlign: "center",
-    lineHeight: 14,
+    lineHeight: 16,
   },
   time: {
     fontSize: 22,

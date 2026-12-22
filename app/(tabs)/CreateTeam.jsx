@@ -1,11 +1,11 @@
 import { Ionicons } from "@expo/vector-icons";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as ImagePicker from "expo-image-picker";
 import { ensurePhotoLibraryAccess } from "@/lib/photoLibraryAccess";
 import { Image as ExpoImage } from "expo-image";
 import {
-  ActivityIndicator,
   Alert,
   Image,
   KeyboardAvoidingView,
@@ -19,6 +19,8 @@ import {
 } from "react-native";
 import { useTeams } from "@/hooks/useTeams";
 import GooglePlacesInput from "@/components/GooglePlacesInput";
+import AttachBookedCourt, { homeCourtLocation } from "@/components/teams/AttachBookedCourt";
+import { IosSpinner } from "@/components/posts/CourtGameJoinSheet";
 import { getTeamByIdAPI } from "@/services/TeamApi";
 import {
   BACK_TO_HOME,
@@ -109,7 +111,7 @@ const STEPS = [
   "Sport",
   "Team Type",
   "Age Group",
-  "Location",
+  "Venue Details",
   "Team Name",
   "Season",
   "Team Logo",
@@ -153,6 +155,7 @@ const CreateTeam = () => {
   const [teamType, setTeamType] = useState("");
   const [ageGroup, setAgeGroup] = useState("");
   const [location, setLocation] = useState("");
+  const [homeCourt, setHomeCourt] = useState(null);
   const [teamName, setTeamName] = useState("");
   const [season, setSeason] = useState("");
   const [teamlogo, setTeamlogo] = useState("");
@@ -180,6 +183,7 @@ const CreateTeam = () => {
     setTeamType(INITIAL_FORM.teamType);
     setAgeGroup(INITIAL_FORM.ageGroup);
     setLocation(INITIAL_FORM.location);
+    setHomeCourt(null);
     setTeamName(INITIAL_FORM.teamName);
     setSeason(INITIAL_FORM.season);
     setTeamlogo(INITIAL_FORM.teamlogo);
@@ -195,6 +199,8 @@ const CreateTeam = () => {
 
       const rawSport = paramsRef.current?.sport;
       const incomingSport = Array.isArray(rawSport) ? rawSport[0] : rawSport;
+      const rawHomeCourt = paramsRef.current?.homeCourt;
+      const incomingHomeCourt = Array.isArray(rawHomeCourt) ? rawHomeCourt[0] : rawHomeCourt;
 
       resetCreateForm();
 
@@ -207,14 +213,34 @@ const CreateTeam = () => {
         if (match) setSport(match.name);
       }
 
+      // Preselect booked court when coming from Home Upcoming court ticket.
+      if (incomingHomeCourt) {
+        try {
+          const parsedCourt = JSON.parse(String(incomingHomeCourt));
+          if (parsedCourt && (parsedCourt.bookingId || parsedCourt.venueName)) {
+            setHomeCourt(parsedCourt);
+            const loc = homeCourtLocation(parsedCourt);
+            if (loc) setLocation(loc);
+          }
+        } catch {
+          /* ignore malformed param */
+        }
+      }
+
       // Clear one-shot params. Do not depend on sportParam in this callback —
       // clearing it would re-run the effect and wipe the selection.
       if (
         paramsRef.current?.mode != null ||
         paramsRef.current?.teamId != null ||
-        paramsRef.current?.sport != null
+        paramsRef.current?.sport != null ||
+        paramsRef.current?.homeCourt != null
       ) {
-        router.setParams({ mode: undefined, teamId: undefined, sport: undefined });
+        router.setParams({
+          mode: undefined,
+          teamId: undefined,
+          sport: undefined,
+          homeCourt: undefined,
+        });
       }
     }, [isEditMode, resetCreateForm, router]),
   );
@@ -240,6 +266,7 @@ const CreateTeam = () => {
         setTeamType(team.teamType || "");
         setAgeGroup(team.ageGroup || "");
         setLocation(team.location || "");
+        setHomeCourt(team.homeCourt?.bookingId ? team.homeCourt : null);
         setTeamName(team.teamName || "");
         setSeason(team.season || "");
         setTeamlogo(team.teamlogo || "");
@@ -326,7 +353,12 @@ const CreateTeam = () => {
             formData.append("teamType", teamType);
             formData.append("ageGroup", ageGroup);
             formData.append("location", location.trim());
-            formData.append("season", season);
+            if (season.trim()) {
+              formData.append("season", season.trim());
+            }
+            if (homeCourt || isEditMode) {
+              formData.append("homeCourt", homeCourt ? JSON.stringify(homeCourt) : "null");
+            }
             formData.append("teamlogoFile", {
               uri: customTeamLogo.uri,
               type: customTeamLogo.mimeType || "image/jpeg",
@@ -340,14 +372,36 @@ const CreateTeam = () => {
             teamType,
             ageGroup,
             location: location.trim(),
-            season,
+            ...(season.trim() ? { season: season.trim() } : {}),
             teamlogo,
+            ...(homeCourt || isEditMode ? { homeCourt: homeCourt || null } : {}),
           };
 
+      let createdTeamId = "";
       if (isEditMode) {
         await updateTeam(editTeamIdParam, payload);
+        createdTeamId = String(editTeamIdParam || "");
       } else {
-        await createTeam(payload);
+        const created = await createTeam(payload);
+        createdTeamId = String(
+          created?.team?._id ||
+            created?.team?.id ||
+            created?.data?._id ||
+            created?.data?.id ||
+            created?._id ||
+            created?.id ||
+            "",
+        );
+        if (createdTeamId && homeCourt?.bookingId) {
+          try {
+            const raw = await AsyncStorage.getItem("court_booking_team_map_v1");
+            const map = raw ? JSON.parse(raw) : {};
+            map[String(homeCourt.bookingId)] = createdTeamId;
+            await AsyncStorage.setItem("court_booking_team_map_v1", JSON.stringify(map));
+          } catch {
+            /* ignore */
+          }
+        }
         resetCreateForm();
       }
 
@@ -358,7 +412,11 @@ const CreateTeam = () => {
             if (!isEditMode) {
               resetCreateForm();
             }
-            router.replace("/(tabs)/teams");
+            if (createdTeamId) {
+              router.replace(`/team/${createdTeamId}`);
+            } else {
+              router.replace("/(tabs)/teams");
+            }
           },
         },
       ]);
@@ -375,7 +433,7 @@ const CreateTeam = () => {
     return (
       <View style={{ flex: 1, backgroundColor: T.bg }} className="items-center justify-center px-6">
         <StatusBar barStyle={isDark ? "light-content" : "dark-content"} />
-        <ActivityIndicator size="large" color={T.text} />
+        <IosSpinner size={28} color={T.text} />
         <Text style={{ color: T.textDim }} className="font-semibold mt-4">Loading team details...</Text>
       </View>
     );
@@ -518,17 +576,30 @@ const CreateTeam = () => {
       case 3:
         return (
           <View>
-            <Text style={stepHeadingStyle(T.text)}>Location</Text>
-            <Text style={{ color: T.textDim }} className="text-sm mb-5">Where is your team based?</Text>
+            <Text style={stepHeadingStyle(T.text)}>Venue Details</Text>
+            <Text style={{ color: T.textDim }} className="text-sm mb-5">Where do you play your games?</Text>
             <GooglePlacesInput
               key={`location-${formKey}`}
               value={location}
-              onSelect={setLocation}
+              onSelect={(next) => {
+                setLocation(next);
+                if (homeCourt && next !== homeCourtLocation(homeCourt)) setHomeCourt(null);
+              }}
               placeholder="City, State"
               inputStyle={{
                 backgroundColor: T.surface,
                 borderWidth: 2,
                 borderColor: T.border,
+              }}
+            />
+            <AttachBookedCourt
+              T={T}
+              isDark={isDark}
+              sport={sport}
+              value={homeCourt}
+              onChange={(court) => {
+                setHomeCourt(court);
+                if (court) setLocation(homeCourtLocation(court));
               }}
             />
           </View>
@@ -560,7 +631,7 @@ const CreateTeam = () => {
         return (
           <View>
             <Text style={stepHeadingStyle(T.text)}>Season</Text>
-            <Text style={{ color: T.textDim }} className="text-sm mb-5">Which season is this team for?</Text>
+            <Text style={{ color: T.textDim }} className="text-sm mb-5">Which season is this team for? (Optional)</Text>
             {seasonOptions.map((s) => {
               const selected = season === s.name;
               return (
@@ -741,13 +812,29 @@ const CreateTeam = () => {
             }}
           >
             {loading ? (
-              <ActivityIndicator color={isDark ? "#000" : "#fff"} />
+              <IosSpinner size={20} color={isDark ? "#000000" : "#FFFFFF"} />
             ) : (
               <Text style={{ color: canProceed() && !loading ? (isDark ? "#000" : "#fff") : (isDark ? "#6B7280" : "#fff") }} className="font-bold text-[16px]">
                 {step === STEPS.length - 1 ? (isEditMode ? "Update Team" : "Create Team") : "Continue"}
               </Text>
             )}
           </TouchableOpacity>
+          {step === 5 ? (
+            <TouchableOpacity
+              onPress={() => {
+                setSeason("");
+                setError("");
+                setStep(6);
+              }}
+              disabled={loading}
+              activeOpacity={0.75}
+              className="py-3 mt-2 items-center"
+            >
+              <Text style={{ color: T.textDim }} className="font-semibold text-[15px]">
+                Skip for now
+              </Text>
+            </TouchableOpacity>
+          ) : null}
         </View>
       </KeyboardAvoidingView>
     </View>

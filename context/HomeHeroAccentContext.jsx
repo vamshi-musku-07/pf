@@ -12,10 +12,11 @@ export function HomeHeroAccentProvider({ children }) {
   const progress = useSharedValue(0);
   const direction = useSharedValue(1);
   const cardCount = useSharedValue(0);
+  const videoTime = useSharedValue(0);
 
   const value = useMemo(
-    () => ({ frontIndex, progress, direction, cardCount }),
-    [cardCount, direction, frontIndex, progress]
+    () => ({ frontIndex, progress, direction, cardCount, videoTime }),
+    [cardCount, direction, frontIndex, progress, videoTime]
   );
 
   return (

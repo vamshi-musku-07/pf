@@ -11,7 +11,8 @@ import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { fetchLiveVenues, getCourtsCatalogBaseUrl } from "@/components/courts/courtsApi";
 import { presentLiveVenue } from "@/components/courts/playVenue";
-import { getCachedDeviceLocation } from "@/components/courts/locationService";
+import { PlaceProvider, usePlace } from "@/components/courts/PlaceContext";
+import { LocationPickerHost, useLocationPicker } from "@/components/courts/useLocationPicker";
 import { venueKm, venuesForPlace } from "@/components/courts/venueFilters";
 import { BACK_TO_HOME } from "@/lib/navigationBack";
 import { fonts } from "@/constants/typography";
@@ -169,10 +170,21 @@ function CourtSkeleton({ colors }) {
 /**
  * Home — Popular courts near you (4–5 random nearby venues).
  */
-export default function HomePopularCourtsSection({ isDark = false }) {
+export default function HomePopularCourtsSection(props) {
+  return (
+    <PlaceProvider>
+      <HomePopularCourtsSectionInner {...props} />
+    </PlaceProvider>
+  );
+}
+
+function HomePopularCourtsSectionInner({ isDark = false }) {
   const router = useRouter();
+  const { place, ready } = usePlace();
+  const locationPicker = useLocationPicker({ autoPrompt: false });
   const [loading, setLoading] = useState(() => Boolean(getCourtsCatalogBaseUrl()));
   const [venues, setVenues] = useState([]);
+  const headingLocation = locationPicker.place;
 
   const colors = useMemo(
     () =>
@@ -202,8 +214,21 @@ export default function HomePopularCourtsSection({ isDark = false }) {
     [isDark],
   );
 
+  const placeKey = !ready
+    ? ""
+    : place?.mode === "city"
+      ? `city:${String(place.city || place.primary || "").toLowerCase()}`
+      : place?.mode === "gps" &&
+          Number.isFinite(place.latitude) &&
+          Number.isFinite(place.longitude)
+        ? `gps:${place.latitude.toFixed(4)},${place.longitude.toFixed(4)}`
+        : place?.primary
+          ? `place:${String(place.primary).toLowerCase()}`
+          : "none";
+
   useEffect(() => {
     let cancelled = false;
+    if (!ready) return undefined;
     if (!getCourtsCatalogBaseUrl()) {
       setLoading(false);
       setVenues([]);
@@ -213,10 +238,7 @@ export default function HomePopularCourtsSection({ isDark = false }) {
     (async () => {
       setLoading(true);
       try {
-        const [data, place] = await Promise.all([
-          fetchLiveVenues(),
-          getCachedDeviceLocation().catch(() => null),
-        ]);
+        const data = await fetchLiveVenues();
         if (cancelled) return;
 
         // Keep raw locality before presentLiveVenue overwrites `area` with city
@@ -279,16 +301,23 @@ export default function HomePopularCourtsSection({ isDark = false }) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [place, placeKey, ready]);
 
   const openVenue = useCallback(
     (venue) => {
       const id = venue?.id != null ? String(venue.id) : "";
+      let venueData = "";
+      try {
+        venueData = venue ? JSON.stringify(venue) : "";
+      } catch {
+        venueData = "";
+      }
       router.push({
         pathname: "/courts",
         params: {
           backTo: BACK_TO_HOME,
           ...(id ? { venueId: id } : {}),
+          ...(venueData ? { venueData } : {}),
         },
       });
     },
@@ -302,38 +331,61 @@ export default function HomePopularCourtsSection({ isDark = false }) {
     });
   }, [router]);
 
-  if (!loading && venues.length === 0) return null;
+  if (!loading && venues.length === 0) {
+    return <LocationPickerHost picker={locationPicker} />;
+  }
 
   return (
-    <View style={[styles.section, { backgroundColor: colors.sectionBg }]}>
-      <View style={styles.sectionInner}>
-        <View style={styles.headerRow}>
-          <Text style={[styles.title, { color: colors.title }]}>Popular courts near you</Text>
-          <TouchableOpacity onPress={openAllCourts} activeOpacity={0.8} hitSlop={8}>
-            <Text style={[styles.seeAll, { color: colors.muted }]}>See all</Text>
-          </TouchableOpacity>
-        </View>
-
-        <View style={styles.list}>
-          {loading
-            ? Array.from({ length: 4 }, (_, i) => <CourtSkeleton key={`skel-${i}`} colors={colors} />)
-            : venues.map((venue) => (
-                <CourtCard
-                  key={String(venue.id)}
-                  venue={venue}
-                  colors={colors}
-                  onBook={() => openVenue(venue)}
-                />
-              ))}
-        </View>
-
-        {loading ? (
-          <View style={styles.loadingHint}>
-            <ActivityIndicator size="small" color={colors.muted} />
+    <>
+      <View style={[styles.section, { backgroundColor: colors.sectionBg }]}>
+        <View style={styles.sectionInner}>
+          <View style={styles.headerRow}>
+            <View style={styles.headerText}>
+              <Text style={[styles.title, { color: colors.title }]}>Popular courts near you</Text>
+              <TouchableOpacity
+                onPress={locationPicker.open}
+                activeOpacity={0.75}
+                hitSlop={8}
+                style={styles.headingLocationRow}
+                accessibilityRole="button"
+                accessibilityLabel={`Change location, ${headingLocation}`}
+              >
+                <Text
+                  style={[styles.headingLocation, { color: colors.muted }]}
+                  numberOfLines={1}
+                >
+                  {headingLocation}
+                </Text>
+                <Ionicons name="chevron-down" size={12} color={colors.muted} />
+              </TouchableOpacity>
+            </View>
+            <TouchableOpacity onPress={openAllCourts} activeOpacity={0.8} hitSlop={8}>
+              <Text style={[styles.seeAll, { color: colors.muted }]}>See all</Text>
+            </TouchableOpacity>
           </View>
-        ) : null}
+
+          <View style={styles.list}>
+            {loading
+              ? Array.from({ length: 4 }, (_, i) => <CourtSkeleton key={`skel-${i}`} colors={colors} />)
+              : venues.map((venue) => (
+                  <CourtCard
+                    key={String(venue.id)}
+                    venue={venue}
+                    colors={colors}
+                    onBook={() => openVenue(venue)}
+                  />
+                ))}
+          </View>
+
+          {loading ? (
+            <View style={styles.loadingHint}>
+              <ActivityIndicator size="small" color={colors.muted} />
+            </View>
+          ) : null}
+        </View>
       </View>
-    </View>
+      <LocationPickerHost picker={locationPicker} />
+    </>
   );
 }
 
@@ -351,18 +403,39 @@ const styles = StyleSheet.create({
   },
   headerRow: {
     flexDirection: "row",
-    alignItems: "center",
+    alignItems: "flex-start",
     justifyContent: "space-between",
     marginBottom: 14,
+    gap: 12,
+  },
+  headerText: {
+    flex: 1,
+    minWidth: 0,
   },
   title: {
     fontFamily: fonts.oswaldBold,
     fontSize: 20,
     letterSpacing: 0.2,
   },
+  headingLocationRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    gap: 2,
+    marginTop: 2,
+    maxWidth: "100%",
+  },
+  headingLocation: {
+    flexShrink: 1,
+    minWidth: 0,
+    fontFamily: fonts.regular,
+    fontSize: 12,
+    lineHeight: 15,
+  },
   seeAll: {
     fontFamily: fonts.semiBold,
     fontSize: 13,
+    marginTop: 4,
   },
   list: {
     gap: 12,

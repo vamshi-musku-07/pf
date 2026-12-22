@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Dimensions,
@@ -13,7 +13,7 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { ALL_CITIES, POPULAR_CITIES } from "./indianCities";
+import { cityCatalogForMarket, resolveCityMarket } from "./cityCatalog";
 import { useHomeTheme } from "./usePlayTheme";
 import Text, { FONT } from "./PlayText";
 
@@ -34,6 +34,7 @@ export default function LocationPickerSheet({
   visible,
   busy = false,
   currentLabel,
+  place = null,
   onClose,
   onSelectCity,
   onUseCurrent,
@@ -41,6 +42,15 @@ export default function LocationPickerSheet({
   const insets = useSafeAreaInsets();
   const { isDark } = useHomeTheme();
   const [query, setQuery] = useState("");
+  const detectedMarket = useMemo(() => resolveCityMarket(place), [place]);
+  const [market, setMarket] = useState(detectedMarket);
+  const catalog = useMemo(() => cityCatalogForMarket(market), [market]);
+
+  useEffect(() => {
+    if (!visible) return;
+    setMarket(detectedMarket);
+    setQuery("");
+  }, [detectedMarket, visible]);
 
   const theme = useMemo(
     () =>
@@ -77,25 +87,25 @@ export default function LocationPickerSheet({
   const q = query.trim().toLowerCase();
 
   const popular = useMemo(() => {
-    if (!q) return POPULAR_CITIES;
-    return POPULAR_CITIES.filter((c) => c.name.toLowerCase().includes(q));
-  }, [q]);
+    if (!q) return catalog.popular;
+    return catalog.popular.filter((c) => c.name.toLowerCase().includes(q));
+  }, [catalog.popular, q]);
 
   const popularColumns = useMemo(() => chunkColumns(popular), [popular]);
 
   const cities = useMemo(() => {
-    if (!q) return ALL_CITIES;
-    return ALL_CITIES.filter((name) => name.toLowerCase().includes(q));
-  }, [q]);
+    if (!q) return catalog.all;
+    return catalog.all.filter((name) => name.toLowerCase().includes(q));
+  }, [catalog.all, q]);
 
   const selectCity = (name) => {
     onSelectCity?.({
       label: name,
       primary: name,
-      secondary: "India",
+      secondary: catalog.country,
       city: name,
       region: "",
-      country: "India",
+      country: catalog.country,
       latitude: null,
       longitude: null,
     });
@@ -111,6 +121,48 @@ export default function LocationPickerSheet({
         <Text style={[styles.title, { color: theme.text, fontFamily: FONT.heading }]}>
           Location
         </Text>
+      </View>
+
+      <View
+        style={[
+          styles.marketToggle,
+          { backgroundColor: theme.search, borderColor: theme.border },
+        ]}
+      >
+        {[
+          { id: "in", label: "India" },
+          { id: "us", label: "USA" },
+        ].map((option) => {
+          const selected = market === option.id;
+          return (
+            <Pressable
+              key={option.id}
+              onPress={() => {
+                setMarket(option.id);
+                setQuery("");
+              }}
+              style={[
+                styles.marketOption,
+                selected && { backgroundColor: theme.accent },
+              ]}
+              accessibilityRole="button"
+              accessibilityState={{ selected }}
+              accessibilityLabel={`Show ${option.label} cities`}
+            >
+              <Text
+                style={[
+                  styles.marketOptionText,
+                  {
+                    color: selected ? (isDark ? "#111111" : "#FFFFFF") : theme.muted,
+                    fontFamily: FONT.bodySemi,
+                  },
+                ]}
+              >
+                {option.label}
+              </Text>
+            </Pressable>
+          );
+        })}
       </View>
 
       <View
@@ -308,6 +360,24 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 22,
     letterSpacing: -0.3,
+  },
+  marketToggle: {
+    flexDirection: "row",
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: 4,
+    marginBottom: 12,
+    gap: 4,
+  },
+  marketOption: {
+    flex: 1,
+    height: 36,
+    borderRadius: 9,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  marketOptionText: {
+    fontSize: 14,
   },
   searchBox: {
     flexDirection: "row",

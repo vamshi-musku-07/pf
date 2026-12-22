@@ -12,6 +12,7 @@ import {
   View,
 } from "react-native";
 import Svg, { Path } from "react-native-svg";
+import { fonts } from "@/constants/typography";
 
 export const AUTH_GREEN = "#9AEA62";
 export const AUTH_GREEN_TEXT = "#4D7C0F";
@@ -256,10 +257,10 @@ export function AuthSheetHeader({ mode }) {
     <View style={{ alignItems: "center", marginBottom: 22, paddingTop: 8 }}>
       <Text
         style={{
-          fontSize: 28,
-          fontWeight: "800",
+          fontSize: 30,
+          fontFamily: fonts.jakarta,
           color: "#111827",
-          letterSpacing: -0.4,
+          letterSpacing: 0.2,
           marginBottom: 8,
         }}
       >
@@ -406,7 +407,7 @@ export function AuthDivider() {
   );
 }
 
-function GoogleMark({ size = 20 }) {
+export function GoogleMark({ size = 20 }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 48 48">
       <Path
@@ -503,35 +504,6 @@ export function AuthSocialRow({
   onMobile,
 }) {
   const handleMobile = onMobile || (() => onComingSoon?.("Mobile number"));
-
-  if (Platform.OS === "android") {
-    return (
-      <View style={{ flexDirection: "row", gap: 10 }}>
-        <AuthSocialButton
-          label="Google"
-          accessibilityLabel="Continue with Google"
-          onPress={googleAvailable ? onGoogle : () => onComingSoon?.("Google")}
-          loading={googleLoading}
-          disabled={googleLoading}
-          icon={<GoogleMark size={20} />}
-          backgroundColor="#FFFFFF"
-          textColor="#1F2937"
-          borderColor="#E5E7EB"
-          shadow
-        />
-        <AuthSocialButton
-          label="Mobile number"
-          accessibilityLabel="Continue with mobile number"
-          onPress={handleMobile}
-          icon={<Ionicons name="call" size={18} color="#1F2937" />}
-          backgroundColor="#FFFFFF"
-          textColor="#1F2937"
-          borderColor="#E5E7EB"
-          shadow
-        />
-      </View>
-    );
-  }
 
   return (
     <View style={{ flexDirection: "row", justifyContent: "center", gap: 16 }}>

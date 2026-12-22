@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AppState, StyleSheet, View } from "react-native";
+import { useIsFocused } from "@react-navigation/native";
 import { Image as ExpoImage } from "expo-image";
 import { useFocusEffect } from "expo-router";
+import { useVideoPlayer, VideoView } from "expo-video";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
   Easing,
@@ -9,6 +11,7 @@ import Animated, {
   cancelAnimation,
   interpolate,
   runOnJS,
+  useAnimatedReaction,
   useAnimatedStyle,
   useSharedValue,
   withSpring,
@@ -76,16 +79,17 @@ export default function HomeHeroCardStack({
   }, []);
 
   const scheduleNext = useCallback(
-    (delay = autoplayInterval) => {
+    (delay) => {
       clearTimer();
       if (!autoplay || n < 2) return;
       if (!screenFocused.current) return;
+      const interval = delay ?? cards[frontIndex.value]?.autoplayInterval ?? autoplayInterval;
       timerRef.current = setTimeout(() => {
         timerRef.current = null;
         advanceAutoRef.current?.();
-      }, delay);
+      }, interval);
     },
-    [autoplay, autoplayInterval, clearTimer, n],
+    [autoplay, autoplayInterval, cards, clearTimer, frontIndex, n],
   );
 
   const unlockAutoplay = useCallback(() => {
@@ -202,8 +206,8 @@ export default function HomeHeroCardStack({
 
   const resumeAutoplaySoon = useCallback(() => {
     userPaused.current = false;
-    scheduleNext(autoplayInterval);
-  }, [autoplayInterval, scheduleNext]);
+    scheduleNext();
+  }, [scheduleNext]);
 
   useFocusEffect(
     useCallback(() => {
@@ -445,20 +449,87 @@ function HeroCard({
         style,
       ]}
     >
-      <ExpoImage
-        source={card.image}
-        style={StyleSheet.absoluteFillObject}
-        contentFit="cover"
-        contentPosition="center"
-        cachePolicy="memory-disk"
-        recyclingKey={`home-hero-stack-${card.key}`}
-        transition={0}
-      />
+      {card.video ? (
+        <HeroCardVideo source={card.video} cardIndex={cardIndex} frontIndex={frontIndex} />
+      ) : (
+        <ExpoImage
+          source={card.image}
+          style={StyleSheet.absoluteFillObject}
+          contentFit="cover"
+          contentPosition="center"
+          cachePolicy="memory-disk"
+          recyclingKey={`home-hero-stack-${card.key}`}
+          transition={0}
+        />
+      )}
     </Animated.View>
   );
 }
 
+function HeroCardVideo({ source, cardIndex, frontIndex }) {
+  const [isFront, setIsFront] = useState(false);
+  const isFocused = useIsFocused();
+  const videoTime = useHomeHeroAccent()?.videoTime;
+  const player = useVideoPlayer(source, (videoPlayer) => {
+    videoPlayer.muted = true;
+  });
+
+  useAnimatedReaction(
+    () => frontIndex.value === cardIndex,
+    (isFrontCard, wasFrontCard) => {
+      if (isFrontCard !== wasFrontCard) runOnJS(setIsFront)(isFrontCard);
+    },
+  );
+
+  useLayoutEffect(() => {
+    if (!isFront || !isFocused) return;
+
+    player.currentTime = 0;
+    const timeSubscription = videoTime
+      ? player.addListener("timeUpdate", ({ currentTime }) => {
+          videoTime.value = currentTime;
+        })
+      : null;
+    if (videoTime) {
+      videoTime.value = 0;
+      player.timeUpdateEventInterval = 0.125;
+    }
+    if (AppState.currentState === "active" || AppState.currentState == null) player.play();
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active") player.play();
+      else player.pause();
+    });
+
+    return () => {
+      sub.remove();
+      timeSubscription?.remove();
+      if (videoTime) {
+        player.timeUpdateEventInterval = 0;
+        videoTime.value = 0;
+      }
+      player.pause();
+    };
+  }, [isFocused, isFront, player, videoTime]);
+
+  return (
+    <View style={StyleSheet.absoluteFillObject} pointerEvents="none">
+      <VideoView
+        player={player}
+        style={styles.video}
+        contentFit="cover"
+        surfaceType="textureView"
+        nativeControls={false}
+        playsInline
+      />
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  video: {
+    width: "100%",
+    height: "100%",
+  },
   card: {
     position: "absolute",
     top: 0,

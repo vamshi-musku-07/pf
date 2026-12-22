@@ -10,7 +10,7 @@ import {
   resolveDeviceLocation,
 } from "./locationService";
 
-export function useLocationPicker() {
+export function useLocationPicker({ autoPrompt = true } = {}) {
   const { place, ready, apply, placeRef } = usePlace();
   const [pickerVisible, setPickerVisible] = useState(false);
   const [permissionVisible, setPermissionVisible] = useState(false);
@@ -76,7 +76,7 @@ export function useLocationPicker() {
     let cancelled = false;
 
     (async () => {
-      if (!ready || cancelled) return;
+      if (!autoPrompt || !ready || cancelled) return;
       if (placeRef.current) return;
 
       const status = await getLocationPermissionStatus();
@@ -97,7 +97,7 @@ export function useLocationPicker() {
     return () => {
       cancelled = true;
     };
-  }, [autoFetchLocation, placeRef, ready]);
+  }, [autoFetchLocation, autoPrompt, placeRef, ready]);
 
   useEffect(() => {
     let resumeTimer;
@@ -254,6 +254,7 @@ export function LocationPickerHost({ picker }) {
         visible={picker.pickerVisible}
         busy={picker.busy}
         currentLabel={picker.currentLabel}
+        place={picker.placeDetail}
         onClose={picker.closePicker}
         onSelectCity={picker.onSelectCity}
         onUseCurrent={picker.onUseCurrent}

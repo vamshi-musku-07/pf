@@ -33,6 +33,7 @@ import PostsTab from "./tabs/PostsTab";
 import AssignmentsTab from "./tabs/AssignmentsTab";
 import AvailabilityTab from "./tabs/AvailabilityTab";
 import StatsTab from "./tabs/StatsTab";
+import BillTab from "./tabs/BillTab";
 import { useAppearance } from "@/context/AppearanceContext";
 import { getAppTheme } from "@/constants/appearanceTheme";
 import { FONT } from "./teamTypography";
@@ -88,6 +89,8 @@ export default function TeamDashboard() {
   const [activeTab, setActiveTab] = useState(
     isSpectate ? "STATS" : (initialTab || "HOME"),
   );
+  const [openOpponentCreate, setOpenOpponentCreate] = useState(false);
+  const [teamInitialRoster, setTeamInitialRoster] = useState("myTeam");
   const [postsRefreshKey, setPostsRefreshKey] = useState(0);
   // Keep a ref in sync so socket handlers always read current tab without stale closure
   useEffect(() => { activeTabRef.current = activeTab; }, [activeTab]);
@@ -663,6 +666,7 @@ export default function TeamDashboard() {
     if (isOwner) tabs.push({ id: "OPPONENTS", label: "Opponents", icon: "flag-outline" });
     tabs.push(
       { id: "MESSAGES", label: "Messages", icon: "chatbubble-outline" },
+      { id: "BILL", label: "Bill", icon: "receipt-outline" },
       { id: "POSTS", label: "Media", icon: "images-outline" },
       { id: "ASSIGNMENTS", label: isOwner ? "Assign" : "Assignments", icon: "clipboard-outline" },
       { id: "AVAILABILITY", label: "RSVP", icon: "checkmark-done-outline" },
@@ -682,6 +686,10 @@ export default function TeamDashboard() {
             games={games}
             isOwner={isOwner}
             onTabChange={setActiveTab}
+            onCreateCustomOpponent={() => {
+              setOpenOpponentCreate(true);
+              setActiveTab("OPPONENTS");
+            }}
             onSetGameId={setCurrentGameId}
             refreshing={refreshing}
             onRefresh={onRefresh}
@@ -695,6 +703,8 @@ export default function TeamDashboard() {
             isOwner={isOwner}
             isTeamOwner={isTeamOwner}
             teamId={teamId}
+            initialRoster={teamInitialRoster}
+            onConsumeInitialRoster={() => setTeamInitialRoster("myTeam")}
             onRefresh={fetchAll}
             refreshing={refreshing}
             pullRefresh={onRefresh}
@@ -749,10 +759,34 @@ export default function TeamDashboard() {
         );
       case "OPPONENTS":
         return (
-          <OpponentsTab team={team} teamId={teamId} onRefresh={fetchAll} refreshing={refreshing} pullRefresh={onRefresh} onOpponentAdded={() => setActiveTab("HOME")} />
+          <OpponentsTab
+            team={team}
+            teamId={teamId}
+            onRefresh={fetchAll}
+            refreshing={refreshing}
+            pullRefresh={onRefresh}
+            autoOpenCreate={openOpponentCreate}
+            onConsumeAutoOpenCreate={() => setOpenOpponentCreate(false)}
+            onOpponentAdded={() => setActiveTab("HOME")}
+            onOpponentCreated={() => {
+              setTeamInitialRoster("opponent");
+              setActiveTab("TEAM");
+            }}
+          />
         );
       case "MESSAGES":
         return <MessagesTab teamId={teamId} isSelfOwnedOpponent={isSelfOwnedOpponent} opponentTeamId={opponentTeamId} />;
+      case "BILL":
+        return (
+          <BillTab
+            team={team}
+            teamId={teamId}
+            players={players}
+            isOwner={isOwner}
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+          />
+        );
       case "POSTS":
         return (
           <PostsTab

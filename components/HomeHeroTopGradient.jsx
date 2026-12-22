@@ -1,8 +1,13 @@
+import { useState } from "react";
 import { StyleSheet } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
+import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
 import Animated, {
   Extrapolation,
   interpolate,
+  interpolateColor,
+  runOnJS,
+  useAnimatedReaction,
   useAnimatedStyle,
 } from "react-native-reanimated";
 import { useHomeHeroAccent } from "@/context/HomeHeroAccentContext";
@@ -29,6 +34,9 @@ export default function HomeHeroTopGradient({ accents = [], isDark = false }) {
           index={index}
           n={n}
           colors={isDark ? item.dark : item.light}
+          ambient={item.ambient}
+          isDark={isDark}
+          videoTime={accent.videoTime}
           // Cover header → hero only (shorter wash = less overdraw while scrolling)
           height={insets.top + 420}
           frontIndex={accent.frontIndex}
@@ -44,6 +52,9 @@ function HeroGradientLayer({
   index,
   n,
   colors,
+  ambient,
+  isDark,
+  videoTime,
   height,
   frontIndex,
   progress,
@@ -65,6 +76,14 @@ function HeroGradientLayer({
     return { opacity };
   });
 
+  if (ambient) {
+    return (
+      <Animated.View pointerEvents="none" style={[styles.wash, styles.ambient, { height }, style]}>
+        <HeroVideoGlow ambient={ambient} isDark={isDark} videoTime={videoTime} />
+      </Animated.View>
+    );
+  }
+
   return (
     <AnimatedGradient
       pointerEvents="none"
@@ -75,7 +94,48 @@ function HeroGradientLayer({
   );
 }
 
+function HeroVideoGlow({ ambient, isDark, videoTime }) {
+  const [time, setTime] = useState(0);
+
+  useAnimatedReaction(
+    () => videoTime.value,
+    (currentTime, previousTime) => {
+      if (currentTime !== previousTime) runOnJS(setTime)(currentTime);
+    },
+  );
+
+  const { colors, sampleInterval } = ambient;
+  const position = Math.min(Math.max(0, time) / sampleInterval, colors.length - 1);
+  const start = colors[Math.floor(position)];
+  const end = colors[Math.ceil(position)];
+  const blend = position % 1;
+  const left = interpolateColor(blend, [0, 1], [start[0], end[0]]);
+  const right = interpolateColor(blend, [0, 1], [start[1], end[1]]);
+
+  return (
+    <Svg width="100%" height="100%" viewBox="0 0 400 420" preserveAspectRatio="none">
+      <Defs>
+        <RadialGradient id="hero-video-left" cx="26%" cy="12%" r="73%">
+          <Stop offset="0" stopColor={left} stopOpacity={isDark ? 0.54 : 0.56} />
+          <Stop offset="0.38" stopColor={left} stopOpacity={0.24} />
+          <Stop offset="1" stopColor={left} stopOpacity={0} />
+        </RadialGradient>
+        <RadialGradient id="hero-video-right" cx="90%" cy="5%" r="65%">
+          <Stop offset="0" stopColor={right} stopOpacity={isDark ? 0.49 : 0.5} />
+          <Stop offset="0.42" stopColor={right} stopOpacity={0.18} />
+          <Stop offset="1" stopColor={right} stopOpacity={0} />
+        </RadialGradient>
+      </Defs>
+      <Rect width="400" height="420" fill="url(#hero-video-left)" />
+      <Rect width="400" height="420" fill="url(#hero-video-right)" />
+    </Svg>
+  );
+}
+
 const styles = StyleSheet.create({
+  ambient: {
+    overflow: "hidden",
+  },
   wash: {
     position: "absolute",
     top: 0,
