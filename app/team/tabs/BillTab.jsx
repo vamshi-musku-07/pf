@@ -22,6 +22,7 @@ import { getUserByIdAPI } from "@/services/AuthApi";
 import { getPlayersByTeamAPI } from "@/services/PlayerApi";
 import { extractPlayersFromApiResponse } from "@/lib/playerRoster";
 import { showToast } from "@/context/ToastContext";
+import { useAIRefresh } from "@/lib/aiEvents";
 import { PlayerAvatar, FONT } from "./helpers";
 import { fonts } from "@/constants/typography";
 import { IosSpinner } from "@/components/posts/CourtGameJoinSheet";
@@ -276,6 +277,8 @@ export default function BillTab({
   useEffect(() => {
     loadStoredData();
   }, [loadStoredData]);
+
+  useAIRefresh(["bills", "teams"], loadStoredData);
 
   const persistData = useCallback(
     async (nextBills, nextSettlements) => {

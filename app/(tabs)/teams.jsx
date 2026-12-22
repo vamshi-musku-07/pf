@@ -29,6 +29,7 @@ import { useAppearance } from "@/context/AppearanceContext";
 import { getAppTheme } from "@/constants/appearanceTheme";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { useAIRefresh } from "@/lib/aiEvents";
 import { useBackendAuth } from "@/context/BackendAuthContext";
 import { getTeamsAPI, deleteTeamAPI } from "@/services/TeamApi";
 import { getUserInvitationsAPI } from "@/services/PlayerApi";
@@ -401,6 +402,8 @@ const Teams = () => {
       setLoading(false);
     }
   }, [isSignedIn, search, fetchPage, fetchJoinedTeams, teamMode]);
+
+  useAIRefresh(["teams", "roster"], initialLoad);
 
   useFocusEffect(
     useCallback(() => {

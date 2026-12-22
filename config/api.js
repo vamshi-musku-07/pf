@@ -267,6 +267,13 @@ const CHATBOT_API_URL = serviceUrl(
   "EXPO_PUBLIC_CHATBOT_API_URL",
 );
 
+/** Flash AI (ai-service): action-based assistant. */
+const AI_API_URL = serviceUrl(
+  "/api/v1/ai",
+  process.env.EXPO_PUBLIC_AI_API_URL,
+  "EXPO_PUBLIC_AI_API_URL",
+);
+
 const TEAM_API_URL = serviceUrl(
   "/api/v1/team",
   process.env.EXPO_PUBLIC_TEAM_API_URL,
@@ -369,6 +376,7 @@ const COURTS_BOOKING_API_URL = serviceUrl(
 );
 
 export {
+  AI_API_URL,
   API_URL,
   ASSIGNMENT_API_URL,
   AUTH_API_URL,

@@ -20,6 +20,7 @@ import {
   updateCourtBookingPostVisibility,
 } from "@/lib/courtBookingPostStore";
 import { showToast } from "@/context/ToastContext";
+import { useAIRefresh } from "@/lib/aiEvents";
 import { createCommunityPostAPI } from "@/services/CommunityPostApi";
 import { buildCourtGamePostContent } from "@/lib/courtGamePostFormat";
 import useKeyboardInset from "@/hooks/useKeyboardInset";
@@ -159,6 +160,8 @@ export default function HomeTab({
   const [postingTeamReq, setPostingTeamReq] = useState(false);
   const keyboardHeight = useKeyboardInset();
   const attachedBookingId = String(team?.homeCourt?.bookingId || "");
+  const [privacyReloadKey, setPrivacyReloadKey] = useState(0);
+  useAIRefresh(["teams"], () => setPrivacyReloadKey((k) => k + 1));
 
   useEffect(() => {
     let alive = true;
@@ -180,7 +183,7 @@ export default function HomeTab({
     return () => {
       alive = false;
     };
-  }, [attachedBookingId, teamId]);
+  }, [attachedBookingId, teamId, privacyReloadKey]);
 
   const applyPrivacy = useCallback(
     async (nextIsPrivate) => {

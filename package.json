@@ -20,6 +20,8 @@
     "env:push:production": "powershell -ExecutionPolicy Bypass -File ./scripts/push-eas-preview-env.ps1 -Environment production"
   },
   "dependencies": {
+    "@daily-co/react-native-daily-js": "^0.91.0",
+    "@daily-co/react-native-webrtc": "^155.0.1-daily.1",
     "@expo-google-fonts/bebas-neue": "^0.4.1",
     "@expo-google-fonts/dancing-script": "^0.4.2",
     "@expo-google-fonts/instrument-serif": "^0.4.1",
@@ -40,6 +42,7 @@
     "@reduxjs/toolkit": "^2.5.0",
     "@sentry/react-native": "^8.7.0",
     "@shopify/flash-list": "^2.3.1",
+    "@vapi-ai/react-native": "^0.3.0",
     "axios": "^1.14.0",
     "chess.js": "^1.4.0",
     "clsx": "^2.1.1",
@@ -85,9 +88,11 @@
     "react-dom": "19.1.0",
     "react-native": "0.81.5",
     "react-native-agora": "^4.5.0",
+    "react-native-background-timer": "^2.4.1",
     "react-native-css": "^3.0.6",
     "react-native-edge-to-edge": "^1.8.1",
     "react-native-gesture-handler": "~2.28.0",
+    "react-native-get-random-values": "^1.11.0",
     "react-native-health-connect": "^5.2.0",
     "react-native-keyboard-controller": "^1.21.8",
     "react-native-maps": "1.20.1",
@@ -100,6 +105,7 @@
     "react-native-vector-icons": "^10.3.0",
     "react-native-web": "~0.21.0",
     "react-native-webview": "^14.0.1",
+    "react-native-worklets": "^0.5.1",
     "react-redux": "^9.2.0",
     "redux-persist": "^6.0.0",
     "socket.io-client": "^4.8.3"

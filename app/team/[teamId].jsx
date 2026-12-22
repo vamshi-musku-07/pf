@@ -23,6 +23,7 @@ import LiveStreamTab from "@/components/LiveStreamTab";
 import SpectatorMatchHeader from "@/components/tournament/SpectatorMatchHeader";
 import { CREATE_TEAM_SPORT_ICONS } from "@/constants/sports";
 import { goBackTo } from "@/lib/navigationBack";
+import { useAIRefresh } from "@/lib/aiEvents";
 
 import HomeTab from "./tabs/HomeTab";
 import TeamTab from "./tabs/TeamTab";
@@ -342,6 +343,8 @@ export default function TeamDashboard() {
       setLoading(false);
     }
   }, [teamId]);
+
+  useAIRefresh(["roster", "schedule", "teams"], fetchAll);
 
   // (useFocusEffect placed after onRefresh — see below)
 

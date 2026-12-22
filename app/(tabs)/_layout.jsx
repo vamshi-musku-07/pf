@@ -22,6 +22,7 @@ import { BACK_TO_HOME } from "@/lib/navigationBack";
 
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BlurView } from "expo-blur";
+import { useVideoPlayer, VideoView } from "expo-video";
 
 const tabBar = components.tabBar;
 /** Pill taller than the lime circle so ends stay dark (circle never fills the capsule tips). */
@@ -119,13 +120,24 @@ function GlassSurface({ style, isDark, children, showBorder = true, elevated = f
   );
 }
 
-function RainbowCreateButton({ onPress, active, isDark }) {
+const BOT_VIDEO = require("../../assets/videos/bot.mp4");
+
+/** Right-side circle: looping Flash AI bot. Opens the Flash AI voice screen. */
+function BotVideoButton({ onPress, isDark }) {
   const size = TAB_PILL_HEIGHT;
+  const player = useVideoPlayer(BOT_VIDEO, (videoPlayer) => {
+    videoPlayer.loop = true;
+    videoPlayer.muted = true;
+    videoPlayer.audioMixingMode = "mixWithOthers";
+    videoPlayer.play();
+  });
 
   return (
     <TouchableOpacity
       activeOpacity={0.88}
       onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel="Open Flash AI assistant"
       style={{
         width: size,
         height: size,
@@ -148,11 +160,14 @@ function RainbowCreateButton({ onPress, active, isDark }) {
           justifyContent: "center",
         }}
       >
-        <Ionicons
-          name="add"
-          size={26}
-          color={active ? TAB_LIME : "#F5F5F7"}
-          style={{ transform: [{ rotate: active ? "45deg" : "0deg" }] }}
+        <VideoView
+          player={player}
+          style={{ width: size, height: size }}
+          contentFit="cover"
+          nativeControls={false}
+          surfaceType="textureView"
+          allowsPictureInPicture={false}
+          pointerEvents="none"
         />
       </GlassSurface>
     </TouchableOpacity>
@@ -172,7 +187,8 @@ function FloatingPillTabBar({
   navigation,
   bottomInset = 20,
   onSidePress,
-  sideActive = false,
+  onCreatePress,
+  createActive = false,
   isDark = true,
   renderTabIcon,
 }) {
@@ -182,8 +198,16 @@ function FloatingPillTabBar({
     return opts.href !== null;
   });
 
+  // The + create button sits in the middle of the pill, between the tab icons.
+  const createSlotIndex = Math.ceil(visibleRoutes.length / 2);
+  const slots = [
+    ...visibleRoutes.slice(0, createSlotIndex).map((route) => ({ kind: "route", route, key: route.key })),
+    { kind: "create", key: "__create__" },
+    ...visibleRoutes.slice(createSlotIndex).map((route) => ({ kind: "route", route, key: route.key })),
+  ];
+
   const [trackW, setTrackW] = useState(0);
-  const tabCount = visibleRoutes.length;
+  const tabCount = slots.length;
   // Spread icons across the full pill width (no empty gutters left/right)
   const spread =
     trackW > 0 && tabCount > 1
@@ -205,22 +229,21 @@ function FloatingPillTabBar({
 
   const focusedRoute = state.routes[state.index];
   const focusedKey = focusedRoute?.key;
-  const focusedVisibleIndex = visibleRoutes.findIndex((r) => r.key === focusedKey);
+  const focusedVisibleIndex = slots.findIndex((s) => s.kind === "route" && s.route.key === focusedKey);
   const focusedIsHiddenTab = HIDDEN_TAB_NAMES.has(focusedRoute?.name);
-  /** No lime disc on CreateTeam / other off-pill screens */
+  /** No lime disc on CreateTeam / Invitations / other off-pill screens */
   const showSelection = focusedVisibleIndex >= 0 && !focusedIsHiddenTab;
   const selectionIndex = showSelection ? focusedVisibleIndex : 0;
 
   // Per-icon motion — stagger makes the fan feel organic, not mechanical
   const iconMotion = useMemo(
     () =>
-      Array.from({ length: visibleRoutes.length }, (_, index) => ({
+      Array.from({ length: slots.length }, (_, index) => ({
         progress: new Animated.Value(0),
         opacity: new Animated.Value(index === 0 ? 1 : 0),
         scale: new Animated.Value(index === 0 ? 1 : 0.72),
       })),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [visibleRoutes.length],
+    [slots.length],
   );
 
   /** Fail-safe: snap everything to the normal final dock if animation stalls/errors. */
@@ -471,11 +494,7 @@ function FloatingPillTabBar({
                 />
               ) : null}
 
-              {visibleRoutes.map((route, index) => {
-                const { options } = descriptors[route.key];
-                const isFocused = route.key === focusedKey;
-                const label =
-                  options.tabBarAccessibilityLabel || options.title || route.name;
+              {slots.map((slot, index) => {
                 const anim = iconMotion[index];
                 const startX = originX;
                 const endX = originX + index * STEP;
@@ -487,6 +506,52 @@ function FloatingPillTabBar({
                       })
                     : endX;
 
+                const slotStyle = {
+                  position: "absolute",
+                  left: 0,
+                  top: (TAB_PILL_HEIGHT - TAB_SELECT_SIZE) / 2,
+                  width: TAB_SELECT_SIZE,
+                  height: TAB_SELECT_SIZE,
+                  zIndex: 1 + (slots.length - index),
+                  opacity: anim?.opacity ?? 1,
+                  transform: [
+                    { translateX },
+                    { scale: anim?.scale ?? 1 },
+                  ],
+                };
+                const pressableStyle = {
+                  width: TAB_SELECT_SIZE,
+                  height: TAB_SELECT_SIZE,
+                  alignItems: "center",
+                  justifyContent: "center",
+                };
+
+                if (slot.kind === "create") {
+                  return (
+                    <Animated.View key={slot.key} pointerEvents="box-none" style={slotStyle}>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityState={{ expanded: createActive }}
+                        accessibilityLabel="Create"
+                        onPress={onCreatePress}
+                        style={pressableStyle}
+                      >
+                        <Ionicons
+                          name="add"
+                          size={28}
+                          color={createActive ? TAB_LIME : "#F5F5F7"}
+                          style={{ transform: [{ rotate: createActive ? "45deg" : "0deg" }] }}
+                        />
+                      </Pressable>
+                    </Animated.View>
+                  );
+                }
+
+                const { route } = slot;
+                const { options } = descriptors[route.key];
+                const isFocused = route.key === focusedKey;
+                const label =
+                  options.tabBarAccessibilityLabel || options.title || route.name;
                 const onPress = () => {
                   const event = navigation.emit({
                     type: "tabPress",
@@ -499,34 +564,13 @@ function FloatingPillTabBar({
                 };
 
                 return (
-                  <Animated.View
-                    key={route.key}
-                    pointerEvents="box-none"
-                    style={{
-                      position: "absolute",
-                      left: 0,
-                      top: (TAB_PILL_HEIGHT - TAB_SELECT_SIZE) / 2,
-                      width: TAB_SELECT_SIZE,
-                      height: TAB_SELECT_SIZE,
-                      zIndex: 1 + (visibleRoutes.length - index),
-                      opacity: anim?.opacity ?? 1,
-                      transform: [
-                        { translateX },
-                        { scale: anim?.scale ?? 1 },
-                      ],
-                    }}
-                  >
+                  <Animated.View key={slot.key} pointerEvents="box-none" style={slotStyle}>
                     <Pressable
                       accessibilityRole="button"
                       accessibilityState={isFocused ? { selected: true } : {}}
                       accessibilityLabel={label}
                       onPress={onPress}
-                      style={{
-                        width: TAB_SELECT_SIZE,
-                        height: TAB_SELECT_SIZE,
-                        alignItems: "center",
-                        justifyContent: "center",
-                      }}
+                      style={pressableStyle}
                     >
                       {renderTabIcon
                         ? renderTabIcon({ route, focused: isFocused })
@@ -545,11 +589,7 @@ function FloatingPillTabBar({
             transform: [{ translateX: createX }, { scale: createScale }],
           }}
         >
-          <RainbowCreateButton
-            onPress={onSidePress}
-            active={sideActive}
-            isDark={isDark}
-          />
+          <BotVideoButton onPress={onSidePress} isDark={isDark} />
         </Animated.View>
       </View>
     </View>
@@ -779,8 +819,12 @@ const TabsLayoutInner = () => {
             {...props}
             bottomInset={tabBarBottom}
             isDark={isDark}
-            sideActive={createMenuOpen}
-            onSidePress={() => setCreateMenuOpen((open) => !open)}
+            createActive={createMenuOpen}
+            onCreatePress={() => setCreateMenuOpen((open) => !open)}
+            onSidePress={() => {
+              setCreateMenuOpen(false);
+              router.push("/flash-ai");
+            }}
             renderTabIcon={({ route, focused }) => {
               const tab = tabs.find((t) => t.name === route.name);
               if (!tab || tab.hideFromBar) return null;
@@ -814,7 +858,7 @@ const TabsLayoutInner = () => {
               name={tab.name}
               options={{
                 title: tab.title,
-                // CreateTeam stays off the pill — create is the right circle
+                // CreateTeam / Invitations stay off the pill (create menu / Home header)
                 href: hideFromBar ? null : undefined,
               }}
             />

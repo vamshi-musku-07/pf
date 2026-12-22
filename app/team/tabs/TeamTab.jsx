@@ -20,6 +20,7 @@ import { getUserByIdAPI } from "@/services/AuthApi";
 import { IosSpinner } from "@/components/posts/CourtGameJoinSheet";
 import { getPlayersByTeamAPI, createPlayerAPI, updatePlayerAPI, deletePlayerAPI, createTeamJoinLinkAPI } from "@/services/PlayerApi";
 import { showToast } from "@/context/ToastContext";
+import { useAIRefresh } from "@/lib/aiEvents";
 import { createTeamJoinLink } from "@/lib/shareLinks";
 import { TEAM_EMPTY_ICONS, TEAM_EMPTY_ICON_STYLE } from "@/constants/teamEmptyIcons";
 import { useAppearance } from "@/context/AppearanceContext";
@@ -234,6 +235,9 @@ export default function TeamTab({
 
   const [retireBusy, setRetireBusy] = useState(false);
 
+  const [retiredReloadKey, setRetiredReloadKey] = useState(0);
+  useAIRefresh(["roster", "teams"], () => setRetiredReloadKey((k) => k + 1));
+
   useEffect(() => {
     let alive = true;
     if (!teamId) return;
@@ -247,7 +251,7 @@ export default function TeamTab({
     return () => {
       alive = false;
     };
-  }, [teamId]);
+  }, [teamId, retiredReloadKey]);
 
   const handleConfirmRetire = useCallback(async () => {
     if (!retireTarget || retireBusy) return;

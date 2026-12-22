@@ -58,8 +58,10 @@ import { AppearanceProvider } from "@/context/AppearanceContext";
 import { NotificationBadgeProvider } from "@/context/NotificationBadgeContext";
 import { ToastProvider } from "@/context/ToastContext";
 import { LiveStreamProvider } from "@/context/LiveStreamContext";
+import FlashAIFloatingButton from "@/components/FlashAIFloatingButton";
 import FloatingVideoPlayer from "@/components/FloatingVideoPlayer";
 import { buildRedirectParam, parseRedirectParam } from "@/lib/authRedirect";
+import { rememberScreen } from "@/lib/flashAIScreen";
 import { persistor, store } from "@/store";
 
 WebBrowser.maybeCompleteAuthSession();
@@ -260,6 +262,10 @@ function AuthGate() {
     segments,
   ]);
 
+  useEffect(() => {
+    rememberScreen(pathname, globalSearchParams);
+  }, [pathname, globalSearchParams]);
+
   if (!isLoaded) {
     return <Loading />;
   }
@@ -355,6 +361,7 @@ function RootLayout() {
                           <LiveStreamProvider>
                             <AuthGate />
                             <FloatingVideoPlayer />
+                            <FlashAIFloatingButton />
                             <OfflineBanner />
                           </LiveStreamProvider>
                         </ToastProvider>

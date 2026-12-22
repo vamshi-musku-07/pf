@@ -10,7 +10,8 @@ import {
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Feather, Ionicons } from "@expo/vector-icons";
 import { BlurView } from "expo-blur";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
+import { useInvitations } from "@/hooks/useInvitations";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useBackendAuth } from "@/context/BackendAuthContext";
 import { useNotificationBadge } from "@/context/NotificationBadgeContext";
@@ -77,6 +78,24 @@ export default function HomeScrollingHeader() {
   const [localRoleId, setLocalRoleId] = useState(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [recentSearches, setRecentSearches] = useState([]);
+  const { invitations, fetchInvitations } = useInvitations();
+
+  // Shared 15 s cache in useInvitations keeps this from adding requests on every focus.
+  useFocusEffect(
+    useCallback(() => {
+      fetchInvitations().catch(() => {});
+    }, [fetchInvitations]),
+  );
+
+  const pendingInvites = invitations.filter(
+    (inv) =>
+      !inv.isAccepted &&
+      !inv.isExpired &&
+      !inv.isRevoked &&
+      !inv.isRemoved &&
+      !inv.teamDeleted &&
+      inv.isActive !== false,
+  ).length;
 
   useEffect(() => {
     let cancelled = false;
@@ -350,6 +369,43 @@ export default function HomeScrollingHeader() {
           */}
 
           <TouchableOpacity
+            onPress={() => router.navigate("/(tabs)/invitations")}
+            activeOpacity={0.75}
+            accessibilityRole="button"
+            accessibilityLabel={
+              pendingInvites > 0 ? `Invitations, ${pendingInvites} pending` : "Invitations"
+            }
+            style={[
+              styles.actionShadow,
+              { shadowOpacity: isDark ? 0.5 : 0.2 },
+            ]}
+          >
+            <HeaderGlass
+              isDark={isDark}
+              style={{
+                width: 42,
+                height: 42,
+                borderRadius: 21,
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <Ionicons
+                name="mail-open-outline"
+                size={20}
+                color={isDark ? "#FFFFFF" : "#111827"}
+              />
+            </HeaderGlass>
+            {pendingInvites > 0 ? (
+              <View style={styles.inviteBadge} pointerEvents="none">
+                <Text style={styles.inviteBadgeText}>
+                  {pendingInvites > 9 ? "9+" : pendingInvites}
+                </Text>
+              </View>
+            ) : null}
+          </TouchableOpacity>
+
+          <TouchableOpacity
             onPress={() => setSearchOpen(true)}
             activeOpacity={0.75}
             style={[
@@ -360,31 +416,19 @@ export default function HomeScrollingHeader() {
             <HeaderGlass
               isDark={isDark}
               style={{
+                width: 42,
                 height: 42,
                 borderRadius: 21,
-                paddingHorizontal: 14,
-                flexDirection: "row",
                 alignItems: "center",
                 justifyContent: "center",
-                gap: 7,
               }}
             >
               <Feather
                 name="search"
-                size={17}
+                size={18}
                 color={isDark ? "#FFFFFF" : "#111827"}
                 strokeWidth={2.25}
               />
-              <Text
-                style={{
-                  color: isDark ? "#FFFFFF" : "#111827",
-                  fontSize: 14,
-                  fontFamily: fonts.semiBold,
-                  includeFontPadding: false,
-                }}
-              >
-                Search
-              </Text>
             </HeaderGlass>
           </TouchableOpacity>
         </View>
@@ -466,6 +510,26 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 4 },
     shadowRadius: 10,
     elevation: 0,
+  },
+  inviteBadge: {
+    position: "absolute",
+    top: -3,
+    right: -3,
+    minWidth: 18,
+    height: 18,
+    paddingHorizontal: 4,
+    borderRadius: 9,
+    backgroundColor: "#9AEA62",
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1.5,
+    borderColor: "#081126",
+  },
+  inviteBadgeText: {
+    color: "#081126",
+    fontSize: 10,
+    fontFamily: fonts.bold,
+    includeFontPadding: false,
   },
   headline: {
     paddingHorizontal: 16,

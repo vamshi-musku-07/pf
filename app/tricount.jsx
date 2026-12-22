@@ -67,6 +67,7 @@ import {
   shareTricountGroupInvite,
 } from "@/lib/shareLinks";
 import { goBackTo, getBackToParam, BACK_TO_HOME } from "@/lib/navigationBack";
+import { useAIRefresh } from "@/lib/aiEvents";
 import { useSectionBackStack } from "@/lib/useSectionBackStack";
 import useKeyboardInset from "@/hooks/useKeyboardInset";
 import { fonts } from "@/constants/typography";
@@ -4674,6 +4675,8 @@ export default function TricountPage() {
       setLoading(false);
     }
   }, [isSignedIn]);
+
+  useAIRefresh(["bills"], fetchGroups);
 
   useEffect(() => {
     if (!isSignedIn) return;
