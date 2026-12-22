@@ -29,7 +29,7 @@ export const getFlashAIConfigAPI = () =>
  * @param {{ message: string, sessionId?: string|null, pathname?: string, params?: { teamId?: string, groupId?: string, playerId?: string }, mode?: "text"|"voice" }} input
  * Only verified ids are used by the server; anything else in params is ignored.
  */
-export const sendFlashAIMessageAPI = ({ message, sessionId = null, pathname = null, params = {}, mode = "text", userName = "" }) =>
+export const sendFlashAIMessageAPI = ({ message, sessionId = null, pathname = null, params = {}, mode = "text", userName = "", notifications = null }) =>
   flashAiApi
     .post(
       "/chat",
@@ -38,6 +38,7 @@ export const sendFlashAIMessageAPI = ({ message, sessionId = null, pathname = nu
         message,
         mode,
         userName,
+        ...(notifications ? { notifications } : {}),
         context: { pathname, timezone: deviceTimezone(), params: contextParams(params) },
       },
       { timeout: CHAT_TIMEOUT_MS },
@@ -108,11 +109,11 @@ export const flashAIPlanErrorMessage = (err) => {
 export const endFlashAISessionAPI = (sessionId) =>
   flashAiApi.delete(`/sessions/${encodeURIComponent(sessionId)}`).then((r) => r.data);
 
-export const bindFlashAIVapiAPI = ({ pathname = null, params = {}, userName = "" } = {}) =>
+export const bindFlashAIVapiAPI = ({ pathname = null, params = {}, userName = "", notifications = null } = {}) =>
   flashAiApi
     .post(
       "/vapi/bind",
-      { context: { pathname, timezone: deviceTimezone(), params: contextParams(params) }, userName },
+      { context: { pathname, timezone: deviceTimezone(), params: contextParams(params) }, userName, ...(notifications ? { notifications } : {}) },
       { timeout: 15000 },
     )
     .then((r) => r.data?.data || {});
@@ -125,6 +126,18 @@ export const updateFlashAIContextAPI = (sessionId, { pathname = null, params = {
       { context: { pathname, timezone: deviceTimezone(), params: contextParams(params) } },
       { timeout: 10000 },
     )
+    .then((r) => r.data?.data || {});
+
+/** Tells the session which court cards are on screen, so "this court" / "the second one" can be resolved. */
+export const shareFlashAICourtsAPI = (sessionId, courts) =>
+  flashAiApi
+    .put(`/sessions/${encodeURIComponent(sessionId)}/courts`, { courts }, { timeout: 10000 })
+    .then((r) => r.data?.data || {});
+
+/** Shares the user's notification digest so Flash can read, open, mark read or delete them. */
+export const shareFlashAINotificationsAPI = (sessionId, notifications) =>
+  flashAiApi
+    .put(`/sessions/${encodeURIComponent(sessionId)}/notifications`, { notifications }, { timeout: 10000 })
     .then((r) => r.data?.data || {});
 
 /** Latest change proposal in a session (used to show cards proposed during a Vapi call). */

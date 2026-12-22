@@ -27,8 +27,23 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import useKeyboardInset from "@/hooks/useKeyboardInset";
 import FlashAIPlanCard from "@/components/FlashAIPlanCard";
 import FlashAICourtCards from "@/components/FlashAICourtCards";
+import FlashAICourtDetailCard from "@/components/FlashAICourtDetailCard";
+import FlashAIRequirementForm from "@/components/FlashAIRequirementForm";
+import FlashAINotificationList from "@/components/FlashAINotificationList";
+import FlashAICalendarCard from "@/components/FlashAICalendarCard";
+import { normalizeCalendarEvent, openInGoogleCalendar } from "@/lib/flashAICalendar";
+import {
+  applyNotificationUpdate,
+  loadNotificationDigest,
+  markNotificationsUsed,
+  openNotificationItem,
+  rankNotifications,
+  resolveNotificationTargets,
+  toNotificationDigest,
+  wantsNotifications,
+} from "@/lib/flashAINotifications";
 import { FlashAILocationPickerCard, FlashAILogoPickerCard } from "@/components/FlashAITeamPickers";
-import { loadNearbyCourts } from "@/lib/flashAICourts";
+import { loadNearbyCourts, matchShownCourt, summarizeCourtsForAI } from "@/lib/flashAICourts";
 import { saveTeamExpense } from "@/lib/flashAITeamBills";
 import { postTeamRequirement, retireTeamPlayer, setTeamVisibility } from "@/lib/flashAITeamActions";
 import { fonts } from "@/constants/typography";
@@ -53,6 +68,8 @@ import {
   getFlashAIGreetingAPI,
   getFlashAISessionPlanAPI,
   sendFlashAIMessageAPI,
+  shareFlashAICourtsAPI,
+  shareFlashAINotificationsAPI,
   transcribeFlashAIAudioAPI,
 } from "@/services/FlashAIApi";
 
@@ -118,6 +135,17 @@ const micStatus = (client) => {
 };
 
 const TEAM_ACTIONS = new Set(["add_team_expense", "retire_player", "set_team_visibility", "post_team_requirement"]);
+const LOCAL_ACTIONS = new Set([
+  "show_courts",
+  "pick_location",
+  "pick_logo",
+  "show_court_detail",
+  "show_notifications",
+  "update_notifications",
+  "open_notification",
+  "add_to_calendar",
+]);
+const NOTIFICATION_TOOLS = new Set(["get_notifications", "update_notifications", "open_notification"]);
 
 const TOOL_LABELS = {
   get_current_context: "Screen",
@@ -125,6 +153,11 @@ const TOOL_LABELS = {
   list_my_court_bookings: "Court bookings",
   get_upcoming_matches: "Upcoming matches",
   show_nearby_courts: "Courts near you",
+  show_court_details: "Court details",
+  get_notifications: "Notifications",
+  update_notifications: "Notifications updated",
+  open_notification: "Opened notification",
+  add_to_calendar: "Google Calendar",
   get_team_overview: "Team details",
   get_team_roster: "Roster",
   resolve_player: "Player lookup",
@@ -317,7 +350,7 @@ function MicButton({ phase, live, onPress, disabled }) {
   );
 }
 
-function Message({ item, onPlanChange, onOpenCourt, onPickLocation, onPickLogo }) {
+function Message({ item, onPlanChange, onOpenCourt, onPickLocation, onPickLogo, onPostRequirement, onUpdateMessage, notificationHandlers, onAddToCalendar }) {
   if (item.role === "user") {
     return (
       <View style={styles.userRow}>
@@ -327,7 +360,7 @@ function Message({ item, onPlanChange, onOpenCourt, onPickLocation, onPickLogo }
   }
   return (
     <View style={styles.aiRow}>
-      <Text style={styles.aiText}>{item.text}</Text>
+      {item.text ? <Text style={styles.aiText}>{item.text}</Text> : null}
       {item.tools?.length ? (
         <View style={styles.toolRow}>
           {item.tools.map((t) => (
@@ -346,6 +379,18 @@ function Message({ item, onPlanChange, onOpenCourt, onPickLocation, onPickLogo }
         <FlashAILocationPickerCard sport={item.locationPicker.sport} onConfirm={onPickLocation} />
       ) : null}
       {item.logoPicker ? <FlashAILogoPickerCard onSelect={onPickLogo} /> : null}
+      {item.courtDetail ? <FlashAICourtDetailCard court={item.courtDetail} onOpen={onOpenCourt} /> : null}
+      {item.requirementForm ? (
+        <FlashAIRequirementForm
+          form={item.requirementForm}
+          onPost={(values) => onPostRequirement(item.requirementForm, values)}
+          onUpdate={(patch) => onUpdateMessage(item.id, { requirementForm: { ...item.requirementForm, ...patch } })}
+        />
+      ) : null}
+      {item.notificationList ? <FlashAINotificationList list={item.notificationList} {...notificationHandlers} /> : null}
+      {item.calendarEvent ? (
+        <FlashAICalendarCard event={item.calendarEvent} onAdd={(event) => onAddToCalendar(item.id, event)} />
+      ) : null}
     </View>
   );
 }
@@ -534,11 +579,40 @@ export default function FlashAIScreen() {
             ? "I couldn't get your location, so here are courts you can book."
             : "Allow location access to sort by distance. Here are courts you can book.";
         push({ role: "assistant", text: lead, courts });
+        flashAIRefs.shownCourts.current = courts;
+        const sid = sessionRef.current;
+        if (sid) shareFlashAICourtsAPI(sid, summarizeCourtsForAI(courts)).catch(() => {});
       } catch {
         push({ role: "assistant", text: "I couldn't load courts right now. Please try again." });
       }
     },
+    [push, sessionRef],
+  );
+
+  /** Shows the card for one court the user picked: by id (text chat) or from their words (voice tool call). */
+  const showCourtDetail = useCallback(
+    ({ courtId = null, query = null } = {}) => {
+      const courts = flashAIRefs.shownCourts.current || [];
+      const court = courtId ? courts.find((c) => String(c.id) === String(courtId)) : matchShownCourt(query, courts);
+      if (court) push({ role: "assistant", text: "", courtDetail: court });
+    },
     [push],
+  );
+
+  const updateMessage = useCallback(
+    (messageId, patch) => setMessages((prev) => prev.map((m) => (m.id === messageId ? { ...m, ...patch } : m))),
+    [setMessages],
+  );
+
+  const postRequirement = useCallback(
+    (form, { playersNeeded, note, makePublic }) =>
+      postTeamRequirement({
+        teamId: form.teamId || getLastScreen().params?.teamId || "",
+        playersNeeded,
+        note,
+        makePublic,
+      }),
+    [],
   );
 
   const openCourt = useCallback(
@@ -576,7 +650,18 @@ export default function FlashAIScreen() {
         } else if (type === "set_team_visibility") {
           result = await setTeamVisibility({ teamId, visibility: a.visibility });
         } else if (type === "post_team_requirement") {
-          result = await postTeamRequirement({ teamId, playersNeeded: a.playersNeeded, note: a.note });
+          // Shown as an editable form; it posts only when the user taps Post to Feed.
+          push({
+            role: "assistant",
+            text: "",
+            requirementForm: {
+              teamId,
+              teamName: a.teamName || null,
+              playersNeeded: Math.min(50, Math.max(1, parseInt(a.playersNeeded, 10) || 1)),
+              note: typeof a.note === "string" ? a.note : "",
+              status: "editing",
+            },
+          });
         }
         if (result && !result.ok) push({ role: "assistant", text: result.message });
       } catch (err) {
@@ -584,6 +669,103 @@ export default function FlashAIScreen() {
       }
     },
     [backendUser, push],
+  );
+
+  /** Keeps the session's digest in step after a change, so the next "delete the first one" is accurate. */
+  const syncNotificationsToSession = useCallback(() => {
+    const sid = sessionRef.current;
+    if (!sid) return;
+    shareFlashAINotificationsAPI(sid, toNotificationDigest(flashAIRefs.notifications.current)).catch(() => {});
+  }, [sessionRef]);
+
+  /** Re-renders every notification card from the local items (read state, deletions). */
+  const refreshNotificationCards = useCallback(() => {
+    const current = new Map((flashAIRefs.notifications.current || []).map((n) => [n.id, n]));
+    const unreadTotal = (flashAIRefs.notifications.current || []).filter((n) => !n.isRead).length;
+    setMessages((prev) =>
+      prev.map((m) => {
+        if (!m.notificationList) return m;
+        const items = m.notificationList.items.map((n) => current.get(n.id)).filter(Boolean);
+        const cleared = items.length < m.notificationList.items.length || m.notificationList.cleared;
+        return { ...m, notificationList: { ...m.notificationList, items, unreadTotal, cleared } };
+      }),
+    );
+  }, [setMessages]);
+
+  const showNotificationList = useCallback(
+    (items) => {
+      markNotificationsUsed();
+      const unreadTotal = (flashAIRefs.notifications.current || []).filter((n) => !n.isRead).length;
+      push({ role: "assistant", text: "", notificationList: { items, unreadTotal } });
+    },
+    [push],
+  );
+
+  const updateNotifications = useCallback(
+    async (operation, targets) => {
+      markNotificationsUsed();
+      try {
+        const changed = await applyNotificationUpdate(backendUser, operation, targets);
+        if (!changed) return;
+        refreshNotificationCards();
+        syncNotificationsToSession();
+      } catch {
+        push({ role: "assistant", text: "I couldn't update those notifications. Please try again." });
+      }
+    },
+    [backendUser, push, refreshNotificationCards, syncNotificationsToSession],
+  );
+
+  const openNotification = useCallback(
+    async (item) => {
+      if (!item) return;
+      markNotificationsUsed();
+      try {
+        await openNotificationItem(router, backendUser, item);
+        refreshNotificationCards();
+        syncNotificationsToSession();
+      } catch (err) {
+        push({ role: "assistant", text: err?.message || "I couldn't open that notification." });
+      }
+    },
+    [backendUser, push, refreshNotificationCards, router, syncNotificationsToSession],
+  );
+
+  const notificationHandlers = useMemo(
+    () => ({
+      onOpen: openNotification,
+      onMarkRead: (items) => updateNotifications("mark_read", items),
+      onDelete: (items) => updateNotifications("delete", items),
+      onSeeAll: () => router.push({ pathname: "/notifications", params: { backTo: "/flash-ai" } }),
+    }),
+    [openNotification, router, updateNotifications],
+  );
+
+  /** Shows the event card and opens Google Calendar pre-filled (after Flash has a moment to say "tap Save"). */
+  const addToCalendar = useCallback(
+    (event) => {
+      const e = normalizeCalendarEvent(event);
+      if (!e) {
+        push({ role: "assistant", text: "I couldn't read that event's time, so I didn't add it." });
+        return;
+      }
+      const id = `assistant_cal_${Date.now()}`;
+      setMessages((prev) => [...prev, { id, role: "assistant", text: "", calendarEvent: { ...e, opened: false } }]);
+      setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
+      setTimeout(async () => {
+        const opened = await openInGoogleCalendar(e);
+        if (opened) updateMessage(id, { calendarEvent: { ...e, opened: true } });
+        else push({ role: "assistant", text: "I couldn't open Google Calendar. Tap the button on the card to try again." });
+      }, 1200);
+    },
+    [push, setMessages, updateMessage],
+  );
+
+  const reopenCalendar = useCallback(
+    async (messageId, event) => {
+      if (await openInGoogleCalendar(event)) updateMessage(messageId, { calendarEvent: { ...event, opened: true } });
+    },
+    [updateMessage],
   );
 
   /** Courts & team pickers render in the chat; other actions (navigate) go through the allowlisted runner. */
@@ -599,11 +781,16 @@ export default function FlashAIScreen() {
       }
       for (const a of list) {
         if (TEAM_ACTIONS.has(a?.type)) runTeamAction(a.type, a);
+        if (a?.type === "show_court_detail") showCourtDetail({ courtId: a.courtId });
+        if (a?.type === "show_notifications") showNotificationList(resolveNotificationTargets({ ids: a.ids }).sort((x, y) => a.ids.indexOf(x.id) - a.ids.indexOf(y.id)));
+        if (a?.type === "update_notifications") updateNotifications(a.operation, resolveNotificationTargets({ ids: a.ids }));
+        if (a?.type === "open_notification") openNotification(resolveNotificationTargets({ ids: [a.id] })[0]);
+        if (a?.type === "add_to_calendar") addToCalendar(a);
       }
-      const rest = list.filter((a) => !["show_courts", "pick_location", "pick_logo"].includes(a?.type) && !TEAM_ACTIONS.has(a?.type));
+      const rest = list.filter((a) => !LOCAL_ACTIONS.has(a?.type) && !TEAM_ACTIONS.has(a?.type));
       if (rest.length) setTimeout(() => runFlashAIActions(rest, router), 900);
     },
-    [push, router, runTeamAction, showCourts],
+    [addToCalendar, openNotification, push, router, runTeamAction, showCourtDetail, showCourts, showNotificationList, updateNotifications],
   );
 
   const ask = useCallback(
@@ -615,6 +802,7 @@ export default function FlashAIScreen() {
       updatePhase("thinking");
       try {
         const screen = getLastScreen();
+        const notifications = wantsNotifications(message) ? await loadNotificationDigest(backendUser).catch(() => null) : null;
         const res = await sendFlashAIMessageAPI({
           message,
           sessionId: sessionRef.current,
@@ -622,7 +810,9 @@ export default function FlashAIScreen() {
           params: screen.params,
           mode: modeRef.current,
           userName,
+          notifications,
         });
+        if ((res?.toolCalls || []).some((c) => NOTIFICATION_TOOLS.has(c.tool))) markNotificationsUsed();
         if (res?.plan?.refresh?.length && res.plan.status !== "pending") emitAIRefresh(res.plan.refresh);
         if (!mountedRef.current) return;
         if (res?.sessionId) sessionRef.current = res.sessionId;
@@ -645,7 +835,7 @@ export default function FlashAIScreen() {
         updatePhase("idle");
       }
     },
-    [handleActions, push, setLiveMode, speak, stopSpeech, updatePhase, userName],
+    [backendUser, handleActions, push, setLiveMode, speak, stopSpeech, updatePhase, userName],
   );
 
   const updatePlan = useCallback((messageId, plan) => {
@@ -855,12 +1045,21 @@ export default function FlashAIScreen() {
       let variableValues = null;
       try {
         const screen = getLastScreen();
+        // Cached feed only, so the call starts fast; a fresh copy is shared once the call is set up.
+        const notifications = await loadNotificationDigest(backendUser, { allowNetwork: false }).catch(() => null);
         const bound = await bindFlashAIVapiAPI({
           pathname: screen.pathname || "/flash-ai",
           params: screen.params,
           userName,
+          notifications,
         });
         if (bound?.sessionId) sessionRef.current = bound.sessionId;
+        const sid = bound?.sessionId;
+        if (sid) {
+          loadNotificationDigest(backendUser)
+            .then((digest) => digest && sessionRef.current === sid && shareFlashAINotificationsAPI(sid, digest))
+            .catch(() => {});
+        }
         bindNonce = bound?.bindNonce || null;
         variableValues = bound?.variableValues || null;
       } catch {
@@ -911,12 +1110,25 @@ export default function FlashAIScreen() {
             }
             if (name === "show_nearby_courts") {
               showCourts(typeof args?.sport === "string" ? args.sport : null);
+            } else if (name === "show_court_details") {
+              showCourtDetail({ query: typeof args?.court === "string" ? args.court : "" });
             } else if (name === "show_team_location_picker") {
               push({ role: "assistant", text: "Pick your booked court or type a location below:", locationPicker: { sport: args?.sport || null } });
             } else if (name === "show_team_logo_picker") {
               push({ role: "assistant", text: "Choose a logo for your team (or tap Skip):", logoPicker: true });
             } else if (TEAM_ACTIONS.has(name)) {
               runTeamAction(name, args || {});
+            } else if (name === "get_notifications") {
+              const items = rankNotifications(flashAIRefs.notifications.current || [], { filter: args?.filter || "important", limit: args?.limit || 3 });
+              if (items.length) showNotificationList(items);
+            } else if (name === "update_notifications") {
+              if (args?.operation === "mark_read" || args?.operation === "delete") {
+                updateNotifications(args.operation, resolveNotificationTargets({ refs: args.refs, scope: args.scope }));
+              }
+            } else if (name === "open_notification") {
+              openNotification(resolveNotificationTargets({ refs: [args?.ref] })[0]);
+            } else if (name === "add_to_calendar") {
+              addToCalendar(args || {});
             }
           }
         }
@@ -961,7 +1173,23 @@ export default function FlashAIScreen() {
       push({ role: "assistant", text: flashAIErrorMessage(err) });
       updatePhase("idle");
     }
-  }, [push, runTeamAction, setLiveMode, showCourts, stopSpeech, stopVapi, syncVapiPlan, updatePhase, userName]);
+  }, [
+    addToCalendar,
+    backendUser,
+    openNotification,
+    push,
+    runTeamAction,
+    setLiveMode,
+    showCourtDetail,
+    showCourts,
+    showNotificationList,
+    stopSpeech,
+    stopVapi,
+    syncVapiPlan,
+    updateNotifications,
+    updatePhase,
+    userName,
+  ]);
 
   /** Tap once to start a live conversation, tap again to end it. */
   const onMicPress = useCallback(() => {
@@ -1106,6 +1334,10 @@ export default function FlashAIScreen() {
               onOpenCourt={openCourt}
               onPickLocation={onPickLocation}
               onPickLogo={onPickLogo}
+              onPostRequirement={postRequirement}
+              onUpdateMessage={updateMessage}
+              notificationHandlers={notificationHandlers}
+              onAddToCalendar={reopenCalendar}
             />
           ))}
           {busy ? <Text style={styles.thinking}>Thinking…</Text> : null}
