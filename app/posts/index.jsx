@@ -34,8 +34,15 @@ import {
   isCourtGamePostHidden,
   msUntilNextCourtGameExpiry,
   parseCourtGamePostContent,
+  parseOpponentWantedPostContent,
+  getOpponentWantedTeam,
   stripCourtGameMetaLines,
 } from "@/lib/courtGamePostFormat";
+import OpponentWantedPostCard from "@/components/opponents/OpponentWantedPostCard";
+import { loadSentChallengeMap, markOpponentPostMatched } from "@/lib/opponentPosts";
+import EditRequirementPostModal, {
+  parseRequirementPost,
+} from "@/components/posts/EditRequirementPostModal";
 import { isPostGoneError } from "@/lib/courtBookingPostStore";
 import { sendCourtQueryNotificationAPI } from "@/services/PlayerApi";
 import { buildJoinRequestComment } from "@/lib/courtGameJoinRequests";
@@ -557,6 +564,8 @@ function FeedPostCard({
   menuOpen,
   onToggleMenu,
   onCloseMenu,
+  sentChallenges,
+  onMarkOpponentMatched,
 }) {
   const { T, BG, POST_BG, TEXT, MUTED, GREEN, AVATAR_BORDER, BORDER, SKELETON, MENU_BG, INPUT_BG, DANGER, ON_GREEN } = usePostColors();
   const router = useRouter();
@@ -570,6 +579,12 @@ function FeedPostCard({
 
   const caption = String(item.content || "").trim();
   const courtGame = useMemo(() => parseCourtGamePostContent(caption), [caption]);
+  const opponentWanted = useMemo(() => {
+    if (courtGame) return null;
+    const wanted = parseOpponentWantedPostContent(caption);
+    const postTeam = wanted ? getOpponentWantedTeam(item) : null;
+    return postTeam ? { wanted, postTeam } : null;
+  }, [courtGame, caption, item]);
   const collapsed = useMemo(
     () => collapseCaptionForPreview(caption, { maxChars: 160 }),
     [caption],
@@ -896,6 +911,16 @@ function FeedPostCard({
             ) : null}
           </View>
         </View>
+      ) : opponentWanted ? (
+        <OpponentWantedPostCard
+          post={item}
+          wanted={opponentWanted.wanted}
+          postTeam={opponentWanted.postTeam}
+          isOwn={isOwn}
+          colors={{ TEXT, MUTED, BORDER, INPUT_BG, POST_BG }}
+          sentFrom={sentChallenges?.get(String(opponentWanted.postTeam.teamId)) || null}
+          onMarkMatched={isOwn ? onMarkOpponentMatched : undefined}
+        />
       ) : caption ? (
         <View style={{ paddingHorizontal: 16, marginTop: 14 }}>
           <PostRichText
@@ -1035,17 +1060,19 @@ export default function PostsScreen() {
   const segments = useSegments();
   const params = useLocalSearchParams();
   const backTo = Array.isArray(params.backTo) ? params.backTo[0] : params.backTo;
-  const inTabs = segments?.[0] === "(tabs)";
+  const isStandalonePosts = segments?.[0] === "posts";
+  const inTabs = !isStandalonePosts;
   const tabBarPad = inTabs ? Math.max(insets.bottom, 20) + 68 + 24 : insets.bottom + 24;
   const postsBackTo = "/(tabs)/posts";
   const { backendUser, isSignedIn } = useBackendAuth();
 
-  // Keep posts inside tabs so the bottom navbar stays visible
+  // Keep standalone /posts inside tabs so the bottom navbar stays visible,
+  // without hijacking navigation when the user pushes /team/* or /user/* from this tab.
   useEffect(() => {
-    if (!inTabs) {
+    if (isStandalonePosts) {
       router.replace("/(tabs)/posts");
     }
-  }, [inTabs, router]);
+  }, [isStandalonePosts, router]);
 
   const [posts, setPosts] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -1057,6 +1084,7 @@ export default function PostsScreen() {
   const [queryTarget, setQueryTarget] = useState(null);
   const [gameActionBusy, setGameActionBusy] = useState(false);
   const [requestedPostIds, setRequestedPostIds] = useState(() => new Set());
+  const [sentChallenges, setSentChallenges] = useState(() => new Map());
   const [clockNow, setClockNow] = useState(() => Date.now());
 
   const visiblePosts = useMemo(
@@ -1235,6 +1263,10 @@ export default function PostsScreen() {
   const [followBusy, setFollowBusy] = useState(false);
   const [hideBusy, setHideBusy] = useState(false);
   const [editingPost, setEditingPost] = useState(null);
+  const editingRequirement = useMemo(
+    () => (editingPost ? parseRequirementPost(editingPost) : null),
+    [editingPost],
+  );
   const [editText, setEditText] = useState("");
   const [editMedia, setEditMedia] = useState([]);
   const [editSaving, setEditSaving] = useState(false);
@@ -1407,8 +1439,26 @@ export default function PostsScreen() {
     if (feedTab !== "following") followingKeyRef.current = "";
   }, [feedTab]);
 
+  const refreshSentChallenges = useCallback(() => {
+    if (!myId) return;
+    loadSentChallengeMap()
+      .then(setSentChallenges)
+      .catch(() => {});
+  }, [myId]);
+
+  useEffect(() => {
+    refreshSentChallenges();
+  }, [refreshSentChallenges]);
+
+  const markOpponentMatched = useCallback(async (post) => {
+    const content = await markOpponentPostMatched(post);
+    const id = String(post._id);
+    setPosts((list) => list.map((p) => (String(p._id) === id ? { ...p, content } : p)));
+  }, []);
+
   const onRefresh = async () => {
     setRefreshing(true);
+    refreshSentChallenges();
     if (feedTab === "following") {
       await refreshScope();
     }
@@ -1690,9 +1740,9 @@ export default function PostsScreen() {
     }
   };
 
-  const saveEdit = async () => {
+  const saveEdit = async (contentOverride) => {
     if (!editingPost?._id || editSaving || editPicking) return;
-    const nextContent = editText.trim();
+    const nextContent = (typeof contentOverride === "string" ? contentOverride : editText).trim();
     if (!nextContent && !editMedia.length) {
       showToast("Write something or add media", "warning");
       return;
@@ -1931,6 +1981,8 @@ export default function PostsScreen() {
               item={item}
               isOwn={Boolean(myId && authorId === myId)}
               hasRequested={requestedPostIds.has(String(item._id))}
+              sentChallenges={sentChallenges}
+              onMarkOpponentMatched={markOpponentMatched}
               onJoinGame={async (post, courtGame) => {
                 if (await verifyGameStillOpen(post)) setJoinTarget({ post, courtGame });
               }}
@@ -1976,8 +2028,19 @@ export default function PostsScreen() {
         </>
       )}
 
+      <EditRequirementPostModal
+        visible={Boolean(editingPost && editingRequirement)}
+        post={editingPost}
+        parsed={editingRequirement}
+        saving={editSaving}
+        onClose={closeEdit}
+        onSave={saveEdit}
+        theme={T}
+        accentColor={GREEN}
+      />
+
       <Modal
-        visible={Boolean(editingPost)}
+        visible={Boolean(editingPost && !editingRequirement)}
         transparent
         animationType="fade"
         onRequestClose={closeEdit}

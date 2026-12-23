@@ -662,6 +662,56 @@ export default function EventsPage() {
     })();
   }, [isSignedIn, shareIdParam, router]);
 
+  // Flash AI links: ?create=1 (+ prefill), ?section=notifications|messages, ?conversationId=…
+  const handledLinkRef = useRef("");
+  useEffect(() => {
+    if (!isSignedIn) return;
+    const one = (v) => (Array.isArray(v) ? v[0] : v);
+    const text = (v, max) => (typeof one(v) === "string" ? one(v).trim().slice(0, max) : "");
+    const key = [one(params.create), one(params.section), one(params.conversationId), one(params.title), one(params.date)].join("|");
+    if (key === "||||" || handledLinkRef.current === key) return;
+    handledLinkRef.current = key;
+
+    const section = text(params.section, 20);
+    if (section === "notifications" || section === "messages" || section === "explore") setEventsNavTab(section);
+
+    const conversationId = text(params.conversationId, 40);
+    if (/^[a-f0-9]{24}$/i.test(conversationId)) {
+      setEventsNavTab("messages");
+      setActiveDm({ id: conversationId, name: text(params.conversationName, 80) || "Chat", avatar: text(params.conversationAvatar, 500) || null });
+    }
+
+    if (one(params.create) !== "1") return;
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(text(params.date, 10)) ? text(params.date, 10) : "";
+    const timeMatch = text(params.time, 5).match(/^([01]\d|2[0-3]):([0-5]\d)$/);
+    const max = parseInt(text(params.maxParticipants, 4), 10);
+    const category = text(params.category, 40);
+    setForm({
+      title: text(params.title, 100),
+      description: text(params.description, 1000),
+      date,
+      time: timeMatch ? timeMatch[0] : "",
+      location: text(params.location, 200),
+      coordinates: null,
+      category: /^[a-z &-]{3,40}$/.test(category) ? category : "social event",
+      maxParticipants: Number.isFinite(max) && max >= 2 ? String(Math.min(max, 1000)) : "50",
+      recurrence: { type: "none", endDate: "" },
+    });
+    if (timeMatch) {
+      const h = Number(timeMatch[1]);
+      setTimeDisplay(`${String(h % 12 || 12).padStart(2, "0")}:${timeMatch[2]} ${h < 12 ? "AM" : "PM"}`);
+    } else {
+      setTimeDisplay("");
+    }
+    if (date) {
+      const [y, m, d] = date.split("-").map(Number);
+      setPickerDate(new Date(y, m - 1, d, timeMatch ? Number(timeMatch[1]) : 18, timeMatch ? Number(timeMatch[2]) : 0));
+    }
+    setCreateFormErrors({});
+    setShowCreate(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isSignedIn, params.create, params.section, params.conversationId, params.title, params.date]);
+
   const handleSearchChange = (text) => {
     setSearchInput(text);
     if (searchTimer.current) clearTimeout(searchTimer.current);

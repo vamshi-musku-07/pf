@@ -49,13 +49,13 @@ export default function FlashAICalendarCard({ event, onAdd }) {
 const styles = StyleSheet.create({
   card: {
     marginTop: 10,
+    width: "100%",
     borderRadius: 16,
     backgroundColor: "#FFFFFF",
     borderWidth: 1,
     borderColor: LINE,
     padding: 12,
     gap: 10,
-    maxWidth: 340,
   },
   top: { flexDirection: "row", gap: 10, alignItems: "flex-start" },
   icon: { width: 36, height: 36, borderRadius: 10, backgroundColor: "#E8F0FE", alignItems: "center", justifyContent: "center" },

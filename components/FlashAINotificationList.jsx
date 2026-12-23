@@ -131,12 +131,12 @@ export default function FlashAINotificationList({ list, onOpen, onMarkRead, onDe
 const styles = StyleSheet.create({
   card: {
     marginTop: 10,
+    width: "100%",
     borderRadius: 16,
     backgroundColor: "#FFFFFF",
     borderWidth: 1,
     borderColor: LINE,
     overflow: "hidden",
-    maxWidth: 360,
   },
   empty: { flexDirection: "row", alignItems: "center", gap: 8, padding: 14 },
   emptyText: { color: INK, fontSize: 13, fontFamily: fonts.medium },

@@ -45,6 +45,7 @@ import {
 } from "@/services/PushNotificationService";
 import { handleIncomingPushNotification } from "@/lib/notificationSync";
 import { isTricountPushNotification } from "@/lib/tricountNotifications";
+import { isOpponentRequestNotification } from "@/lib/opponentNotifications";
 import { openNotificationRoute } from "@/lib/notificationRouting";
 import { appendPushInboxItem } from "@/lib/pushInboxStore";
 import { refreshNotificationBadge } from "@/lib/notificationBadge";
@@ -259,7 +260,8 @@ export const BackendAuthProvider = ({ children }) => {
       if (
         isTricountPushNotification(data) ||
         data.channelId === "community" ||
-        String(data.type || "").startsWith("community_")
+        String(data.type || "").startsWith("community_") ||
+        isOpponentRequestNotification(data)
       ) {
         void appendPushInboxItem(backendUser, {
           title: content.title,

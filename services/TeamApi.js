@@ -62,6 +62,10 @@ export const getTeamByIdAPI = (teamId) => {
   return teamApi.get(`/getteam/${teamId}`).then((response) => response.data);
 };
 
+/** Public team summary by its shareable code ("PF-7K3Q9X"); 404 when no team has that code. */
+export const getTeamByCodeAPI = (code) =>
+  teamApi.get(`/team-by-code/${encodeURIComponent(String(code || "").trim())}`).then((response) => response.data);
+
 export const updateTeamAPI = (teamId, updateData) => {
   if (updateData instanceof FormData) {
     return sendMultipartTeamRequest({
@@ -107,6 +111,35 @@ export const getOpponentsAPI = (params = {}) => {
     .get(`/getopponents${qs ? `?${qs}` : ""}`)
     .then((response) => response.data);
 };
+
+/**
+ * Opponent challenges. send -> { status: "pending" | "linked" | "incoming_exists", request }.
+ * "linked" means you manage both teams so they were linked straight away.
+ */
+export const sendOpponentRequestAPI = ({ fromTeamId, toTeamId, message = "", proposedAt = null, venue = "", source = "direct", postId = null }) =>
+  teamApi
+    .post("/opponent-requests", { fromTeamId, toTeamId, message, proposedAt, venue, source, postId })
+    .then((response) => response.data);
+
+export const getOpponentRequestsAPI = ({ teamId, box = "incoming", status = "pending", page = 1, limit = 20 }) =>
+  teamApi
+    .get("/opponent-requests", { params: { teamId, box, status, page, limit } })
+    .then((response) => response.data);
+
+export const getOpponentRequestCountAPI = (teamId) =>
+  teamApi
+    .get("/opponent-requests/count", { params: { teamId } })
+    .then((response) => response.data);
+
+export const respondOpponentRequestAPI = (requestId, action, reason = "") =>
+  teamApi
+    .post(`/opponent-requests/${encodeURIComponent(requestId)}/${action === "accept" ? "accept" : "decline"}`, action === "accept" ? {} : { reason })
+    .then((response) => response.data);
+
+export const cancelOpponentRequestAPI = (requestId) =>
+  teamApi
+    .post(`/opponent-requests/${encodeURIComponent(requestId)}/cancel`, {})
+    .then((response) => response.data);
 
 export const getStoredOpponentAPI = (opponentId) => {
   return teamApi

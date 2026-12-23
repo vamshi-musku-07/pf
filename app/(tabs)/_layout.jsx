@@ -12,6 +12,7 @@ import {
   StyleSheet,
   Text,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -22,7 +23,10 @@ import { BACK_TO_HOME } from "@/lib/navigationBack";
 
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BlurView } from "expo-blur";
-import { useVideoPlayer, VideoView } from "expo-video";
+import { Image as ExpoImage } from "expo-image";
+import FlashAINudgeBubble from "@/components/FlashAINudgeBubble";
+import { useFlashAIState } from "@/lib/flashAISession";
+import { useBackendAuth } from "@/context/BackendAuthContext";
 
 const tabBar = components.tabBar;
 /** Pill taller than the lime circle so ends stay dark (circle never fills the capsule tips). */
@@ -120,19 +124,43 @@ function GlassSurface({ style, isDark, children, showBorder = true, elevated = f
   );
 }
 
-const BOT_VIDEO = require("../../assets/videos/bot.mp4");
+const BOT_GIF = require("../../assets/videos/bot2.gif");
 
 /** Right-side circle: looping Flash AI bot. Opens the Flash AI voice screen. */
-function BotVideoButton({ onPress, isDark }) {
+function BotVideoButton({ onPress, isDark, highlight = false }) {
   const size = TAB_PILL_HEIGHT;
-  const player = useVideoPlayer(BOT_VIDEO, (videoPlayer) => {
-    videoPlayer.loop = true;
-    videoPlayer.muted = true;
-    videoPlayer.audioMixingMode = "mixWithOthers";
-    videoPlayer.play();
-  });
+  const pulse = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (!highlight) {
+      pulse.stopAnimation();
+      pulse.setValue(0);
+      return undefined;
+    }
+    const loop = Animated.loop(
+      Animated.timing(pulse, { toValue: 1, duration: 1500, easing: Easing.out(Easing.quad), useNativeDriver: true }),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [highlight, pulse]);
 
   return (
+    <View style={{ width: size, height: size }}>
+      {highlight ? (
+        <Animated.View
+          pointerEvents="none"
+          style={{
+            position: "absolute",
+            width: size,
+            height: size,
+            borderRadius: size / 2,
+            borderWidth: 1.5,
+            borderColor: "rgba(255,255,255,0.55)",
+            opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.7, 0] }),
+            transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.45] }) }],
+          }}
+        />
+      ) : null}
     <TouchableOpacity
       activeOpacity={0.88}
       onPress={onPress}
@@ -160,17 +188,16 @@ function BotVideoButton({ onPress, isDark }) {
           justifyContent: "center",
         }}
       >
-        <VideoView
-          player={player}
+        <ExpoImage
+          source={BOT_GIF}
           style={{ width: size, height: size }}
           contentFit="cover"
-          nativeControls={false}
-          surfaceType="textureView"
-          allowsPictureInPicture={false}
+          accessible={false}
           pointerEvents="none"
         />
       </GlassSurface>
     </TouchableOpacity>
+    </View>
   );
 }
 
@@ -191,6 +218,7 @@ function FloatingPillTabBar({
   createActive = false,
   isDark = true,
   renderTabIcon,
+  botHighlight = false,
 }) {
   const visibleRoutes = state.routes.filter((route) => {
     if (HIDDEN_TAB_NAMES.has(route.name)) return false;
@@ -589,7 +617,7 @@ function FloatingPillTabBar({
             transform: [{ translateX: createX }, { scale: createScale }],
           }}
         >
-          <BotVideoButton onPress={onSidePress} isDark={isDark} />
+          <BotVideoButton onPress={onSidePress} isDark={isDark} highlight={botHighlight} />
         </Animated.View>
       </View>
     </View>
@@ -757,8 +785,18 @@ const TabsLayoutInner = () => {
   const { isDark } = useAppearance();
   const { refresh: refreshNotifCount } = useNotificationBadge();
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
+  const [nudgeVisible, setNudgeVisible] = useState(false);
+  const flashAICallLive = useFlashAIState((s) => s.live);
+  const { width: screenW } = useWindowDimensions();
+  const { backendUser } = useBackendAuth();
+  const nudgeName = useMemo(() => {
+    const raw = backendUser?.firstName || backendUser?.fullName || backendUser?.name || backendUser?.username || "";
+    const first = String(raw).includes("@") ? "" : String(raw).trim().split(/\s+/)[0];
+    return first ? first.charAt(0).toUpperCase() + first.slice(1) : "";
+  }, [backendUser]);
   const tabBarBottom = Math.max(insets.bottom, tabBar.horizontalInset);
   const createMenuBottomOffset = tabBarBottom + TAB_PILL_HEIGHT + 18;
+  const nudgeRight = Math.max(0, (screenW - 480) / 2) + TAB_SIDE_INSET;
 
   useFocusEffect(useCallback(() => {
     refreshNotifCount();
@@ -819,6 +857,7 @@ const TabsLayoutInner = () => {
             {...props}
             bottomInset={tabBarBottom}
             isDark={isDark}
+            botHighlight={nudgeVisible}
             createActive={createMenuOpen}
             onCreatePress={() => setCreateMenuOpen((open) => !open)}
             onSidePress={() => {
@@ -865,6 +904,19 @@ const TabsLayoutInner = () => {
           );
         })}
       </Tabs>
+
+      <FlashAINudgeBubble
+        userName={nudgeName}
+        bottom={tabBarBottom + TAB_PILL_HEIGHT + 14}
+        right={nudgeRight}
+        anchorSize={TAB_PILL_HEIGHT}
+        enabled={(pathname === "/" || pathname === "/index") && !createMenuOpen && !flashAICallLive}
+        onVisibleChange={setNudgeVisible}
+        onOpen={(prompt) => {
+          setCreateMenuOpen(false);
+          router.push({ pathname: "/flash-ai", params: prompt ? { prompt, t: String(Date.now()) } : {} });
+        }}
+      />
 
       <CreateActionMenu
         visible={createMenuOpen}

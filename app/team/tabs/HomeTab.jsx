@@ -23,6 +23,9 @@ import { showToast } from "@/context/ToastContext";
 import { useAIRefresh } from "@/lib/aiEvents";
 import { createCommunityPostAPI } from "@/services/CommunityPostApi";
 import { buildCourtGamePostContent } from "@/lib/courtGamePostFormat";
+import OpponentWantedSheet from "@/components/opponents/OpponentWantedSheet";
+import ActiveOpponentPostBanner from "@/components/opponents/ActiveOpponentPostBanner";
+import { copyTeamCode, shareTeamCode } from "@/lib/teamCode";
 import useKeyboardInset from "@/hooks/useKeyboardInset";
 import { IosSpinner } from "@/components/posts/CourtGameJoinSheet";
 
@@ -155,6 +158,8 @@ export default function HomeTab({
   const [hasAttachedPost, setHasAttachedPost] = useState(false);
   const [switchingVisibility, setSwitchingVisibility] = useState(false);
   const [postModalOpen, setPostModalOpen] = useState(false);
+  const [postTypePickerOpen, setPostTypePickerOpen] = useState(false);
+  const [opponentPostOpen, setOpponentPostOpen] = useState(false);
   const [postPlayersNeeded, setPostPlayersNeeded] = useState("2");
   const [postNote, setPostNote] = useState("");
   const [postingTeamReq, setPostingTeamReq] = useState(false);
@@ -776,11 +781,11 @@ export default function HomeTab({
                 showToast("Please set your team to Public to post a requirement", "info");
                 return;
               }
-              setPostModalOpen(true);
+              setPostTypePickerOpen(true);
             }}
             activeOpacity={0.85}
             accessibilityRole="button"
-            accessibilityLabel="Post team requirement"
+            accessibilityLabel="Post requirement"
             style={{
               flexDirection: "row",
               alignItems: "center",
@@ -867,6 +872,47 @@ export default function HomeTab({
           </View>
         </View>
       ) : null}
+
+      {isOwner && team?.teamCode ? (
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 10,
+            paddingHorizontal: 12,
+            paddingVertical: 10,
+            marginBottom: 12,
+            borderRadius: 14,
+            borderWidth: 1,
+            borderColor: isDark ? T.border : "#E5E7EB",
+            backgroundColor: isDark ? T.surface : "#FFFFFF",
+          }}
+        >
+          <Ionicons name="pricetag-outline" size={16} color={isDark ? T.textDim : "#6B7280"} />
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontFamily: FONT.bodySemi, fontSize: 11, color: isDark ? T.textDim : "#6B7280" }}>
+              TEAM CODE · other teams search it to challenge you
+            </Text>
+            <Text style={{ fontFamily: FONT.bodyBold, fontSize: 15, letterSpacing: 1, color: isDark ? T.text : "#111827" }}>
+              {team.teamCode}
+            </Text>
+          </View>
+          <TouchableOpacity onPress={() => copyTeamCode(team)} hitSlop={8} accessibilityLabel="Copy team code">
+            <Ionicons name="copy-outline" size={18} color={isDark ? T.text : "#111827"} />
+          </TouchableOpacity>
+          <TouchableOpacity onPress={() => shareTeamCode(team)} hitSlop={8} accessibilityLabel="Share team code">
+            <Ionicons name="share-social-outline" size={18} color={isDark ? T.text : "#111827"} />
+          </TouchableOpacity>
+        </View>
+      ) : null}
+
+      <ActiveOpponentPostBanner
+        teamId={teamId}
+        isOwner={isOwner}
+        onViewRequests={() => onTabChange?.("OPPONENTS")}
+        isDark={isDark}
+        T={T}
+      />
 
       {/* Attached Home Court — shown at top when a booked court is linked to this team */}
       {team?.homeCourt && (team.homeCourt.bookingId || team.homeCourt.venueName) ? (
@@ -2514,6 +2560,125 @@ export default function HomeTab({
           </View>
         </View>
       </Modal>
+      <Modal
+        visible={postTypePickerOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPostTypePickerOpen(false)}
+      >
+        <Pressable
+          onPress={() => setPostTypePickerOpen(false)}
+          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "flex-end" }}
+        >
+          <Pressable
+            style={{
+              backgroundColor: isDark ? T.surface : "#FFFEF8",
+              borderTopLeftRadius: 24,
+              borderTopRightRadius: 24,
+              padding: 20,
+              paddingBottom: 28,
+              gap: 12,
+            }}
+          >
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 4 }}>
+              <Text style={{ fontFamily: FONT.heading, fontSize: 18, color: isDark ? T.text : "#111827" }}>
+                What are you looking for?
+              </Text>
+              <TouchableOpacity onPress={() => setPostTypePickerOpen(false)} hitSlop={8} accessibilityLabel="Close">
+                <Ionicons name="close" size={22} color={isDark ? T.textDim : "#6B7280"} />
+              </TouchableOpacity>
+            </View>
+
+            <TouchableOpacity
+              onPress={() => {
+                setPostTypePickerOpen(false);
+                setPostModalOpen(true);
+              }}
+              activeOpacity={0.85}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 12,
+                padding: 14,
+                borderRadius: 14,
+                borderWidth: 1,
+                borderColor: isDark ? T.border : "#E5E7EB",
+                backgroundColor: isDark ? T.surfaceAlt : "#F9FAFB",
+              }}
+            >
+              <View
+                style={{
+                  width: 42,
+                  height: 42,
+                  borderRadius: 12,
+                  backgroundColor: "rgba(0,182,101,0.14)",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <Ionicons name="people" size={20} color="#00B665" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontFamily: FONT.bodyBold, fontSize: 15, color: isDark ? T.text : "#111827" }}>
+                  Players for Team
+                </Text>
+                <Text style={{ fontFamily: FONT.body, fontSize: 12, color: isDark ? T.textDim : "#6B7280", marginTop: 2 }}>
+                  Post how many players you need to join your squad
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={isDark ? T.textDim : "#9CA3AF"} />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              onPress={() => {
+                setPostTypePickerOpen(false);
+                setOpponentPostOpen(true);
+              }}
+              activeOpacity={0.85}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 12,
+                padding: 14,
+                borderRadius: 14,
+                borderWidth: 1,
+                borderColor: isDark ? T.border : "#E5E7EB",
+                backgroundColor: isDark ? T.surfaceAlt : "#F9FAFB",
+              }}
+            >
+              <View
+                style={{
+                  width: 42,
+                  height: 42,
+                  borderRadius: 12,
+                  backgroundColor: "#9AEA62",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <Ionicons name="shield-half-outline" size={20} color="#081126" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontFamily: FONT.bodyBold, fontSize: 15, color: isDark ? T.text : "#111827" }}>
+                  Opponent for Match
+                </Text>
+                <Text style={{ fontFamily: FONT.body, fontSize: 12, color: isDark ? T.textDim : "#6B7280", marginTop: 2 }}>
+                  Post to the feed so other teams can challenge you
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={isDark ? T.textDim : "#9CA3AF"} />
+            </TouchableOpacity>
+          </Pressable>
+        </Pressable>
+      </Modal>
+      <OpponentWantedSheet
+        visible={opponentPostOpen}
+        team={team}
+        teamId={teamId}
+        onClose={() => setOpponentPostOpen(false)}
+        isDark={isDark}
+        T={T}
+      />
     </ScrollView>
   );
 }

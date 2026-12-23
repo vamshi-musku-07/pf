@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   getTeamByIdAPI,
   checkTeamOwnerAPI,
+  getOpponentRequestCountAPI,
 } from "@/services/TeamApi";
 import { getPlayersByTeamAPI, checkIsManagerAPI } from "@/services/PlayerApi";
 import { extractPlayersFromApiResponse, filterActiveRosterPlayers, mergeRosterLists, normalizeTeamId, isExternalLiveSpectator, EXTERNAL_SPECTATOR_TAB_IDS } from "@/lib/playerRoster";
@@ -42,11 +43,24 @@ import { FONT } from "./teamTypography";
 const sportIcons = CREATE_TEAM_SPORT_ICONS;
 const defaultIcon = CREATE_TEAM_SPORT_ICONS.Football;
 
+function TabCountBadge({ count }) {
+  return (
+    <View
+      accessibilityLabel={`${count} new challenge${count === 1 ? "" : "s"}`}
+      style={{ minWidth: 17, height: 17, borderRadius: 9, backgroundColor: "#EF4444", alignItems: "center", justifyContent: "center", paddingHorizontal: 4 }}
+    >
+      <Text style={{ color: "#FFFFFF", fontSize: 10, fontFamily: FONT.bodyBold }}>{count > 9 ? "9+" : count}</Text>
+    </View>
+  );
+}
+
 export default function TeamDashboard() {
   const params = useLocalSearchParams();
   const rawTeamId = params.teamId;
   const teamId = Array.isArray(rawTeamId) ? rawTeamId[0] : String(rawTeamId || "").trim();
   const initialTab = Array.isArray(params.initialTab) ? params.initialTab[0] : params.initialTab;
+  const sectionParam = Array.isArray(params.section) ? params.section[0] : params.section;
+  const boxParam = Array.isArray(params.box) ? params.box[0] : params.box;
   const initialGameId = Array.isArray(params.gameId) ? params.gameId[0] : params.gameId;
   const backTo = Array.isArray(params.backTo) ? params.backTo[0] : params.backTo;
   const isSpectate =
@@ -54,6 +68,7 @@ export default function TeamDashboard() {
     params.spectate === "true" ||
     params.viewOnly === "1" ||
     params.viewOnly === "true";
+  const membersOnly = params.membersOnly === "1" || params.membersOnly === "true";
   const isTournamentScorer =
     !isSpectate &&
     (params.tournamentScorer === "1" || params.tournamentScorer === "true");
@@ -95,6 +110,30 @@ export default function TeamDashboard() {
   const [postsRefreshKey, setPostsRefreshKey] = useState(0);
   // Keep a ref in sync so socket handlers always read current tab without stale closure
   useEffect(() => { activeTabRef.current = activeTab; }, [activeTab]);
+
+  // A notification can deep-link into an already-open team page: follow the new tab/section.
+  const [opponentSection, setOpponentSection] = useState({ section: sectionParam || "find", box: boxParam || "incoming", key: 0 });
+  useEffect(() => {
+    if (isSpectate || !initialTab) return;
+    setActiveTab(initialTab);
+    if (initialTab === "OPPONENTS") {
+      setOpponentSection((prev) => ({ section: sectionParam || "find", box: boxParam || "incoming", key: prev.key + 1 }));
+    }
+  }, [initialTab, sectionParam, boxParam, isSpectate]);
+
+  const [opponentRequestCount, setOpponentRequestCount] = useState(0);
+  useFocusEffect(
+    useCallback(() => {
+      if (!isOwner || !teamId || isSpectate) return undefined;
+      let alive = true;
+      getOpponentRequestCountAPI(teamId)
+        .then((res) => alive && setOpponentRequestCount(Number(res?.incoming) || 0))
+        .catch(() => {});
+      return () => {
+        alive = false;
+      };
+    }, [isOwner, teamId, isSpectate]),
+  );
   // Auto-scroll tab bar so the active tab is always visible
   const scrollToActiveTab = useCallback((tabId) => {
     const x = tabLayouts.current[tabId];
@@ -775,6 +814,10 @@ export default function TeamDashboard() {
               setTeamInitialRoster("opponent");
               setActiveTab("TEAM");
             }}
+            key={`opponents-${opponentSection.key}`}
+            initialSection={opponentSection.section}
+            initialBox={opponentSection.box}
+            onRequestCountChange={setOpponentRequestCount}
           />
         );
       case "MESSAGES":
@@ -843,6 +886,103 @@ export default function TeamDashboard() {
     }
   };
 
+  if (membersOnly) {
+    const surface = isDark ? T.surface : "#FFFFFF";
+    const border = isDark ? T.border : "#E5E7EB";
+    const text = isDark ? T.text : "#111827";
+    const dim = isDark ? T.textDim : "#6B7280";
+    return (
+      <View className="flex-1" style={{ backgroundColor: isDark ? T.bg : "#F3F4F6" }}>
+        <View style={{ paddingTop: insets.top }} className="bg-[#081126]">
+          <View className="flex-row items-center px-4 py-6">
+            <TouchableOpacity
+              onPress={() => goBackTo(router, backTo)}
+              className="w-10 h-10 rounded-full bg-white/10 items-center justify-center mr-3"
+            >
+              <Ionicons name="arrow-back" size={22} color="white" />
+            </TouchableOpacity>
+            <Image source={sportIcon} className="w-10 h-10 mr-3" resizeMode="contain" />
+            <View className="flex-1">
+              <Text style={{ color: "#FFFFFF", fontFamily: FONT.heading, fontSize: 18 }} numberOfLines={1}>
+                {team.teamName}
+              </Text>
+              <Text style={{ color: "#9CA3AF", fontSize: 12, fontFamily: FONT.body }} numberOfLines={1}>
+                {team.sport}{team.location ? ` · ${team.location}` : ""}
+              </Text>
+            </View>
+          </View>
+        </View>
+        <ScrollView
+          style={{ flex: 1 }}
+          contentContainerStyle={{ padding: 16, paddingBottom: Math.max(insets.bottom, 20) + 16, gap: 10 }}
+        >
+          <Text style={{ fontFamily: FONT.headingSemi, fontSize: 12, color: dim, letterSpacing: 0.6 }}>
+            TEAM MEMBERS ({players.length})
+          </Text>
+          {players.length === 0 ? (
+            <View style={{ alignItems: "center", paddingVertical: 40, gap: 8 }}>
+              <Ionicons name="people-outline" size={38} color={dim} />
+              <Text style={{ fontFamily: FONT.bodySemi, fontSize: 14, color: dim }}>
+                No players listed yet
+              </Text>
+            </View>
+          ) : (
+            players.map((p, idx) => {
+              const name = [p.firstName, p.lastName].filter(Boolean).join(" ").trim() || p.name || "Player";
+              const initials = name.split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() || "").join("");
+              const roleMeta = [p.position, p.role && p.role !== "player" ? p.role : null].filter(Boolean).join(" · ");
+              return (
+                <View
+                  key={String(p._id || p.id || idx)}
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 12,
+                    padding: 12,
+                    borderRadius: 14,
+                    borderWidth: 1,
+                    borderColor: border,
+                    backgroundColor: surface,
+                  }}
+                >
+                  {p.profilePicture || p.playerimage || p.profileImage || p.avatar ? (
+                    <Image
+                      source={{ uri: p.profilePicture || p.playerimage || p.profileImage || p.avatar }}
+                      style={{ width: 42, height: 42, borderRadius: 21, backgroundColor: "#081126" }}
+                    />
+                  ) : (
+                    <View style={{ width: 42, height: 42, borderRadius: 21, backgroundColor: "#081126", alignItems: "center", justifyContent: "center" }}>
+                      <Text style={{ color: "#9AEA62", fontFamily: FONT.bodyBold, fontSize: 14 }}>
+                        {initials || "P"}
+                      </Text>
+                    </View>
+                  )}
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ color: text, fontFamily: FONT.bodyBold, fontSize: 15 }} numberOfLines={1}>
+                      {name}
+                    </Text>
+                    {roleMeta ? (
+                      <Text style={{ color: dim, fontFamily: FONT.body, fontSize: 12, marginTop: 2 }} numberOfLines={1}>
+                        {roleMeta}
+                      </Text>
+                    ) : null}
+                  </View>
+                  {p.jerseyNumber != null && String(p.jerseyNumber).trim() !== "" ? (
+                    <View style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, backgroundColor: isDark ? "rgba(154,234,98,0.16)" : "#F3F4F6" }}>
+                      <Text style={{ color: isDark ? "#9AEA62" : "#081126", fontFamily: FONT.bodyBold, fontSize: 12 }}>
+                        #{p.jerseyNumber}
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
+              );
+            })
+          )}
+        </ScrollView>
+      </View>
+    );
+  }
+
   return (
     <View
       className="flex-1"
@@ -889,6 +1029,7 @@ export default function TeamDashboard() {
                   >
                     {tab.label}
                   </Text>
+                  {tab.id === "OPPONENTS" && opponentRequestCount > 0 ? <TabCountBadge count={opponentRequestCount} /> : null}
                 </TouchableOpacity>
               );
             })}
@@ -1001,6 +1142,7 @@ export default function TeamDashboard() {
                 >
                   {tab.label}
                 </Text>
+                {tab.id === "OPPONENTS" && opponentRequestCount > 0 ? <TabCountBadge count={opponentRequestCount} /> : null}
               </TouchableOpacity>
             );
           })}

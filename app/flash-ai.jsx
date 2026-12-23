@@ -7,13 +7,15 @@ import {
 } from "expo-audio";
 import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import * as Speech from "expo-speech";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Animated,
   Easing,
+  Linking,
+  Platform,
   ScrollView,
   StatusBar,
   StyleSheet,
@@ -31,7 +33,21 @@ import FlashAICourtDetailCard from "@/components/FlashAICourtDetailCard";
 import FlashAIRequirementForm from "@/components/FlashAIRequirementForm";
 import FlashAINotificationList from "@/components/FlashAINotificationList";
 import FlashAICalendarCard from "@/components/FlashAICalendarCard";
+import FlashAIEventCards from "@/components/FlashAIEventCards";
+import FlashAIEventDetailCard from "@/components/FlashAIEventDetailCard";
+import FlashAIEventNotificationList from "@/components/FlashAIEventNotificationList";
+import { FlashAIEventInbox, FlashAIEventSent, FlashAIEventThread } from "@/components/FlashAIEventMessages";
+import FlashAIEventCreateCard from "@/components/FlashAIEventCreateCard";
 import { normalizeCalendarEvent, openInGoogleCalendar } from "@/lib/flashAICalendar";
+import {
+  attendEvent as rsvpEvent,
+  createEventParams,
+  loadEventCard,
+  markEventNotificationsRead,
+  sendEventMessage,
+} from "@/lib/flashAIEvents";
+import { cachedLocation, getLiveLocation, locationHint, wantsLocation } from "@/lib/flashAILocation";
+import { getDmMessagesAPI } from "@/services/EventsDmApi";
 import {
   applyNotificationUpdate,
   loadNotificationDigest,
@@ -59,6 +75,7 @@ import {
 import { emitAIRefresh } from "@/lib/aiEvents";
 import { runFlashAIActions } from "@/lib/flashAIActions";
 import { getLastScreen } from "@/lib/flashAIScreen";
+import { markFlashAIUsed } from "@/lib/flashAINudge";
 import { createVapiClient, getVapiAssistantId, isVapiAvailable } from "@/lib/vapiClient";
 import {
   bindFlashAIVapiAPI,
@@ -66,11 +83,13 @@ import {
   flashAIErrorMessage,
   getFlashAIConfigAPI,
   getFlashAIGreetingAPI,
+  getFlashAIQueuedActionsAPI,
   getFlashAISessionPlanAPI,
   sendFlashAIMessageAPI,
   shareFlashAICourtsAPI,
   shareFlashAINotificationsAPI,
   transcribeFlashAIAudioAPI,
+  updateFlashAIContextAPI,
 } from "@/services/FlashAIApi";
 
 const INK = "#111111";
@@ -145,6 +164,29 @@ const LOCAL_ACTIONS = new Set([
   "open_notification",
   "add_to_calendar",
 ]);
+const EVENT_ACTIONS = new Set([
+  "show_events",
+  "show_event_detail",
+  "attend_event",
+  "open_event",
+  "show_event_notifications",
+  "mark_event_notifications_read",
+  "show_event_messages",
+  "show_event_thread",
+  "send_event_message",
+  "event_create_link",
+]);
+const EVENT_TOOLS = new Set([
+  "find_events",
+  "show_event_details",
+  "attend_event",
+  "open_event",
+  "get_event_notifications",
+  "mark_event_notifications_read",
+  "get_event_messages",
+  "reply_event_message",
+  "open_event_creation",
+]);
 const NOTIFICATION_TOOLS = new Set(["get_notifications", "update_notifications", "open_notification"]);
 
 const TOOL_LABELS = {
@@ -158,6 +200,15 @@ const TOOL_LABELS = {
   update_notifications: "Notifications updated",
   open_notification: "Opened notification",
   add_to_calendar: "Google Calendar",
+  find_events: "Events",
+  show_event_details: "Event details",
+  attend_event: "RSVP",
+  open_event: "Opened event",
+  get_event_notifications: "Event updates",
+  mark_event_notifications_read: "Marked read",
+  get_event_messages: "Event messages",
+  reply_event_message: "Reply",
+  open_event_creation: "Create event",
   get_team_overview: "Team details",
   get_team_roster: "Roster",
   resolve_player: "Player lookup",
@@ -350,7 +401,7 @@ function MicButton({ phase, live, onPress, disabled }) {
   );
 }
 
-function Message({ item, onPlanChange, onOpenCourt, onPickLocation, onPickLogo, onPostRequirement, onUpdateMessage, notificationHandlers, onAddToCalendar }) {
+function Message({ item, onPlanChange, onOpenCourt, onPickLocation, onPickLogo, onPostRequirement, onUpdateMessage, notificationHandlers, onAddToCalendar, eventHandlers }) {
   if (item.role === "user") {
     return (
       <View style={styles.userRow}>
@@ -391,6 +442,45 @@ function Message({ item, onPlanChange, onOpenCourt, onPickLocation, onPickLogo, 
       {item.calendarEvent ? (
         <FlashAICalendarCard event={item.calendarEvent} onAdd={(event) => onAddToCalendar(item.id, event)} />
       ) : null}
+      {item.eventList ? (
+        <FlashAIEventCards
+          list={item.eventList}
+          onDetails={eventHandlers.onDetails}
+          onAttend={eventHandlers.onAttend}
+          onSeeAll={eventHandlers.onSeeAll}
+        />
+      ) : null}
+      {item.eventDetail ? (
+        <FlashAIEventDetailCard
+          event={item.eventDetail}
+          onAttend={eventHandlers.onAttend}
+          onAddToCalendar={eventHandlers.onCalendar}
+          onOpen={eventHandlers.onOpen}
+          onOpenMap={eventHandlers.onMap}
+        />
+      ) : null}
+      {item.eventNotifications ? (
+        <FlashAIEventNotificationList
+          list={item.eventNotifications}
+          onOpen={eventHandlers.onOpenNotification}
+          onMarkAllRead={(items) => eventHandlers.onMarkRead(items.map((n) => n.id))}
+          onSeeAll={() => eventHandlers.onSection("notifications")}
+        />
+      ) : null}
+      {item.eventInbox ? (
+        <FlashAIEventInbox list={item.eventInbox} onOpenThread={eventHandlers.onThread} onSeeAll={() => eventHandlers.onSection("messages")} />
+      ) : null}
+      {item.eventThread ? (
+        <FlashAIEventThread
+          thread={item.eventThread}
+          onSend={(body) => eventHandlers.onReplyInThread(item.id, item.eventThread.conversation, body)}
+          onOpenChat={eventHandlers.onOpenChat}
+        />
+      ) : null}
+      {item.eventSent ? (
+        <FlashAIEventSent sent={item.eventSent} onRetry={() => eventHandlers.onRetrySend(item.id, item.eventSent)} onOpenChat={eventHandlers.onOpenChat} />
+      ) : null}
+      {item.eventCreate ? <FlashAIEventCreateCard prefill={item.eventCreate} onOpen={eventHandlers.onCreate} /> : null}
     </View>
   );
 }
@@ -474,6 +564,7 @@ export default function FlashAIScreen() {
 
   useEffect(() => {
     mountedRef.current = true;
+    markFlashAIUsed();
     getFlashAIConfigAPI()
       .then((cfg) => {
         modeRef.current = cfg?.voice === true ? "voice" : "text";
@@ -516,28 +607,42 @@ export default function FlashAIScreen() {
     return () => clearTimeout(timer);
   }, []);
 
-  // Greet the user aloud once when the screen opens, if spoken replies are on.
-  useEffect(() => {
-    if (!greetingReady) return;
-    if (greetedRef.current || vapiRef.current || getFlashAIState().messages.length) return;
-    if (!speakRef.current || phaseRef.current !== "idle") return;
-    greetedRef.current = true;
-    const timer = setTimeout(() => {
-      if (!mountedRef.current || !speakRef.current || phaseRef.current !== "idle") return;
-      stopSpeech();
-      const id = speechIdRef.current;
-      greetingSpokenRef.current = true;
-      updatePhase("speaking");
-      const done = () => {
-        if (id === speechIdRef.current && phaseRef.current === "speaking") updatePhase("idle");
-      };
-      Speech.speak(greetingRef.current.spoken, { rate: 1.0, pitch: 1.0, onDone: done, onStopped: done, onError: done });
-    }, 200);
-    return () => clearTimeout(timer);
-  }, [greetingReady, stopSpeech, updatePhase]);
-
   const push = useCallback((msg) => {
     setMessages((prev) => [...prev, { id: `${msg.role}_${Date.now()}_${prev.length}`, ...msg }]);
+    setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
+  }, []);
+
+  /** Vapi streams one spoken reply as many short "final" chunks; merge consecutive chunks into one message. */
+  const pushTranscript = useCallback((role, raw) => {
+    const chunk = String(raw || "").trim();
+    if (!chunk) return;
+    setMessages((prev) => {
+      const last = prev[prev.length - 1];
+      const canMerge =
+        last &&
+        last.role === role &&
+        last.fromVoice &&
+        !last.plan &&
+        !last.courts?.length &&
+        !last.courtDetail &&
+        !last.requirementForm &&
+        !last.notificationList &&
+        !last.calendarEvent &&
+        !last.eventList &&
+        !last.eventDetail &&
+        !last.eventNotifications &&
+        !last.eventInbox &&
+        !last.eventThread &&
+        !last.eventSent &&
+        !last.eventCreate &&
+        !last.locationPicker &&
+        !last.logoPicker;
+      if (canMerge) {
+        const joined = `${last.text || ""}${last.text ? " " : ""}${chunk}`;
+        return [...prev.slice(0, -1), { ...last, text: joined }];
+      }
+      return [...prev, { id: `${role}_${Date.now()}_${prev.length}`, role, text: chunk, fromVoice: true }];
+    });
     setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
   }, []);
 
@@ -768,6 +873,307 @@ export default function FlashAIScreen() {
     [updateMessage],
   );
 
+  /* ── Events: cards, details, RSVP, event notifications and event messages ── */
+
+  const myUserId = String(backendUser?.userId || backendUser?._id || backendUser?.id || "");
+
+  /** Updates an event in every card that shows it (list cards and detail cards). */
+  const patchEventEverywhere = useCallback(
+    (eventId, patch) =>
+      setMessages((prev) =>
+        prev.map((m) => {
+          let next = m;
+          if (m.eventList?.events?.some((e) => e.id === eventId)) {
+            next = { ...next, eventList: { ...m.eventList, events: m.eventList.events.map((e) => (e.id === eventId ? { ...e, ...patch } : e)) } };
+          }
+          if (m.eventDetail?.id === eventId) next = { ...next, eventDetail: { ...m.eventDetail, ...patch } };
+          return next;
+        }),
+      ),
+    [setMessages],
+  );
+
+  /** Shows an event's detail card; replaces the last card if it's the same event (no duplicates). */
+  const pushEventDetail = useCallback(
+    (event) => {
+      if (!event?.id) return null;
+      const last = getFlashAIState().messages.slice(-1)[0];
+      if (last?.eventDetail?.id === event.id) {
+        updateMessage(last.id, { eventDetail: { ...last.eventDetail, ...event } });
+        return last.id;
+      }
+      const id = `assistant_evd_${Date.now()}`;
+      setMessages((prev) => [...prev, { id, role: "assistant", text: "", eventDetail: event }]);
+      setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
+      return id;
+    },
+    [setMessages, updateMessage],
+  );
+
+  /** Tapping Details on a card: show it at once, then fill in the full event. */
+  const openEventDetails = useCallback(
+    async (event) => {
+      Haptics.selectionAsync().catch(() => {});
+      const id = pushEventDetail(event);
+      try {
+        const full = await loadEventCard(event.id, myUserId);
+        if (full && id) {
+          const keep = { distanceKm: full.distanceKm ?? event.distanceKm, attendState: event.attendState, attendAlready: event.attendAlready };
+          updateMessage(id, { eventDetail: { ...full, ...keep, joined: full.joined || event.joined } });
+        }
+      } catch {}
+    },
+    [myUserId, pushEventDetail, updateMessage],
+  );
+
+  /** RSVPs exactly like the Attend button on the Events screen, then shows the outcome on the card. */
+  const attendFromChat = useCallback(
+    async (event, { showCard = false } = {}) => {
+      if (!event?.id || event.attendState === "joining") return;
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+      if (showCard) pushEventDetail({ ...event, attendState: "joining" });
+      patchEventEverywhere(event.id, { attendState: "joining" });
+      const res = await rsvpEvent(event.id, backendUser);
+      if (res.ok) {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+        const added = res.already ? 0 : 1;
+        patchEventEverywhere(event.id, {
+          attendState: "joined",
+          attendAlready: Boolean(res.already),
+          joined: true,
+          going: (Number(event.going) || 0) + added,
+          spotsLeft: event.spotsLeft != null ? Math.max(0, event.spotsLeft - added) : event.spotsLeft,
+        });
+      } else {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
+        patchEventEverywhere(event.id, { attendState: "error", attendMessage: res.message });
+      }
+    },
+    [backendUser, patchEventEverywhere, pushEventDetail],
+  );
+
+  const openEventPage = useCallback((event) => {
+    const id = event?.id || event?.eventId;
+    if (id) router.push(`/events/${id}`);
+  }, [router]);
+
+  const openEventsSection = useCallback(
+    (section) => router.push({ pathname: "/events", params: section ? { section } : {} }),
+    [router],
+  );
+
+  const openEventChat = useCallback(
+    (conv) => {
+      if (!conv?.id) return;
+      router.push({
+        pathname: "/events",
+        params: { conversationId: String(conv.id), conversationName: conv.name || "", ...(conv.avatar ? { conversationAvatar: conv.avatar } : {}) },
+      });
+    },
+    [router],
+  );
+
+  const openMap = useCallback((address) => {
+    if (!address) return;
+    const q = encodeURIComponent(address);
+    const url = Platform.OS === "ios" ? `https://maps.apple.com/?q=${q}` : `https://www.google.com/maps/search/?api=1&query=${q}`;
+    Linking.openURL(url).catch(() => {});
+  }, []);
+
+  const markEventNotificationsAsRead = useCallback(
+    async (ids = []) => {
+      const all = !ids.length;
+      const wanted = new Set(ids);
+      const apply = (read) =>
+        setMessages((prev) =>
+          prev.map((m) => {
+            if (!m.eventNotifications) return m;
+            const items = m.eventNotifications.items.map((n) => (all || wanted.has(n.id) ? { ...n, read } : n));
+            const changed = items.filter((n, i) => n.read !== m.eventNotifications.items[i].read).length;
+            const unread = Math.max(0, (m.eventNotifications.unread || 0) + (read ? -changed : changed));
+            return { ...m, eventNotifications: { ...m.eventNotifications, items, unread: all && read ? 0 : unread } };
+          }),
+        );
+      apply(true);
+      try {
+        await markEventNotificationsRead(ids);
+      } catch {
+        apply(false);
+        push({ role: "assistant", text: "I couldn't mark those as read. Please try again." });
+      }
+    },
+    [push, setMessages],
+  );
+
+  const openEventNotification = useCallback(
+    (item) => {
+      if (!item?.eventId) return;
+      if (!item.read) markEventNotificationsAsRead([item.id]);
+      router.push(`/events/${item.eventId}`);
+    },
+    [markEventNotificationsAsRead, router],
+  );
+
+  const toThreadMessages = useCallback(
+    (list = []) =>
+      list.slice(-12).map((m) => ({
+        id: String(m.id || m._id || ""),
+        mine: String(m.senderId) === myUserId,
+        senderName: m.senderName || null,
+        body: String(m.body || ""),
+        createdAt: m.createdAt || null,
+      })),
+    [myUserId],
+  );
+
+  /** Tapping a conversation in the inbox card: read it here. */
+  const openEventThread = useCallback(
+    async (conv) => {
+      if (!conv?.id) return;
+      const id = `assistant_evt_${Date.now()}`;
+      const conversation = { id: conv.id, name: conv.name, avatar: conv.avatar || null };
+      setMessages((prev) => [...prev, { id, role: "assistant", text: "", eventThread: { conversation, messages: [], loading: true } }]);
+      setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
+      try {
+        const res = await getDmMessagesAPI(conv.id, { limit: 12 });
+        updateMessage(id, { eventThread: { conversation, messages: toThreadMessages(res?.messages || []) } });
+      } catch {
+        updateMessage(id, { eventThread: { conversation, messages: [] } });
+        push({ role: "assistant", text: `I couldn't load your chat with ${conv.name || "them"}.` });
+      }
+    },
+    [push, setMessages, toThreadMessages, updateMessage],
+  );
+
+  const updateThread = useCallback(
+    (messageId, fn) =>
+      setMessages((prev) => prev.map((m) => (m.id === messageId && m.eventThread ? { ...m, eventThread: fn(m.eventThread) } : m))),
+    [setMessages],
+  );
+
+  /** Reply typed into a thread card. */
+  const replyInThread = useCallback(
+    async (messageId, conversation, body) => {
+      const tempId = `local_${Date.now()}`;
+      updateThread(messageId, (t) => ({ ...t, messages: [...t.messages, { id: tempId, mine: true, body, createdAt: new Date().toISOString(), status: "sending" }] }));
+      try {
+        const sent = await sendEventMessage(conversation.id, body, backendUser);
+        updateThread(messageId, (t) => ({
+          ...t,
+          messages: t.messages.map((m) => (m.id === tempId ? { ...m, id: String(sent?.id || tempId), status: undefined, createdAt: sent?.createdAt || m.createdAt } : m)),
+        }));
+      } catch {
+        updateThread(messageId, (t) => ({ ...t, messages: t.messages.map((m) => (m.id === tempId ? { ...m, status: "failed" } : m)) }));
+      }
+    },
+    [backendUser, updateThread],
+  );
+
+  /** A reply Flash sends because the user asked ("reply to Priya saying…"). */
+  const sendReplyFromAction = useCallback(
+    async (messageId, sent) => {
+      updateMessage(messageId, { eventSent: { ...sent, status: "sending", error: null } });
+      try {
+        await sendEventMessage(sent.conversationId, sent.body, backendUser);
+        updateMessage(messageId, { eventSent: { ...sent, status: "sent", error: null } });
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      } catch (err) {
+        updateMessage(messageId, { eventSent: { ...sent, status: "failed", error: err?.response?.data?.message || "Message not sent." } });
+      }
+    },
+    [backendUser, updateMessage],
+  );
+
+  const handleEventAction = useCallback(
+    (a) => {
+      if (!a?.type) return;
+      if (a.type === "show_events" && a.events?.length) {
+        push({ role: "assistant", text: "", eventList: { heading: a.heading, mood: a.mood, located: a.located, events: a.events } });
+      } else if (a.type === "show_event_detail") {
+        pushEventDetail(a.event);
+      } else if (a.type === "attend_event") {
+        attendFromChat(a.event?.id ? a.event : { id: a.eventId, title: a.title }, { showCard: true });
+      } else if (a.type === "open_event") {
+        setTimeout(() => openEventPage(a), 900);
+      } else if (a.type === "show_event_notifications") {
+        push({ role: "assistant", text: "", eventNotifications: { unread: a.unread || 0, items: a.items || [] } });
+      } else if (a.type === "mark_event_notifications_read") {
+        markEventNotificationsAsRead(Array.isArray(a.ids) ? a.ids : []);
+      } else if (a.type === "show_event_messages") {
+        push({ role: "assistant", text: "", eventInbox: { unread: a.unread || 0, conversations: a.conversations || [] } });
+      } else if (a.type === "show_event_thread" && a.conversation?.id) {
+        push({ role: "assistant", text: "", eventThread: { conversation: a.conversation, messages: a.messages || [] } });
+      } else if (a.type === "send_event_message" && a.conversationId && a.body) {
+        const id = `assistant_evs_${Date.now()}`;
+        const sent = { conversationId: a.conversationId, name: a.name || "them", avatar: a.avatar || null, body: a.body };
+        setMessages((prev) => [...prev, { id, role: "assistant", text: "", eventSent: { ...sent, status: "sending" } }]);
+        setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
+        sendReplyFromAction(id, sent);
+      } else if (a.type === "event_create_link") {
+        push({ role: "assistant", text: "", eventCreate: a.prefill || {} });
+      }
+    },
+    [attendFromChat, markEventNotificationsAsRead, openEventPage, push, pushEventDetail, sendReplyFromAction, setMessages],
+  );
+  const handleEventActionRef = useRef(handleEventAction);
+  handleEventActionRef.current = handleEventAction;
+
+  const eventHandlers = useMemo(
+    () => ({
+      onDetails: openEventDetails,
+      onAttend: (event) => attendFromChat(event),
+      onCalendar: (event) =>
+        addToCalendar({ title: event.title, startsAt: event.startsAt, location: event.location, details: event.description }),
+      onOpen: openEventPage,
+      onMap: openMap,
+      onSeeAll: () => openEventsSection("explore"),
+      onSection: openEventsSection,
+      onOpenNotification: openEventNotification,
+      onMarkRead: markEventNotificationsAsRead,
+      onThread: openEventThread,
+      onReplyInThread: replyInThread,
+      onOpenChat: openEventChat,
+      onRetrySend: sendReplyFromAction,
+      onCreate: (prefill) => router.push({ pathname: "/events", params: createEventParams(prefill) }),
+    }),
+    [
+      addToCalendar,
+      attendFromChat,
+      markEventNotificationsAsRead,
+      openEventChat,
+      openEventDetails,
+      openEventNotification,
+      openEventPage,
+      openEventThread,
+      openEventsSection,
+      openMap,
+      replyInThread,
+      router,
+      sendReplyFromAction,
+    ],
+  );
+
+  /** Event cards from tools run during a voice call (the call only tells the app the arguments). */
+  const pullQueuedActions = useCallback(async () => {
+    const sid = sessionRef.current;
+    if (!sid || flashAIRefs.actionPulling.current) return;
+    if (flashAIRefs.actionCursor.current.sid !== sid) flashAIRefs.actionCursor.current = { sid, seq: 0 };
+    flashAIRefs.actionPulling.current = true;
+    try {
+      const { actions } = await getFlashAIQueuedActionsAPI(sid, flashAIRefs.actionCursor.current.seq);
+      if (sessionRef.current !== sid) return;
+      const fresh = (actions || []).filter((i) => i.seq > flashAIRefs.actionCursor.current.seq);
+      if (!fresh.length) return;
+      flashAIRefs.actionCursor.current = { sid, seq: Math.max(...fresh.map((i) => i.seq)) };
+      for (const item of fresh) {
+        if (EVENT_ACTIONS.has(item.action?.type)) handleEventActionRef.current(item.action);
+      }
+    } catch {
+    } finally {
+      flashAIRefs.actionPulling.current = false;
+    }
+  }, [sessionRef]);
+
   /** Courts & team pickers render in the chat; other actions (navigate) go through the allowlisted runner. */
   const handleActions = useCallback(
     (actions) => {
@@ -786,11 +1192,12 @@ export default function FlashAIScreen() {
         if (a?.type === "update_notifications") updateNotifications(a.operation, resolveNotificationTargets({ ids: a.ids }));
         if (a?.type === "open_notification") openNotification(resolveNotificationTargets({ ids: [a.id] })[0]);
         if (a?.type === "add_to_calendar") addToCalendar(a);
+        if (EVENT_ACTIONS.has(a?.type)) handleEventAction(a);
       }
-      const rest = list.filter((a) => !LOCAL_ACTIONS.has(a?.type) && !TEAM_ACTIONS.has(a?.type));
+      const rest = list.filter((a) => !LOCAL_ACTIONS.has(a?.type) && !TEAM_ACTIONS.has(a?.type) && !EVENT_ACTIONS.has(a?.type));
       if (rest.length) setTimeout(() => runFlashAIActions(rest, router), 900);
     },
-    [addToCalendar, openNotification, push, router, runTeamAction, showCourtDetail, showCourts, showNotificationList, updateNotifications],
+    [addToCalendar, handleEventAction, openNotification, push, router, runTeamAction, showCourtDetail, showCourts, showNotificationList, updateNotifications],
   );
 
   const ask = useCallback(
@@ -802,7 +1209,11 @@ export default function FlashAIScreen() {
       updatePhase("thinking");
       try {
         const screen = getLastScreen();
-        const notifications = wantsNotifications(message) ? await loadNotificationDigest(backendUser).catch(() => null) : null;
+        // "Near me" / events / courts: take a live fix (asking for permission if needed); otherwise reuse one quietly.
+        const [notifications, location] = await Promise.all([
+          wantsNotifications(message) ? loadNotificationDigest(backendUser).catch(() => null) : null,
+          (wantsLocation(message) ? getLiveLocation({ prompt: true }).then((r) => r.coords) : locationHint()).catch(() => null),
+        ]);
         const res = await sendFlashAIMessageAPI({
           message,
           sessionId: sessionRef.current,
@@ -811,6 +1222,7 @@ export default function FlashAIScreen() {
           mode: modeRef.current,
           userName,
           notifications,
+          location,
         });
         if ((res?.toolCalls || []).some((c) => NOTIFICATION_TOOLS.has(c.tool))) markNotificationsUsed();
         if (res?.plan?.refresh?.length && res.plan.status !== "pending") emitAIRefresh(res.plan.refresh);
@@ -837,6 +1249,21 @@ export default function FlashAIScreen() {
     },
     [backendUser, handleActions, push, setLiveMode, speak, stopSpeech, updatePhase, userName],
   );
+
+  // Starter prompt from a shortcut (e.g. the tab-bar nudge chips): ask it once per tap.
+  const { prompt: promptParam, t: promptNonce } = useLocalSearchParams();
+  const askRef = useRef(ask);
+  askRef.current = ask;
+  const handledPromptRef = useRef("");
+  useEffect(() => {
+    const p = typeof promptParam === "string" ? promptParam.trim().slice(0, 200) : "";
+    const key = `${p}|${promptNonce || ""}`;
+    if (!p || handledPromptRef.current === key) return;
+    handledPromptRef.current = key;
+    setTimeout(() => {
+      if (mountedRef.current) askRef.current(p);
+    }, 400);
+  }, [promptParam, promptNonce]);
 
   const updatePlan = useCallback((messageId, plan) => {
     setMessages((prev) => prev.map((m) => (m.id === messageId ? { ...m, plan } : m)));
@@ -881,8 +1308,13 @@ export default function FlashAIScreen() {
 
   const stopVapi = useCallback(() => {
     // Catch a confirmation that finished as the call ended.
-    if (stopFlashAICall()) setTimeout(() => { syncVapiPlan(); }, 1500);
-  }, [syncVapiPlan]);
+    if (stopFlashAICall()) {
+      setTimeout(() => {
+        syncVapiPlan();
+        pullQueuedActions();
+      }, 1500);
+    }
+  }, [pullQueuedActions, syncVapiPlan]);
 
   /** Ends a live conversation (Vapi or built-in) without sending what's being recorded. */
   const endConversation = useCallback(async () => {
@@ -1046,18 +1478,32 @@ export default function FlashAIScreen() {
       try {
         const screen = getLastScreen();
         // Cached feed only, so the call starts fast; a fresh copy is shared once the call is set up.
-        const notifications = await loadNotificationDigest(backendUser, { allowNetwork: false }).catch(() => null);
+        const [notifications, location] = await Promise.all([
+          loadNotificationDigest(backendUser, { allowNetwork: false }).catch(() => null),
+          locationHint().catch(() => null),
+        ]);
         const bound = await bindFlashAIVapiAPI({
           pathname: screen.pathname || "/flash-ai",
           params: screen.params,
           userName,
           notifications,
+          location,
         });
         if (bound?.sessionId) sessionRef.current = bound.sessionId;
         const sid = bound?.sessionId;
         if (sid) {
+          flashAIRefs.actionCursor.current = { sid, seq: 0 };
           loadNotificationDigest(backendUser)
             .then((digest) => digest && sessionRef.current === sid && shareFlashAINotificationsAPI(sid, digest))
+            .catch(() => {});
+          // Give the call a live fix for "near me" (only if location is already allowed; no prompt mid-call).
+          getLiveLocation({ prompt: false })
+            .then(({ coords }) => {
+              if (coords && sessionRef.current === sid) {
+                const s = getLastScreen();
+                updateFlashAIContextAPI(sid, { pathname: s.pathname || "/flash-ai", params: s.params, location: coords }).catch(() => {});
+              }
+            })
             .catch(() => {});
         }
         bindNonce = bound?.bindNonce || null;
@@ -1077,7 +1523,10 @@ export default function FlashAIScreen() {
         // Unmute explicitly in case the SDK or a previous call left the microphone off.
         try { client.setMuted(false); } catch {}
         clearInterval(planPollRef.current);
-        planPollRef.current = setInterval(() => { syncVapiPlan(); }, 2500);
+        planPollRef.current = setInterval(() => {
+          syncVapiPlan();
+          pullQueuedActions();
+        }, 2500);
         const queued = pendingVapiTextRef.current;
         if (queued) {
           pendingVapiTextRef.current = null;
@@ -1095,7 +1544,7 @@ export default function FlashAIScreen() {
       client.on("message", (msg) => {
         if (vapiRef.current !== client) return;
         if (msg?.type === "transcript" && msg?.transcriptType === "final" && msg?.transcript) {
-          push({ role: msg.role === "user" ? "user" : "assistant", text: String(msg.transcript).trim() });
+          pushTranscript(msg.role === "user" ? "user" : "assistant", msg.transcript);
           return;
         }
         if (msg?.type === "tool-calls") {
@@ -1129,6 +1578,20 @@ export default function FlashAIScreen() {
               openNotification(resolveNotificationTargets({ refs: [args?.ref] })[0]);
             } else if (name === "add_to_calendar") {
               addToCalendar(args || {});
+            } else if (EVENT_TOOLS.has(name)) {
+              // The server runs these and queues their cards; fetch them as soon as they're ready.
+              [700, 1600, 3200, 6000].forEach((ms) => setTimeout(() => { pullQueuedActions(); }, ms));
+              if (name === "find_events" && !cachedLocation()) {
+                getLiveLocation({ prompt: true })
+                  .then(({ coords }) => {
+                    const sid = sessionRef.current;
+                    if (coords && sid) {
+                      const s = getLastScreen();
+                      updateFlashAIContextAPI(sid, { pathname: s.pathname || "/flash-ai", params: s.params, location: coords }).catch(() => {});
+                    }
+                  })
+                  .catch(() => {});
+              }
             }
           }
         }
@@ -1177,7 +1640,9 @@ export default function FlashAIScreen() {
     addToCalendar,
     backendUser,
     openNotification,
+    pullQueuedActions,
     push,
+    pushTranscript,
     runTeamAction,
     setLiveMode,
     showCourtDetail,
@@ -1293,22 +1758,6 @@ export default function FlashAIScreen() {
         />
       </View>
 
-      <View style={[styles.wave, hasMessages && styles.waveCompact]}>
-        <Waveform phase={phase} />
-      </View>
-
-      <View style={styles.tagRow}>
-        <View style={styles.tag}>
-          <Text style={styles.tagText}>Flash AI  •  {available ? "App assistant" : "Unavailable right now"}</Text>
-        </View>
-        {hasMessages ? (
-          <TouchableOpacity onPress={newChat} style={styles.tag} accessibilityRole="button" accessibilityLabel="Start a new chat">
-            <Ionicons name="refresh" size={12} color={MUTED} />
-            <Text style={styles.tagText}>New chat</Text>
-          </TouchableOpacity>
-        ) : null}
-      </View>
-
       {hasMessages ? (
         <ScrollView
           ref={scrollRef}
@@ -1319,13 +1768,25 @@ export default function FlashAIScreen() {
           }}
           contentContainerStyle={{
             paddingHorizontal: 24,
-            paddingTop: 12,
+            paddingTop: 4,
             paddingBottom: 16,
           }}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: true })}
         >
+          <View style={[styles.wave, styles.waveCompact]}>
+            <Waveform phase={phase} />
+          </View>
+          <View style={styles.tagRow}>
+            <View style={styles.tag}>
+              <Text style={styles.tagText}>Flash AI  •  {available ? "App assistant" : "Unavailable right now"}</Text>
+            </View>
+            <TouchableOpacity onPress={newChat} style={styles.tag} accessibilityRole="button" accessibilityLabel="Start a new chat">
+              <Ionicons name="refresh" size={12} color={MUTED} />
+              <Text style={styles.tagText}>New chat</Text>
+            </TouchableOpacity>
+          </View>
           {messages.map((m) => (
             <Message
               key={m.id}
@@ -1338,12 +1799,22 @@ export default function FlashAIScreen() {
               onUpdateMessage={updateMessage}
               notificationHandlers={notificationHandlers}
               onAddToCalendar={reopenCalendar}
+              eventHandlers={eventHandlers}
             />
           ))}
           {busy ? <Text style={styles.thinking}>Thinking…</Text> : null}
         </ScrollView>
       ) : (
-        <View style={styles.hero}>
+        <>
+          <View style={styles.wave}>
+            <Waveform phase={phase} />
+          </View>
+          <View style={styles.tagRow}>
+            <View style={styles.tag}>
+              <Text style={styles.tagText}>Flash AI  •  {available ? "App assistant" : "Unavailable right now"}</Text>
+            </View>
+          </View>
+          <View style={styles.hero}>
           <View style={{ opacity: greetingReady ? 1 : 0 }}>
             <Text style={styles.headline}>
               {greeting.lead}
@@ -1371,6 +1842,7 @@ export default function FlashAIScreen() {
             ))}
           </View>
         </View>
+        </>
       )}
 
       {/* Bottom arc */}
@@ -1590,8 +2062,7 @@ const styles = StyleSheet.create({
     fontFamily: fonts.medium,
   },
   aiRow: {
-    alignSelf: "flex-start",
-    maxWidth: "95%",
+    alignSelf: "stretch",
     marginBottom: 18,
   },
   aiText: {

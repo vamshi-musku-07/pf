@@ -2,7 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { usePathname, useRouter, useSegments } from "expo-router";
 import { useEffect, useRef } from "react";
-import { Animated, Pressable, StyleSheet, Text, View } from "react-native";
+import { Animated, PanResponder, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import FlashAIBotVideo from "@/components/FlashAIBotVideo";
 import { fonts } from "@/constants/typography";
@@ -17,21 +17,94 @@ const PHASE_LABEL = {
 };
 
 const BUBBLE = 58;
+const MARGIN = 12;
+const DRAG_THRESHOLD = 6;
+
+const clamp = (value, min, max) => Math.min(Math.max(value, min), Math.max(min, max));
 
 /**
  * Flash AI bot on every page. Tab screens already show the bot in the tab bar, so the idle
  * bubble appears everywhere else. While a voice call runs in the background it becomes a live
  * pill with a Stop button on every page; tapping the bot returns to the conversation.
+ * Users can drag the bubble or pill anywhere on the screen.
  */
 export default function FlashAIFloatingButton() {
   const router = useRouter();
   const pathname = usePathname();
   const segments = useSegments();
   const insets = useSafeAreaInsets();
+  const { width: winW, height: winH } = useWindowDimensions();
   const { isSignedIn } = useBackendAuth();
   const live = useFlashAIState((s) => s.live);
   const phase = useFlashAIState((s) => s.phase);
   const pulse = useRef(new Animated.Value(0)).current;
+
+  const sizeRef = useRef({ w: BUBBLE, h: BUBBLE });
+  const boundsRef = useRef({ winW, winH, top: insets.top, bottom: insets.bottom });
+  boundsRef.current = { winW, winH, top: insets.top, bottom: insets.bottom };
+
+  const initialX = Math.max(MARGIN, winW - BUBBLE - 16);
+  const initialY = Math.max(insets.top + MARGIN, winH - insets.bottom - 96 - BUBBLE);
+  const pos = useRef(new Animated.ValueXY({ x: initialX, y: initialY })).current;
+  const currentPos = useRef({ x: initialX, y: initialY });
+  const dragOrigin = useRef({ x: initialX, y: initialY });
+
+  const clampToScreen = (x, y) => {
+    const { winW: w, winH: h, top, bottom } = boundsRef.current;
+    const { w: elW, h: elH } = sizeRef.current;
+    return {
+      x: clamp(x, MARGIN, w - elW - MARGIN),
+      y: clamp(y, top + MARGIN, h - bottom - elH - MARGIN),
+    };
+  };
+
+  const snapToEdge = (x, y, vx = 0) => {
+    const { winW: w } = boundsRef.current;
+    const { w: elW } = sizeRef.current;
+    const clamped = clampToScreen(x, y);
+    const centerX = clamped.x + elW / 2;
+    const goRight = Math.abs(vx) > 0.35 ? vx > 0 : centerX >= w / 2;
+    return {
+      x: goRight ? Math.max(MARGIN, w - elW - MARGIN) : MARGIN,
+      y: clamped.y,
+    };
+  };
+
+  const panResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponder: (_, g) => Math.hypot(g.dx, g.dy) > DRAG_THRESHOLD,
+      onPanResponderGrant: () => {
+        dragOrigin.current = { ...currentPos.current };
+      },
+      onPanResponderMove: (_, g) => {
+        const next = clampToScreen(dragOrigin.current.x + g.dx, dragOrigin.current.y + g.dy);
+        currentPos.current = next;
+        pos.setValue(next);
+      },
+      onPanResponderRelease: (_, g) => {
+        const next = snapToEdge(dragOrigin.current.x + g.dx, dragOrigin.current.y + g.dy, g.vx);
+        currentPos.current = next;
+        Animated.spring(pos, { toValue: next, useNativeDriver: false, speed: 18, bounciness: 6 }).start();
+      },
+      onPanResponderTerminate: (_, g) => {
+        const next = snapToEdge(dragOrigin.current.x + g.dx, dragOrigin.current.y + g.dy, g.vx);
+        currentPos.current = next;
+        Animated.spring(pos, { toValue: next, useNativeDriver: false, speed: 18, bounciness: 6 }).start();
+      },
+    }),
+  ).current;
+
+  const handleLayout = (e) => {
+    const { width, height } = e.nativeEvent.layout;
+    if (!width || !height) return;
+    sizeRef.current = { w: width, h: height };
+    const clamped = clampToScreen(currentPos.current.x, currentPos.current.y);
+    if (clamped.x !== currentPos.current.x || clamped.y !== currentPos.current.y) {
+      currentPos.current = clamped;
+      pos.setValue(clamped);
+    }
+  };
 
   useEffect(() => {
     if (!live) return undefined;
@@ -60,26 +133,28 @@ export default function FlashAIFloatingButton() {
     stopFlashAICall();
   };
 
-  const bottom = insets.bottom + 96;
+  const dragStyle = [styles.floating, { transform: pos.getTranslateTransform() }];
 
   if (!live) {
     return (
-      <Pressable
-        onPress={open}
-        hitSlop={8}
-        style={({ pressed }) => [styles.bubble, { bottom, transform: [{ scale: pressed ? 0.94 : 1 }] }]}
-        accessibilityRole="button"
-        accessibilityLabel="Open Flash AI assistant"
-      >
-        <FlashAIBotVideo size={BUBBLE} />
-      </Pressable>
+      <Animated.View style={dragStyle} onLayout={handleLayout} {...panResponder.panHandlers}>
+        <Pressable
+          onPress={open}
+          hitSlop={8}
+          style={({ pressed }) => [styles.bubble, { transform: [{ scale: pressed ? 0.94 : 1 }] }]}
+          accessibilityRole="button"
+          accessibilityLabel="Open Flash AI assistant"
+        >
+          <FlashAIBotVideo size={BUBBLE} />
+        </Pressable>
+      </Animated.View>
     );
   }
 
   const ring = pulse.interpolate({ inputRange: [0, 1], outputRange: [0.35, 1] });
 
   return (
-    <View style={[styles.pill, { bottom }]}>
+    <Animated.View style={[styles.floating, styles.pill, { transform: pos.getTranslateTransform() }]} onLayout={handleLayout} {...panResponder.panHandlers}>
       <Pressable onPress={open} style={styles.pillMain} accessibilityRole="button" accessibilityLabel="Return to Flash AI">
         <Animated.View style={[styles.avatarRing, { opacity: ring }]} />
         <FlashAIBotVideo size={34} />
@@ -91,7 +166,7 @@ export default function FlashAIFloatingButton() {
         <Ionicons name="stop" size={14} color="#FFFFFF" />
         <Text style={styles.stopText}>Stop</Text>
       </Pressable>
-    </View>
+    </Animated.View>
   );
 }
 
@@ -101,13 +176,16 @@ const shadow = {
   shadowOpacity: 0.25,
   shadowRadius: 12,
   shadowOffset: { width: 0, height: 5 },
-  zIndex: 999,
 };
 
 const styles = StyleSheet.create({
-  bubble: {
+  floating: {
     position: "absolute",
-    right: 16,
+    top: 0,
+    left: 0,
+    zIndex: 999,
+  },
+  bubble: {
     width: BUBBLE,
     height: BUBBLE,
     borderRadius: BUBBLE / 2,
@@ -118,8 +196,6 @@ const styles = StyleSheet.create({
     ...shadow,
   },
   pill: {
-    position: "absolute",
-    right: 16,
     flexDirection: "row",
     alignItems: "center",
     backgroundColor: "#111111",

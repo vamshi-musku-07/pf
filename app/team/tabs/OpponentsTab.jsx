@@ -5,13 +5,32 @@ import BottomSheet, {
   BottomSheetScrollView,
 } from "@gorhom/bottom-sheet";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useFocusEffect } from "expo-router";
 import LottieView from "lottie-react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { Image as ExpoImage } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
 import { ensurePhotoLibraryAccess } from "@/lib/photoLibraryAccess";
 import { io } from "socket.io-client";
-import { createTeamAPI, getTeamByIdAPI, getTeamsAPI, addOpponentsAPI, deleteOpponentAPI, getOpponentsAPI } from "@/services/TeamApi";
+import {
+  createTeamAPI,
+  getTeamByIdAPI,
+  getTeamsAPI,
+  addOpponentsAPI,
+  deleteOpponentAPI,
+  getOpponentsAPI,
+  sendOpponentRequestAPI,
+  getOpponentRequestsAPI,
+  respondOpponentRequestAPI,
+  cancelOpponentRequestAPI,
+  getTeamByCodeAPI,
+} from "@/services/TeamApi";
+import { normalizeTeamCode } from "@/lib/teamCode";
+import ChallengeSheet from "@/components/opponents/ChallengeSheet";
+import OpponentRequestsSection from "@/components/opponents/OpponentRequestsSection";
+import OpponentWantedSheet from "@/components/opponents/OpponentWantedSheet";
+import ActiveOpponentPostBanner from "@/components/opponents/ActiveOpponentPostBanner";
+import { LIME, NAVY, apiErrorCode, apiErrorMessage } from "@/components/opponents/opponentUi";
 import { getPlayersByTeamAPI } from "@/services/PlayerApi";
 import { findSharedGameAPI, getGameByIdAPI } from "@/services/GameApi";
 import { CREATE_TEAM_SPORT_ICONS as sportIcons } from "@/constants/sports";
@@ -71,6 +90,51 @@ function TeamMembersAvatars({ players = [], maxDisplay = 5, isDark = false }) {
   );
 }
 
+const ACTION_STYLE = {
+  challenge: { label: "Challenge", icon: "flash", bg: NAVY, fg: LIME },
+  add: { label: "Add", icon: "add", bg: NAVY, fg: LIME },
+  requested: { label: "Requested", icon: "time-outline", bg: "#E5E7EB", fg: "#374151" },
+  accept: { label: "Accept", icon: "checkmark", bg: LIME, fg: NAVY },
+};
+
+/** Card button: Challenge (other teams), Add (own teams), Requested (tap to withdraw), Accept (they challenged you). */
+function OpponentAction({ state, busy, isDark, onPress }) {
+  const s = ACTION_STYLE[state] || ACTION_STYLE.challenge;
+  const darkNeutral = isDark && (state === "challenge" || state === "add");
+  return (
+    <TouchableOpacity
+      onPress={() => onPress(state)}
+      disabled={busy}
+      accessibilityRole="button"
+      accessibilityLabel={state === "requested" ? "Challenge sent. Tap to withdraw" : s.label}
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 4,
+        paddingHorizontal: 10,
+        paddingVertical: 7,
+        borderRadius: 8,
+        backgroundColor: darkNeutral ? "#1E1E24" : isDark && state === "requested" ? "#2A2A2E" : s.bg,
+        borderWidth: darkNeutral ? 1 : 0,
+        borderColor: "#2A2A2E",
+        minWidth: 84,
+        justifyContent: "center",
+      }}
+    >
+      {busy ? (
+        <ActivityIndicator size="small" color={darkNeutral ? "#F5F5F7" : s.fg} />
+      ) : (
+        <>
+          <Ionicons name={s.icon} size={13} color={darkNeutral ? LIME : isDark && state === "requested" ? "#D4D4D8" : s.fg} />
+          <Text style={{ fontFamily: FONT.bodyBold, fontSize: 12, color: darkNeutral ? "#F5F5F7" : isDark && state === "requested" ? "#D4D4D8" : s.fg }}>
+            {s.label}
+          </Text>
+        </>
+      )}
+    </TouchableOpacity>
+  );
+}
+
 export default function OpponentsTab({
   team,
   teamId,
@@ -81,11 +145,29 @@ export default function OpponentsTab({
   onOpponentCreated,
   autoOpenCreate = false,
   onConsumeAutoOpenCreate,
+  initialSection = "find",
+  initialBox = "incoming",
+  onRequestCountChange,
 }) {
   const { isDark } = useAppearance();
   const T = getAppTheme(isDark);
   const [showConfetti, setShowConfetti] = useState(false);
   const [hasLiveGame, setHasLiveGame] = useState(false);
+  const [section, setSection] = useState(initialSection === "requests" ? "requests" : "find");
+  const [requestBox, setRequestBox] = useState(initialBox);
+  // Open challenges keyed by the other team's id, to show Challenge / Requested / Accept on cards.
+  const [incomingByTeam, setIncomingByTeam] = useState(() => new Map());
+  const [outgoingByTeam, setOutgoingByTeam] = useState(() => new Map());
+  const [myTeamIds, setMyTeamIds] = useState(() => new Set());
+  const [challengeTarget, setChallengeTarget] = useState(null);
+  const [sendingChallenge, setSendingChallenge] = useState(false);
+  const [showWantedSheet, setShowWantedSheet] = useState(false);
+
+  useEffect(() => {
+    if (initialSection === "requests") setSection("requests");
+    else if (initialSection === "find" || initialSection === "current") setSection("find");
+    if (initialBox) setRequestBox(initialBox);
+  }, [initialSection, initialBox]);
 
   const triggerConfettiAndRedirect = (isCreated = false) => {
     setShowConfetti(true);
@@ -140,6 +222,9 @@ export default function OpponentsTab({
   const [filterSeason, setFilterSeason] = useState("");
   const [filterLocation, setFilterLocation] = useState("");
   const searchTimerRef = useRef(null);
+  // Exact lookup when the search box holds a team code: { status: "loading" | "found" | "notfound", team }
+  const [codeMatch, setCodeMatch] = useState(null);
+  const codeLookupRef = useRef(0);
   const [opponentPlayersMap, setOpponentPlayersMap] = useState({});
   const [adding, setAdding] = useState(null);
   const [removing, setRemoving] = useState(false);
@@ -222,19 +307,244 @@ export default function OpponentsTab({
         setHasLiveGame(false);
       }
 
-      await fetchOpponentsPage(1, search, false, filterSeason, filterLocation);
+      await Promise.all([
+        fetchOpponentsPage(1, search, false, filterSeason, filterLocation),
+        loadRequestState(),
+        loadMyTeamIds(),
+      ]);
     } catch {
     } finally {
       setLoading(false);
     }
   };
 
+  /** Open challenges both ways, so each card shows the right button. */
+  const loadRequestState = useCallback(async () => {
+    try {
+      const [inc, out] = await Promise.all([
+        getOpponentRequestsAPI({ teamId, box: "incoming", limit: 50 }),
+        getOpponentRequestsAPI({ teamId, box: "outgoing", limit: 50 }),
+      ]);
+      const toMap = (res) => new Map((res?.data || []).map((r) => [String(r.team?._id), r]));
+      const incoming = toMap(inc);
+      setIncomingByTeam(incoming);
+      setOutgoingByTeam(toMap(out));
+      onRequestCountChange?.(inc?.pagination?.total ?? incoming.size);
+    } catch {
+      // cards fall back to Challenge; the server still prevents duplicates
+    }
+  }, [teamId, onRequestCountChange]);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadRequestState();
+    }, [loadRequestState]),
+  );
+
+  /** Teams the user owns can be added directly (no challenge needed). */
+  const loadMyTeamIds = async () => {
+    try {
+      const res = await getTeamsAPI();
+      const all = res.data || res.teams || [];
+      setMyTeamIds(new Set(all.map((t) => String(t._id))));
+    } catch {}
+  };
+
+  const openChallenge = (opp) => {
+    if (hasLiveGame) { alertGameLive(); return; }
+    setChallengeTarget(opp);
+  };
+
+  const sendChallenge = async ({ message, proposedAt, venue }) => {
+    if (!challengeTarget) return;
+    setSendingChallenge(true);
+    try {
+      const res = await sendOpponentRequestAPI({ fromTeamId: teamId, toTeamId: challengeTarget._id, message, proposedAt, venue });
+      const target = challengeTarget;
+      setChallengeTarget(null);
+      if (res?.status === "linked") {
+        loadData();
+        onRefresh();
+        triggerConfettiAndRedirect();
+      } else if (res?.status === "incoming_exists") {
+        Alert.alert(
+          "They already challenged you",
+          `${target.teamName} sent you a challenge. Accept it instead?`,
+          [
+            { text: "Later", style: "cancel" },
+            { text: "Accept", onPress: () => acceptFromCard(target, res.request?._id) },
+          ],
+        );
+        loadRequestState();
+      } else {
+        setOutgoingByTeam((prev) => new Map(prev).set(String(target._id), res?.request || { _id: null }));
+        Alert.alert("Challenge sent", `We'll notify you when ${target.teamName} answers.`);
+      }
+    } catch (err) {
+      Alert.alert("Couldn't send challenge", apiErrorMessage(err));
+    } finally {
+      setSendingChallenge(false);
+    }
+  };
+
+  const cancelFromCard = (opp) => {
+    const req = outgoingByTeam.get(String(opp._id));
+    if (!req?._id) return;
+    Alert.alert("Withdraw challenge?", `Cancel your challenge to ${opp.teamName}?`, [
+      { text: "Keep", style: "cancel" },
+      {
+        text: "Withdraw",
+        style: "destructive",
+        onPress: async () => {
+          setAdding(opp._id);
+          try {
+            await cancelOpponentRequestAPI(req._id);
+            setOutgoingByTeam((prev) => {
+              const next = new Map(prev);
+              next.delete(String(opp._id));
+              return next;
+            });
+          } catch (err) {
+            Alert.alert("Couldn't cancel", apiErrorMessage(err));
+            loadRequestState();
+          } finally {
+            setAdding(null);
+          }
+        },
+      },
+    ]);
+  };
+
+  const acceptFromCard = (opp, requestId = null) => {
+    if (hasLiveGame) { alertGameLive(); return; }
+    const id = requestId || incomingByTeam.get(String(opp._id))?._id;
+    if (!id) return;
+    const run = async () => {
+      setAdding(opp._id);
+      try {
+        await respondOpponentRequestAPI(id, "accept");
+        loadData();
+        onRefresh();
+        triggerConfettiAndRedirect();
+      } catch (err) {
+        Alert.alert("Couldn't accept", apiErrorMessage(err));
+        loadRequestState();
+      } finally {
+        setAdding(null);
+      }
+    };
+    if (currentOpponent && String(currentOpponent._id) !== String(opp._id)) {
+      Alert.alert("Replace current opponent?", `${opp.teamName} will replace ${currentOpponent.teamName} as your opponent.`, [
+        { text: "Not now", style: "cancel" },
+        { text: "Accept", onPress: run },
+      ]);
+    } else {
+      run();
+    }
+  };
+
+  const renderCodeMatch = () => {
+    const muted = isDark ? T.textMuted : "#6B7280";
+    const textColor = isDark ? T.text : "#111827";
+    const cardStyle = {
+      borderRadius: 14,
+      padding: 14,
+      marginBottom: 12,
+      borderWidth: 1,
+      borderColor: isDark ? T.border : "#E5E7EB",
+      backgroundColor: isDark ? T.surface : "#FFFFFF",
+    };
+    if (codeMatch.status === "loading") {
+      return (
+        <View style={[cardStyle, { alignItems: "center" }]}>
+          <ActivityIndicator color={muted} />
+          <Text style={{ color: muted, fontSize: 12, marginTop: 6 }}>Looking up {codeMatch.code}…</Text>
+        </View>
+      );
+    }
+    if (codeMatch.status === "notfound") {
+      return (
+        <View style={[cardStyle, { alignItems: "center", gap: 4 }]}>
+          <Ionicons name="search-outline" size={22} color={muted} />
+          <Text style={{ color: textColor, fontFamily: FONT.bodyBold }}>No team with code {codeMatch.code}</Text>
+          <Text style={{ color: muted, fontSize: 12, textAlign: "center" }}>Check the code with the other team. Codes look like PF-7K3Q9X.</Text>
+        </View>
+      );
+    }
+    const opp = codeMatch.team;
+    const id = String(opp._id);
+    const isSelf = id === String(teamId);
+    const ownTeam = myTeamIds.has(id);
+    const added = isAddedOpponent(opp._id);
+    const sportOk = !teamSport || sportsMatch(opp.sport, teamSport);
+    const state = incomingByTeam.has(id) ? "accept" : outgoingByTeam.has(id) ? "requested" : ownTeam ? "add" : "challenge";
+    return (
+      <View style={cardStyle}>
+        <Text style={{ color: muted, fontSize: 11, fontFamily: FONT.headingSemi, marginBottom: 10 }}>TEAM CODE MATCH · {opp.teamCode}</Text>
+        <View style={{ flexDirection: "row", alignItems: "center" }}>
+          <View className="w-11 h-11 rounded-full bg-black items-center justify-center overflow-hidden">
+            <Image source={sportIcons[opp.sport] || defaultIcon} className="w-9 h-9" resizeMode="contain" />
+          </View>
+          <View style={{ flex: 1, marginLeft: 12 }}>
+            <Text style={{ color: textColor, fontFamily: FONT.bodyBold }} numberOfLines={1}>{opp.teamName}</Text>
+            <Text style={{ color: muted, fontSize: 12 }} numberOfLines={1}>
+              {opp.sport}
+              {opp.teamType ? ` \u2022 ${opp.teamType}` : ""}
+              {opp.location ? ` \u2022 ${opp.location}` : ""}
+            </Text>
+          </View>
+          {isSelf ? (
+            <Text style={{ color: muted, fontSize: 12, fontFamily: FONT.headingSemi }}>This team</Text>
+          ) : added ? (
+            <View className="bg-black px-3 py-1.5 rounded-lg">
+              <Text className="text-white text-xs" style={{ fontFamily: FONT.headingSemi }}>Current</Text>
+            </View>
+          ) : sportOk ? (
+            <OpponentAction
+              state={state}
+              busy={adding === opp._id}
+              isDark={isDark}
+              onPress={(s) => (s === "accept" ? acceptFromCard(opp) : s === "requested" ? cancelFromCard(opp) : addOpponent(opp))}
+            />
+          ) : null}
+        </View>
+        {!isSelf && !sportOk ? (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 10 }}>
+            <Ionicons name="information-circle-outline" size={16} color={muted} />
+            <Text style={{ color: muted, fontSize: 12, flex: 1 }}>
+              This is a {opp.sport} team; {team?.teamName || "your team"} plays {teamSport}. Pick a {opp.sport} team to challenge them.
+            </Text>
+          </View>
+        ) : null}
+      </View>
+    );
+  };
+
+  const lookupTeamCode = async (code) => {
+    const seq = ++codeLookupRef.current;
+    setCodeMatch({ status: "loading", code });
+    try {
+      const res = await getTeamByCodeAPI(code);
+      if (seq !== codeLookupRef.current) return;
+      const found = res?.data || null;
+      setCodeMatch(found ? { status: "found", code, team: found } : { status: "notfound", code });
+    } catch {
+      if (seq === codeLookupRef.current) setCodeMatch({ status: "notfound", code });
+    }
+  };
+
   // Debounced backend search (name / season / location all share same timer)
   const triggerSearch = (q, season, location) => {
     if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+    const code = normalizeTeamCode(q);
+    if (!code) {
+      codeLookupRef.current += 1;
+      setCodeMatch(null);
+    }
     searchTimerRef.current = setTimeout(() => {
-      fetchOpponentsPage(1, q, false, season, location);
-    }, 400);
+      if (code) lookupTeamCode(code);
+      else fetchOpponentsPage(1, q, false, season, location);
+    }, code ? 250 : 400);
   };
 
   const searchOpponents = (q) => {
@@ -278,16 +588,19 @@ export default function OpponentsTab({
     fetch();
   }, [storedOpponents]);
 
-  const addOpponent = async (oppId) => {
+  /** Direct add only for the user's own teams; everyone else gets a challenge. */
+  const addOpponent = async (opp) => {
     if (hasLiveGame) { alertGameLive(); return; }
-    setAdding(oppId);
+    if (!myTeamIds.has(String(opp._id))) { openChallenge(opp); return; }
+    setAdding(opp._id);
     try {
-      await addOpponentsAPI(teamId, oppId);
+      await addOpponentsAPI(teamId, opp._id);
       loadData();
       onRefresh();
       triggerConfettiAndRedirect();
     } catch (err) {
-      Alert.alert("Couldn't add opponent", err.response?.data?.message || "Please try again.");
+      if (apiErrorCode(err) === "REQUEST_REQUIRED") openChallenge(opp);
+      else Alert.alert("Couldn't add opponent", apiErrorMessage(err));
     } finally {
       setAdding(null);
     }
@@ -510,6 +823,118 @@ export default function OpponentsTab({
         </View>
       </View>
 
+      {/* Find Opponents | Requests */}
+      <View
+        style={{
+          flexDirection: "row",
+          marginHorizontal: 16,
+          marginBottom: 12,
+          backgroundColor: isDark ? T.surfaceAlt : "#E8EBE2",
+          borderRadius: 16,
+          padding: 4,
+          borderWidth: 1,
+          borderColor: isDark ? T.border : "#DCE0D4",
+        }}
+      >
+        {[
+          { id: "find", label: "Find Opponents", icon: "search" },
+          { id: "requests", label: "Requests", icon: "flash", badge: incomingByTeam.size + outgoingByTeam.size },
+        ].map((s) => {
+          const active = section === s.id;
+          const activeBg = isDark ? LIME : NAVY;
+          const activeText = isDark ? NAVY : "#FFFFFF";
+          const activeIcon = isDark ? NAVY : LIME;
+          const inactiveColor = isDark ? T.textDim : "#4B5563";
+          return (
+            <TouchableOpacity
+              key={s.id}
+              onPress={() => setSection(s.id)}
+              activeOpacity={0.85}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: active }}
+              accessibilityLabel={s.badge ? `${s.label}, ${s.badge} new` : s.label}
+              style={{
+                flex: 1,
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 7,
+                paddingVertical: 10,
+                borderRadius: 12,
+                backgroundColor: active ? activeBg : "transparent",
+                ...(active
+                  ? {
+                      shadowColor: "#000",
+                      shadowOffset: { width: 0, height: 2 },
+                      shadowOpacity: 0.14,
+                      shadowRadius: 4,
+                      elevation: 3,
+                    }
+                  : null),
+              }}
+            >
+              <Ionicons name={s.icon} size={15} color={active ? activeIcon : inactiveColor} />
+              <Text
+                style={{
+                  fontFamily: active ? FONT.bodyBold : FONT.bodySemi,
+                  fontSize: 13,
+                  color: active ? activeText : inactiveColor,
+                  letterSpacing: 0.2,
+                }}
+              >
+                {s.label}
+              </Text>
+              {s.badge ? (
+                <View
+                  style={{
+                    minWidth: 19,
+                    height: 19,
+                    borderRadius: 10,
+                    backgroundColor: "#EF4444",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    paddingHorizontal: 5,
+                  }}
+                >
+                  <Text style={{ color: "#fff", fontSize: 10, fontFamily: FONT.bodyBold }}>
+                    {s.badge > 9 ? "9+" : s.badge}
+                  </Text>
+                </View>
+              ) : null}
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+
+      {section === "requests" ? (
+        <View style={{ paddingHorizontal: 16 }}>
+          <ActiveOpponentPostBanner
+            teamId={teamId}
+            isOwner
+            isDark={isDark}
+            T={T}
+          />
+        </View>
+      ) : null}
+
+      {section === "requests" ? (
+        <OpponentRequestsSection
+          teamId={teamId}
+          currentOpponent={currentOpponent}
+          initialBox={requestBox}
+          hasLiveGame={hasLiveGame}
+          onLiveGameBlocked={alertGameLive}
+          onAccepted={() => {
+            loadData();
+            onRefresh();
+            triggerConfettiAndRedirect();
+          }}
+          onChanged={loadRequestState}
+          onPostRequirement={() => setShowWantedSheet(true)}
+          isDark={isDark}
+          T={T}
+        />
+      ) : (
       <ScrollView className="flex-1 px-4" showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
@@ -601,7 +1026,7 @@ export default function OpponentsTab({
                 className="text-gray-300 text-xs mt-1"
                 style={isDark ? { color: T.textMuted } : undefined}
               >
-                Create or add one below
+                Challenge a team below, or create one
               </Text>
             </View>
           )}
@@ -641,7 +1066,9 @@ export default function OpponentsTab({
             <TextInput
               value={search}
               onChangeText={searchOpponents}
-              placeholder="Search opponents..."
+              placeholder="Search team name or code (PF-...)"
+              autoCapitalize="none"
+              autoCorrect={false}
               placeholderTextColor={isDark ? T.textMuted : "#9CA3AF"}
               className={isDark ? "flex-1 ml-2" : "flex-1 ml-2 text-gray-800"}
               style={isDark ? { color: T.text, fontFamily: FONT.body } : { fontFamily: FONT.body }}
@@ -710,16 +1137,22 @@ export default function OpponentsTab({
           </View>
         </View>
 
-        {/* Stored Opponents List */}
+        {/* Stored Opponents List (a team-code search shows only the exact match) */}
+        {codeMatch ? renderCodeMatch() : (() => {
+          const visibleOpponents = storedOpponents.filter(
+            (opp) => isAddedOpponent(opp._id) || !myTeamIds.has(String(opp._id)),
+          );
+          return (
+            <>
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
           <Text className="text-gray-500 text-xs" style={isDark ? { color: T.textMuted, fontFamily: FONT.headingSemi } : { fontFamily: FONT.headingSemi }}>
-            ALL OPPONENTS ({storedOpponents.length}{oppTotal > storedOpponents.length ? ` of ${oppTotal}` : ""})
+            ALL OPPONENTS ({visibleOpponents.length})
           </Text>
           {search.length > 0 && (
             <Text style={{ color: isDark ? T.textMuted : "#9CA3AF", fontSize: 11 }}>searching "{search}"</Text>
           )}
         </View>
-        {storedOpponents.length === 0 ? (
+        {visibleOpponents.length === 0 ? (
           <View className="items-center py-8">
             <ExpoImage
               source={TEAM_EMPTY_ICONS.opponent}
@@ -736,7 +1169,7 @@ export default function OpponentsTab({
             </Text>
           </View>
         ) : (
-          [...storedOpponents]
+          [...visibleOpponents]
             .sort((a, b) => {
               if (isAddedOpponent(a._id)) return -1;
               if (isAddedOpponent(b._id)) return 1;
@@ -793,30 +1226,29 @@ export default function OpponentsTab({
                   </View>
                   {added ? (
                     <View className="bg-black px-3 py-1.5 rounded-lg">
-                      <Text className="text-white text-xs" style={{ fontFamily: FONT.headingSemi }}>Added</Text>
+                      <Text className="text-white text-xs" style={{ fontFamily: FONT.headingSemi }}>Current</Text>
                     </View>
                   ) : (
-                    <TouchableOpacity
-                      onPress={() => addOpponent(opp._id)}
-                      disabled={adding === opp._id}
-                      className={isDark ? "px-3 py-1.5 rounded-sm" : "bg-[#081126] px-3 py-1.5 rounded-sm"}
-                      style={
-                        isDark
-                          ? { backgroundColor: "#1E1E24", borderWidth: 1, borderColor: "#2A2A2E" }
-                          : undefined
+                    <OpponentAction
+                      state={
+                        incomingByTeam.has(String(opp._id))
+                          ? "accept"
+                          : outgoingByTeam.has(String(opp._id))
+                            ? "requested"
+                            : myTeamIds.has(String(opp._id))
+                              ? "add"
+                              : "challenge"
                       }
-                    >
-                      {adding === opp._id ? (
-                        <ActivityIndicator size="small" color={isDark ? "#F5F5F7" : "#9AEA62"} />
-                      ) : (
-                        <Text
-                          className={isDark ? "text-xs" : "text-[#9AEA62] text-xs"}
-                          style={isDark ? { color: "#F5F5F7", fontFamily: FONT.bodyBold } : { fontFamily: FONT.bodyBold }}
-                        >
-                          Add
-                        </Text>
-                      )}
-                    </TouchableOpacity>
+                      busy={adding === opp._id}
+                      isDark={isDark}
+                      onPress={(state) =>
+                        state === "accept"
+                          ? acceptFromCard(opp)
+                          : state === "requested"
+                            ? cancelFromCard(opp)
+                            : addOpponent(opp)
+                      }
+                    />
                   )}
                 </View>
                 {/* Player avatars row */}
@@ -834,6 +1266,9 @@ export default function OpponentsTab({
             );
           })
         )}
+            </>
+          );
+        })()}
 
         {/* Pagination footer */}
         {loadingMoreOpps ? (
@@ -865,6 +1300,28 @@ export default function OpponentsTab({
 
         <View className="h-10" />
       </ScrollView>
+      )}
+
+      <ChallengeSheet
+        visible={!!challengeTarget}
+        team={team}
+        target={challengeTarget}
+        currentOpponent={currentOpponent}
+        sending={sendingChallenge}
+        onClose={() => setChallengeTarget(null)}
+        onSend={sendChallenge}
+        isDark={isDark}
+        T={T}
+      />
+
+      <OpponentWantedSheet
+        visible={showWantedSheet}
+        team={team}
+        teamId={teamId}
+        onClose={() => setShowWantedSheet(false)}
+        isDark={isDark}
+        T={T}
+      />
 
       {/* Quick Create Modal - 2 Steps */}
       <Modal visible={showCreate} animationType="slide" transparent>

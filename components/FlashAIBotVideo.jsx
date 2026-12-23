@@ -1,29 +1,20 @@
-import { useVideoPlayer, VideoView } from "expo-video";
+import { Image } from "expo-image";
 import { View } from "react-native";
 
-const BOT_VIDEO = require("../assets/videos/bot.mp4");
+const BOT_GIF = require("../assets/videos/bot.gif");
 
-/** Looping, muted Flash AI bot clip in a circle. Decorative: touches pass through to the parent. */
+/** Looping Flash AI bot animation in a circle. Decorative: touches pass through to the parent. */
 export default function FlashAIBotVideo({ size = 56, style }) {
-  const player = useVideoPlayer(BOT_VIDEO, (videoPlayer) => {
-    videoPlayer.loop = true;
-    videoPlayer.muted = true;
-    videoPlayer.audioMixingMode = "mixWithOthers";
-    videoPlayer.play();
-  });
-
   return (
     <View
       pointerEvents="none"
       style={[{ width: size, height: size, borderRadius: size / 2, overflow: "hidden", backgroundColor: "#111111" }, style]}
     >
-      <VideoView
-        player={player}
+      <Image
+        source={BOT_GIF}
         style={{ width: size, height: size }}
         contentFit="cover"
-        nativeControls={false}
-        surfaceType="textureView"
-        allowsPictureInPicture={false}
+        accessible={false}
       />
     </View>
   );

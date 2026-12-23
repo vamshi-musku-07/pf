@@ -22,6 +22,14 @@ const contextParams = (params = {}) =>
     CONTEXT_PARAM_KEYS.filter((k) => typeof params[k] === "string" && OBJECT_ID.test(params[k])).map((k) => [k, params[k]]),
   );
 
+const validLocation = (loc) =>
+  loc && Number.isFinite(loc.lat) && Number.isFinite(loc.lng) ? { lat: loc.lat, lng: loc.lng } : null;
+
+const buildContext = ({ pathname = null, params = {}, location = null }) => {
+  const loc = validLocation(location);
+  return { pathname, timezone: deviceTimezone(), params: contextParams(params), ...(loc ? { location: loc } : {}) };
+};
+
 export const getFlashAIConfigAPI = () =>
   flashAiApi.get("/config", { timeout: 10000 }).then((r) => r.data?.data || {});
 
@@ -29,7 +37,7 @@ export const getFlashAIConfigAPI = () =>
  * @param {{ message: string, sessionId?: string|null, pathname?: string, params?: { teamId?: string, groupId?: string, playerId?: string }, mode?: "text"|"voice" }} input
  * Only verified ids are used by the server; anything else in params is ignored.
  */
-export const sendFlashAIMessageAPI = ({ message, sessionId = null, pathname = null, params = {}, mode = "text", userName = "", notifications = null }) =>
+export const sendFlashAIMessageAPI = ({ message, sessionId = null, pathname = null, params = {}, mode = "text", userName = "", notifications = null, location = null }) =>
   flashAiApi
     .post(
       "/chat",
@@ -39,7 +47,7 @@ export const sendFlashAIMessageAPI = ({ message, sessionId = null, pathname = nu
         mode,
         userName,
         ...(notifications ? { notifications } : {}),
-        context: { pathname, timezone: deviceTimezone(), params: contextParams(params) },
+        context: buildContext({ pathname, params, location }),
       },
       { timeout: CHAT_TIMEOUT_MS },
     )
@@ -109,21 +117,21 @@ export const flashAIPlanErrorMessage = (err) => {
 export const endFlashAISessionAPI = (sessionId) =>
   flashAiApi.delete(`/sessions/${encodeURIComponent(sessionId)}`).then((r) => r.data);
 
-export const bindFlashAIVapiAPI = ({ pathname = null, params = {}, userName = "", notifications = null } = {}) =>
+export const bindFlashAIVapiAPI = ({ pathname = null, params = {}, userName = "", notifications = null, location = null } = {}) =>
   flashAiApi
     .post(
       "/vapi/bind",
-      { context: { pathname, timezone: deviceTimezone(), params: contextParams(params) }, userName, ...(notifications ? { notifications } : {}) },
+      { context: buildContext({ pathname, params, location }), userName, ...(notifications ? { notifications } : {}) },
       { timeout: 15000 },
     )
     .then((r) => r.data?.data || {});
 
 /** Tells a running session which screen the user is on now, so "this team" stays correct during a call. */
-export const updateFlashAIContextAPI = (sessionId, { pathname = null, params = {} } = {}) =>
+export const updateFlashAIContextAPI = (sessionId, { pathname = null, params = {}, location = null } = {}) =>
   flashAiApi
     .put(
       `/sessions/${encodeURIComponent(sessionId)}/context`,
-      { context: { pathname, timezone: deviceTimezone(), params: contextParams(params) } },
+      { context: buildContext({ pathname, params, location }) },
       { timeout: 10000 },
     )
     .then((r) => r.data?.data || {});
@@ -145,6 +153,12 @@ export const getFlashAISessionPlanAPI = (sessionId) =>
   flashAiApi
     .get(`/sessions/${encodeURIComponent(sessionId)}/plan`, { timeout: 10000 })
     .then((r) => r.data?.data?.plan || null);
+
+/** Event cards produced by tools during a voice call, after sequence `after` ({ seq, actions: [{ seq, action }] }). */
+export const getFlashAIQueuedActionsAPI = (sessionId, after = 0) =>
+  flashAiApi
+    .get(`/sessions/${encodeURIComponent(sessionId)}/actions`, { params: { after }, timeout: 8000 })
+    .then((r) => r.data?.data || { seq: after, actions: [] });
 
 /** Personalized, varied opening line ({ lead, italic, subtitle, spoken }). Short timeout: the screen has a local fallback. */
 export const getFlashAIGreetingAPI = ({ userName = "" } = {}) =>
