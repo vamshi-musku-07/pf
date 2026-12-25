@@ -10,6 +10,16 @@ import {
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Feather, Ionicons } from "@expo/vector-icons";
 import { BlurView } from "expo-blur";
+import { Image as ExpoImage } from "expo-image";
+import Animated, {
+  Easing,
+  cancelAnimation,
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withSequence,
+  withTiming,
+} from "react-native-reanimated";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useInvitations } from "@/hooks/useInvitations";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -23,6 +33,14 @@ import { BACK_TO_HOME } from "@/lib/navigationBack";
 import { userDisplayName } from "@/lib/userDisplayName";
 
 const HOME_RECENT_SEARCH_KEY = "home_search_recent_v1";
+const FLASH_BOT_GIF = require("../assets/videos/bot2.gif");
+const HELP_LINES = [
+  "Need help? Ask me",
+  "Find a game nearby?",
+  "Book a court fast",
+  "Hey! Wanna play?",
+  "Ask me anything",
+];
 
 function HeaderGlass({ isDark, style, children }) {
   // Opaque-enough fills look like glass without BlurView (Android BlurView was tanking Home FPS).
@@ -231,6 +249,30 @@ export default function HomeScrollingHeader() {
     [pushRecent, router],
   );
 
+  // Cycle short callout lines every few seconds
+  const [helpIdx, setHelpIdx] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => {
+      setHelpIdx((i) => (i + 1) % HELP_LINES.length);
+    }, 3400);
+    return () => clearInterval(id);
+  }, []);
+
+  // Gentle float so the bubble feels like it's calling out to the user
+  const bobY = useSharedValue(0);
+  useEffect(() => {
+    bobY.value = withRepeat(
+      withSequence(
+        withTiming(-3, { duration: 900, easing: Easing.inOut(Easing.quad) }),
+        withTiming(0, { duration: 900, easing: Easing.inOut(Easing.quad) }),
+      ),
+      -1,
+      false,
+    );
+    return () => cancelAnimation(bobY);
+  }, [bobY]);
+  const helpBob = useAnimatedStyle(() => ({ transform: [{ translateY: bobY.value }] }));
+
   const displayName = userDisplayName(backendUser);
   const hour = new Date().getHours();
   const greeting =
@@ -403,8 +445,10 @@ export default function HomeScrollingHeader() {
           </TouchableOpacity>
 
           <TouchableOpacity
-            onPress={() => setSearchOpen(true)}
-            activeOpacity={0.75}
+            onPress={() => router.push("/flash-ai")}
+            activeOpacity={0.8}
+            accessibilityRole="button"
+            accessibilityLabel="Ask Flash AI"
             style={[
               styles.actionShadow,
               { shadowOpacity: isDark ? 0.5 : 0.2 },
@@ -420,16 +464,36 @@ export default function HomeScrollingHeader() {
                 justifyContent: "center",
               }}
             >
-              <Feather
-                name="search"
-                size={18}
-                color={isDark ? "#FFFFFF" : "#111827"}
-                strokeWidth={2.25}
+              <ExpoImage
+                source={FLASH_BOT_GIF}
+                style={{ width: 42, height: 42 }}
+                contentFit="cover"
+                accessible={false}
+                pointerEvents="none"
               />
             </HeaderGlass>
           </TouchableOpacity>
         </View>
       </View>
+
+      {/* Flash AI speech bubble: small, bobbing, points at the bot button above */}
+      <Animated.View style={[styles.helpWrap, helpBob]} pointerEvents="box-none">
+        <TouchableOpacity
+          onPress={() => router.push("/flash-ai")}
+          activeOpacity={0.85}
+          accessibilityRole="button"
+          accessibilityLabel="Need help? Ask Flash AI"
+          style={[styles.helpBubble, { backgroundColor: isDark ? "#F5F5F7" : "#0A0A0D" }]}
+        >
+          <View
+            pointerEvents="none"
+            style={[styles.helpTail, { backgroundColor: isDark ? "#F5F5F7" : "#0A0A0D" }]}
+          />
+          <Text style={[styles.helpText, { color: isDark ? "#0A0A0D" : "#FFFFFF" }]}>
+            {HELP_LINES[helpIdx]}
+          </Text>
+        </TouchableOpacity>
+      </Animated.View>
 
       {/* Poster lockup: stadium shout (Bebas) + editorial italic (Instrument Serif) */}
       <View style={styles.headline}>
@@ -539,10 +603,11 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   shout: {
-    fontFamily: fonts.scoreDisplay,
-    fontSize: 52,
-    lineHeight: 52,
-    letterSpacing: 1.2,
+    fontFamily: fonts.jakarta,
+    fontSize: 42,
+    lineHeight: 46,
+    letterSpacing: -1,
+    marginBottom: 12,
   },
   softRow: {
     flexDirection: "row",
@@ -574,5 +639,29 @@ const styles = StyleSheet.create({
     fontSize: 30,
     lineHeight: 36,
     marginBottom: 1,
+  },
+  helpWrap: {
+    alignItems: "flex-end",
+    paddingRight: 16,
+    marginTop: -4,
+    marginBottom: 10,
+  },
+  helpBubble: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 14,
+  },
+  helpTail: {
+    position: "absolute",
+    top: -4,
+    right: 16,
+    width: 9,
+    height: 9,
+    transform: [{ rotate: "45deg" }],
+  },
+  helpText: {
+    fontFamily: fonts.jakartaSemiBold,
+    fontSize: 12,
+    lineHeight: 16,
   },
 });

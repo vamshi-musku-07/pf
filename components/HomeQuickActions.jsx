@@ -1,6 +1,7 @@
 import { Image } from "expo-image";
 import { Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { FONT } from "@/app/team/teamTypography";
+import { fonts } from "@/constants/typography";
 
 const LIME = "#9AEA62";
 const NAVY = "#081126";
@@ -178,7 +179,7 @@ const S = StyleSheet.create({
   },
   primaryCopyWide: { alignItems: "flex-start", gap: 2, maxWidth: "62%" },
   primaryCopySquare: { alignItems: "flex-start", gap: 1 },
-  primaryLine: { fontFamily: FONT.heading, fontSize: 19, lineHeight: 24, letterSpacing: 0.2 },
+  primaryLine: { fontFamily: fonts.oswaldMedium, fontSize: 18, lineHeight: 23, letterSpacing: 0.2 },
   highlight: { borderRadius: 7, paddingHorizontal: 5, marginLeft: -5 },
   small: {
     alignItems: "center",

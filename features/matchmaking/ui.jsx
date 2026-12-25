@@ -29,13 +29,22 @@ export const ink = colors.foreground;
 export const row = { flexDirection: "row", alignItems: "center" };
 export const spread = { ...row, justifyContent: "space-between" };
 export const grow = { flex: 1 };
+const JAKARTA_FACES = {
+  regular: "jakarta",
+  medium: "jakartaMedium",
+  semiBold: "jakartaSemiBold",
+  bold: "jakartaBold",
+  extraBold: "jakartaExtraBold",
+};
+
 export function T({ children, size = 14, face = "medium", dim, style, color, ...props }) {
   const { theme } = useMatch();
+  const resolvedFace = JAKARTA_FACES[face] || face;
   return (
     <Text
       {...props}
       style={[
-        { fontSize: size, fontFamily: fonts[face], color: color || (dim ? theme.textDim : theme.text) },
+        { fontSize: size, fontFamily: fonts[resolvedFace], color: color || (dim ? theme.textDim : theme.text) },
         style,
       ]}
     >
@@ -45,7 +54,7 @@ export function T({ children, size = 14, face = "medium", dim, style, color, ...
 }
 export function Heading({ children, size = 22, style }) {
   return (
-    <T size={size} face="scoreDisplay" style={[{ letterSpacing: 0.35 }, style]}>
+    <T size={size} face="jakarta" style={[{ letterSpacing: -0.5 }, style]}>
       {children}
     </T>
   );

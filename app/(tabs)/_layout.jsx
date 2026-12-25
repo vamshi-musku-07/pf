@@ -1,4 +1,5 @@
 import { tabs } from "@/constants/data";
+import { fonts } from "@/constants/typography";
 import { components } from "@/constants/theme";
 import { useAppearance } from "@/context/AppearanceContext";
 import { Ionicons } from "@expo/vector-icons";
@@ -12,7 +13,6 @@ import {
   StyleSheet,
   Text,
   TouchableOpacity,
-  useWindowDimensions,
   View,
 } from "react-native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -23,19 +23,38 @@ import { BACK_TO_HOME } from "@/lib/navigationBack";
 
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BlurView } from "expo-blur";
-import { Image as ExpoImage } from "expo-image";
-import FlashAINudgeBubble from "@/components/FlashAINudgeBubble";
-import { useFlashAIState } from "@/lib/flashAISession";
-import { useBackendAuth } from "@/context/BackendAuthContext";
-import { userFirstName } from "@/lib/userDisplayName";
+import AnimatedTabIcon from "@/components/AnimatedTabIcons";
 
 const tabBar = components.tabBar;
 /** Pill taller than the lime circle so ends stay dark (circle never fills the capsule tips). */
-const TAB_PILL_HEIGHT = 68;
+const TAB_PILL_HEIGHT = 76;
 const TAB_PILL_RADIUS = 999;
 const TAB_SELECT_SIZE = 48;
-/** Small inset so the lime disc stays off the rounded capsule tips */
-const TAB_TIP_INSET = 6;
+/**
+ * Selected-tab capsule is concentric with the pill: same inset on every side,
+ * radius = pill radius - inset, so it never clips at the rounded ends.
+ */
+const TAB_CAPSULE_INSET = 7;
+const TAB_CAPSULE = {
+  top: TAB_CAPSULE_INSET,
+  height: TAB_PILL_HEIGHT - TAB_CAPSULE_INSET * 2,
+  padX: 12,
+  color: "#ECEDF0",
+};
+/** Icon + name block is vertically centred inside the capsule */
+const TAB_ICON_TOP = TAB_CAPSULE_INSET;
+const TAB_LABEL_STYLE = {
+  position: "absolute",
+  top: 40,
+  left: -14,
+  width: TAB_SELECT_SIZE + 28,
+  textAlign: "center",
+  fontSize: 11,
+  lineHeight: 13,
+  color: "#0A0A0D",
+};
+/** First/last slot offset so the selected capsule keeps the same inset at the pill ends */
+const TAB_TIP_INSET = TAB_CAPSULE_INSET + TAB_CAPSULE.padX;
 const TAB_SIDE_INSET = 12;
 const TAB_LIME = "#9AEA62";
 /** Tabs that must never appear in the pill (CreateTeam etc.) — don't rely on href alone */
@@ -43,30 +62,19 @@ const HIDDEN_TAB_NAMES = new Set(
   tabs.filter((t) => t.hideFromBar).map((t) => t.name),
 );
 
-function tabBarGlass(isDark) {
-  if (isDark) {
-    return {
-      // SaaS dark charcoal glass — not whitish
-      // Android: more opaque (no BlurView); iOS can stay lighter + blur
-      fill: Platform.OS === "ios" ? "rgba(28,28,32,0.78)" : "rgba(28,28,32,0.97)",
-      border: "rgba(255,255,255,0.12)",
-      blurTint: "dark",
-      blurIntensity: 48,
-      highlight: "rgba(255,255,255,0.04)",
-    };
-  }
+function tabBarGlass() {
+  // Solid white floating pill in both themes.
   return {
-    // Same dark pill as dark theme — just a bit more see-through in light mode
-    fill: Platform.OS === "ios" ? "rgba(22,22,24,0.52)" : "rgba(22,22,24,0.94)",
-    border: "rgba(255,255,255,0.16)",
-    blurTint: "dark",
+    fill: Platform.OS === "ios" ? "rgba(255,255,255,0.96)" : "#FFFFFF",
+    border: "#D1D5DB",
+    blurTint: "light",
     blurIntensity: 40,
-    highlight: "rgba(255,255,255,0.05)",
+    highlight: "rgba(255,255,255,0)",
   };
 }
 
 function GlassSurface({ style, isDark, children, showBorder = true, elevated = false }) {
-  const base = tabBarGlass(isDark);
+  const base = tabBarGlass();
   const glass = elevated
     ? isDark
       ? {
@@ -115,89 +123,12 @@ function GlassSurface({ style, isDark, children, showBorder = true, elevated = f
             StyleSheet.absoluteFillObject,
             {
               borderRadius: radius,
-              borderWidth: elevated ? 1 : StyleSheet.hairlineWidth * 2,
+              borderWidth: 1,
               borderColor: glass.border,
             },
           ]}
         />
       ) : null}
-    </View>
-  );
-}
-
-const BOT_GIF = require("../../assets/videos/bot2.gif");
-
-/** Right-side circle: looping Flash AI bot. Opens the Flash AI voice screen. */
-function BotVideoButton({ onPress, isDark, highlight = false }) {
-  const size = TAB_PILL_HEIGHT;
-  const pulse = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    if (!highlight) {
-      pulse.stopAnimation();
-      pulse.setValue(0);
-      return undefined;
-    }
-    const loop = Animated.loop(
-      Animated.timing(pulse, { toValue: 1, duration: 1500, easing: Easing.out(Easing.quad), useNativeDriver: true }),
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [highlight, pulse]);
-
-  return (
-    <View style={{ width: size, height: size }}>
-      {highlight ? (
-        <Animated.View
-          pointerEvents="none"
-          style={{
-            position: "absolute",
-            width: size,
-            height: size,
-            borderRadius: size / 2,
-            borderWidth: 1.5,
-            borderColor: "rgba(255,255,255,0.55)",
-            opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.7, 0] }),
-            transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.45] }) }],
-          }}
-        />
-      ) : null}
-    <TouchableOpacity
-      activeOpacity={0.88}
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel="Open Flash AI assistant"
-      style={{
-        width: size,
-        height: size,
-        borderRadius: size / 2,
-        shadowColor: "#000",
-        shadowOffset: { width: 0, height: 6 },
-        shadowOpacity: 0.22,
-        shadowRadius: 12,
-        elevation: 12,
-      }}
-    >
-      <GlassSurface
-        isDark={isDark}
-        showBorder
-        style={{
-          width: size,
-          height: size,
-          borderRadius: size / 2,
-          alignItems: "center",
-          justifyContent: "center",
-        }}
-      >
-        <ExpoImage
-          source={BOT_GIF}
-          style={{ width: size, height: size }}
-          contentFit="cover"
-          accessible={false}
-          pointerEvents="none"
-        />
-      </GlassSurface>
-    </TouchableOpacity>
     </View>
   );
 }
@@ -214,12 +145,10 @@ function FloatingPillTabBar({
   descriptors,
   navigation,
   bottomInset = 20,
-  onSidePress,
   onCreatePress,
   createActive = false,
   isDark = true,
   renderTabIcon,
-  botHighlight = false,
 }) {
   const visibleRoutes = state.routes.filter((route) => {
     if (HIDDEN_TAB_NAMES.has(route.name)) return false;
@@ -474,11 +403,11 @@ function FloatingPillTabBar({
             flex: 1,
             borderRadius: TAB_PILL_RADIUS,
             shadowColor: "#000",
-            shadowOffset: { width: 0, height: 10 },
-            shadowOpacity: isDark ? 0.45 : 0.28,
-            shadowRadius: 18,
+            shadowOffset: { width: 0, height: 6 },
+            shadowOpacity: isDark ? 0.35 : 0.1,
+            shadowRadius: 16,
             // Elevation lives on a non-clipping wrapper; clip happens on GlassSurface below
-            elevation: 18,
+            elevation: 8,
             backgroundColor: "transparent",
             opacity: pillOpacity,
             transform: [{ translateY: pillY }, { scale: pillScale }],
@@ -511,12 +440,12 @@ function FloatingPillTabBar({
                   pointerEvents="none"
                   style={{
                     position: "absolute",
-                    left: 0,
-                    top: (TAB_PILL_HEIGHT - TAB_SELECT_SIZE) / 2,
-                    width: TAB_SELECT_SIZE,
-                    height: TAB_SELECT_SIZE,
-                    borderRadius: TAB_SELECT_SIZE / 2,
-                    backgroundColor: TAB_LIME,
+                    left: -TAB_CAPSULE.padX,
+                    top: TAB_CAPSULE.top,
+                    width: TAB_SELECT_SIZE + TAB_CAPSULE.padX * 2,
+                    height: TAB_CAPSULE.height,
+                    borderRadius: TAB_CAPSULE.height / 2,
+                    backgroundColor: TAB_CAPSULE.color,
                     zIndex: 0,
                     transform: [{ translateX: indicatorX }],
                   }}
@@ -538,7 +467,7 @@ function FloatingPillTabBar({
                 const slotStyle = {
                   position: "absolute",
                   left: 0,
-                  top: (TAB_PILL_HEIGHT - TAB_SELECT_SIZE) / 2,
+                  top: TAB_ICON_TOP,
                   width: TAB_SELECT_SIZE,
                   height: TAB_SELECT_SIZE,
                   zIndex: 1 + (slots.length - index),
@@ -568,10 +497,16 @@ function FloatingPillTabBar({
                         <Ionicons
                           name="add"
                           size={28}
-                          color={createActive ? TAB_LIME : "#F5F5F7"}
+                          color="#0A0A0D"
                           style={{ transform: [{ rotate: createActive ? "45deg" : "0deg" }] }}
                         />
                       </Pressable>
+                      <Text
+                        pointerEvents="none"
+                        style={[TAB_LABEL_STYLE, { fontFamily: createActive ? fonts.jakartaSemiBold : fonts.jakartaMedium }]}
+                      >
+                        Create
+                      </Text>
                     </Animated.View>
                   );
                 }
@@ -605,20 +540,18 @@ function FloatingPillTabBar({
                         ? renderTabIcon({ route, focused: isFocused })
                         : options.tabBarIcon?.({ focused: isFocused, color: "#fff", size: 24 })}
                     </Pressable>
+                    <Text
+                      pointerEvents="none"
+                      numberOfLines={1}
+                      style={[TAB_LABEL_STYLE, { fontFamily: isFocused ? fonts.jakartaSemiBold : fonts.jakartaMedium }]}
+                    >
+                      {options.title || route.name}
+                    </Text>
                   </Animated.View>
                 );
               })}
             </View>
           </GlassSurface>
-        </Animated.View>
-
-        <Animated.View
-          style={{
-            opacity: createOpacity,
-            transform: [{ translateX: createX }, { scale: createScale }],
-          }}
-        >
-          <BotVideoButton onPress={onSidePress} isDark={isDark} highlight={botHighlight} />
         </Animated.View>
       </View>
     </View>
@@ -626,6 +559,14 @@ function FloatingPillTabBar({
 }
 
 const CREATE_ACTIONS = [
+  {
+    key: "flash-ai",
+    title: "Ask Flash AI",
+    subtitle: "Find a game, book a court, or get help",
+    icon: "sparkles-outline",
+    iconBg: "rgba(167,139,250,0.18)",
+    iconColor: "#A78BFA",
+  },
   {
     key: "tournament",
     title: "Organise a tournament",
@@ -786,14 +727,8 @@ const TabsLayoutInner = () => {
   const { isDark } = useAppearance();
   const { refresh: refreshNotifCount } = useNotificationBadge();
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
-  const [nudgeVisible, setNudgeVisible] = useState(false);
-  const flashAICallLive = useFlashAIState((s) => s.live);
-  const { width: screenW } = useWindowDimensions();
-  const { backendUser } = useBackendAuth();
-  const nudgeName = useMemo(() => userFirstName(backendUser), [backendUser]);
   const tabBarBottom = Math.max(insets.bottom, tabBar.horizontalInset);
   const createMenuBottomOffset = tabBarBottom + TAB_PILL_HEIGHT + 18;
-  const nudgeRight = Math.max(0, (screenW - 480) / 2) + TAB_SIDE_INSET;
 
   useFocusEffect(useCallback(() => {
     refreshNotifCount();
@@ -804,6 +739,10 @@ const TabsLayoutInner = () => {
   const handleCreateAction = useCallback(
     (key) => {
       setCreateMenuOpen(false);
+      if (key === "flash-ai") {
+        router.push("/flash-ai");
+        return;
+      }
       if (key === "tournament") {
         router.push({ pathname: "/tournament", params: { backTo: BACK_TO_HOME } });
         return;
@@ -820,9 +759,10 @@ const TabsLayoutInner = () => {
     [pathname, router],
   );
 
-  const TabIcon = ({ focused, Icon, forceActive = false }) => {
-    const IconLib = Icon.lib;
+  const TabIcon = ({ name, focused, Icon, forceActive = false }) => {
     const active = focused || forceActive;
+    const isCustom = name === "index" || name === "teams" || name === "posts" || name === "settings";
+    const IconLib = Icon?.lib;
     return (
       <View
         style={{
@@ -836,11 +776,15 @@ const TabsLayoutInner = () => {
           alignSelf: "center",
         }}
       >
-        <IconLib
-          name={Icon.name}
-          size={22}
-          color={active ? "#111827" : "rgba(255,255,255,0.72)"}
-        />
+        {isCustom ? (
+          <AnimatedTabIcon name={name} focused={active} />
+        ) : IconLib ? (
+          <IconLib
+            name={Icon.name}
+            size={26}
+            color="#0A0A0D"
+          />
+        ) : null}
       </View>
     );
   };
@@ -854,17 +798,12 @@ const TabsLayoutInner = () => {
             {...props}
             bottomInset={tabBarBottom}
             isDark={isDark}
-            botHighlight={nudgeVisible}
             createActive={createMenuOpen}
             onCreatePress={() => setCreateMenuOpen((open) => !open)}
-            onSidePress={() => {
-              setCreateMenuOpen(false);
-              router.push("/flash-ai");
-            }}
             renderTabIcon={({ route, focused }) => {
               const tab = tabs.find((t) => t.name === route.name);
               if (!tab || tab.hideFromBar) return null;
-              return <TabIcon focused={focused} Icon={tab.icon} />;
+              return <TabIcon name={tab.name} focused={focused} Icon={tab.icon} />;
             }}
           />
         )}
@@ -901,19 +840,6 @@ const TabsLayoutInner = () => {
           );
         })}
       </Tabs>
-
-      <FlashAINudgeBubble
-        userName={nudgeName}
-        bottom={tabBarBottom + TAB_PILL_HEIGHT + 14}
-        right={nudgeRight}
-        anchorSize={TAB_PILL_HEIGHT}
-        enabled={(pathname === "/" || pathname === "/index") && !createMenuOpen && !flashAICallLive}
-        onVisibleChange={setNudgeVisible}
-        onOpen={(prompt) => {
-          setCreateMenuOpen(false);
-          router.push({ pathname: "/flash-ai", params: prompt ? { prompt, t: String(Date.now()) } : {} });
-        }}
-      />
 
       <CreateActionMenu
         visible={createMenuOpen}

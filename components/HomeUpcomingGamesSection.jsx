@@ -982,8 +982,9 @@ const S = StyleSheet.create({
     marginBottom: 12,
   },
   title: {
-    fontSize: 22,
-    fontFamily: FONT.heading,
+    fontSize: 24,
+    fontFamily: fonts.jakarta,
+    letterSpacing: -0.5,
     color: "#111827",
   },
   subtitle: {

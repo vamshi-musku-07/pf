@@ -328,6 +328,11 @@ const S = StyleSheet.create({
 
   // Sport card — playground wash + crystal glass on top
   sportsSection: { paddingTop: 18, paddingBottom: 12 },
+  sportsHeadingWrap: {
+    alignSelf: "flex-start",
+    paddingHorizontal: 2,
+    marginBottom: 12,
+  },
   sportsPopularCard: {
     borderRadius: 28,
     overflow: "hidden",
@@ -419,6 +424,12 @@ const S = StyleSheet.create({
   },
   scoreboardLetterAccent: {
     color: LIME,
+  },
+  sportsHeadingText: {
+    fontFamily: fonts.jakarta,
+    fontSize: 28,
+    lineHeight: 34,
+    letterSpacing: -0.6,
   },
   sportsPopularShowAll: {
     fontSize: 14,
@@ -1453,6 +1464,14 @@ const Index = () => {
 
           {/* Pick a Sport — playground wash + frosted glass */}
           <View style={S.sportsSection}>
+            <View style={S.sportsHeadingWrap}>
+              <Text
+                accessibilityRole="header"
+                style={[S.sportsHeadingText, { color: isDark ? "#FFFFFF" : "#081126" }]}
+              >
+                Pick a <Text style={{ color: isDark ? LIME : "#2E9A1C" }}>Sport</Text>
+              </Text>
+            </View>
             <View style={[S.sportsPopularCard, isDark && S.sportsPopularCardDark]}>
               {/* Pre-baked glassmorphism playground (no runtime BlurView) */}
               <View pointerEvents="none" style={S.sportsPlayground}>
@@ -1465,12 +1484,6 @@ const Index = () => {
                   recyclingKey="pick-sport-glass-bg"
                   transition={0}
                 />
-              </View>
-
-              <View style={S.sportsPopularHeader}>
-                <View style={S.sportsPopularTitleBlock}>
-                  <ScoreboardHeading text="Pick a Sport" isDark={isDark} />
-                </View>
               </View>
 
               <View style={S.sportsPopularContent}>
@@ -1509,7 +1522,7 @@ const Index = () => {
           <View style={S.inviteSection}>
             <View style={S.inviteHeader}>
               <View>
-                <Text style={{ color: T.text, fontFamily: FONT.heading, fontSize: 20 }}>
+                <Text style={{ color: T.text, fontFamily: fonts.jakarta, fontSize: 22, letterSpacing: -0.5 }}>
                   Invitations
                 </Text>
                 <Text style={[S.inviteSubtitle, { color: T.inviteSubtitle }]}>

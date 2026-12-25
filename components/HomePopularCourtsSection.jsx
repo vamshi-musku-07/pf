@@ -413,9 +413,9 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   title: {
-    fontFamily: fonts.oswaldBold,
-    fontSize: 20,
-    letterSpacing: 0.2,
+    fontFamily: fonts.jakarta,
+    fontSize: 22,
+    letterSpacing: -0.5,
   },
   headingLocationRow: {
     flexDirection: "row",

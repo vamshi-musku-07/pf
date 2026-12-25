@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, ScrollView, View, useWindowDimensions } from "react-native";
+import { ActivityIndicator, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
 import { Image } from "expo-image";
 import { SafeAreaView } from "react-native-safe-area-context";
+import Svg, { Path } from "react-native-svg";
 import Animated, { FadeIn } from "react-native-reanimated";
 import { sports, defaults } from "./sports";
 import { me, recommendations } from "./players";
@@ -25,16 +26,55 @@ import {
 import { Location, Filters, Demo } from "./Preferences";
 import { Games, Invitations } from "./Lists";
 import Nearby from "./Nearby";
-import { Seam, useStock } from "./Pass";
+import { Seam } from "./Pass";
+
+const HERO_CARD_BG = "#25282D";
+const HERO_TEXT = "#F8FAFC";
+const HERO_HAIRLINE = "rgba(255,255,255,0.22)";
+
+/** Subtle looping pipe ribbon + corner sweep, matching the dark card reference. */
+function HeroPipeArt() {
+  return (
+    <Svg
+      pointerEvents="none"
+      viewBox="0 0 360 320"
+      preserveAspectRatio="xMidYMid slice"
+      style={StyleSheet.absoluteFillObject}
+    >
+      <Path d="M0 0 H125 C95 55 75 110 0 140 Z" fill="rgba(255,255,255,0.035)" />
+      <Path
+        d="M175 340 C205 255 245 205 320 175 C365 158 370 112 318 112 C265 112 248 168 292 192 C335 215 365 200 390 175"
+        stroke="#363A42"
+        strokeWidth={22}
+        strokeLinecap="round"
+        fill="none"
+      />
+      <Path
+        d="M320 112 C295 82 308 38 380 28"
+        stroke="#363A42"
+        strokeWidth={20}
+        strokeLinecap="round"
+        fill="none"
+      />
+    </Svg>
+  );
+}
 
 function Hero({ open, navigation }) {
   const { sport, area, filters, exit, reduced, simulation } = useMatch();
   const { width } = useWindowDimensions();
-  const c = useStock();
+  const c = {
+    stock: HERO_CARD_BG,
+    text: HERO_TEXT,
+    accent: lime,
+    inverse: "#0A0A0D",
+    hairline: HERO_HAIRLINE,
+  };
   const compact = width < 360;
   const imageSize = Math.min(176, width * 0.386);
   const side = compact ? 14 : 19;
   const disabled = simulation === "No profile";
+  const previewPlayers = recommendations(sport, area, filters).slice(0, 3);
   return (
     <View
       style={{
@@ -45,6 +85,7 @@ function Hero({ open, navigation }) {
         overflow: "hidden",
       }}
     >
+      <HeroPipeArt />
       <View style={[spread, { paddingHorizontal: 8, paddingTop: 5 }]}>
         <Tap label="Back" onPress={exit} style={{ padding: 11 }}>
           <Icon name="arrow-back" size={23} color={c.text} />
@@ -131,7 +172,23 @@ function Hero({ open, navigation }) {
               navigation.push("Search");
             }}
           >
-            <Icon name="scan-outline" size={18} color={c.inverse} />
+            <View style={[row, { marginRight: 2 }]}>
+              {previewPlayers.map((p, idx) => (
+                <Image
+                  key={p.id}
+                  source={p.photo}
+                  contentFit="cover"
+                  style={{
+                    width: 24,
+                    height: 24,
+                    borderRadius: 999,
+                    borderWidth: 2,
+                    borderColor: c.accent,
+                    marginLeft: idx === 0 ? 0 : -8,
+                  }}
+                />
+              ))}
+            </View>
             <T face="extraBold" color={c.inverse} size={compact ? 13 : 15}>
               Find Player
             </T>
