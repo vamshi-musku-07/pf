@@ -162,9 +162,9 @@ export default function EventDetailsScreen({ eventId: eventIdProp } = {}) {
   const userId = backendUser?.userId || backendUser?.id || backendUser?._id || "";
   const userName = (() => {
     const raw =
-      backendUser?.username ||
-      backendUser?.name ||
       backendUser?.fullname ||
+      backendUser?.name ||
+      backendUser?.username ||
       backendUser?.displayName ||
       "";
     if (raw && !String(raw).includes("@")) return String(raw).trim();

@@ -504,6 +504,11 @@ export default function PostDetailScreen() {
         if (item?.authorId) {
           const map = await getUsersByIdsAPI([String(item.authorId)]);
           const profile = map?.[String(item.authorId)] || {};
+          if (profile.fullname) {
+            next = { ...next, authorName: profile.fullname };
+          } else if (!next.authorName && profile.username) {
+            next = { ...next, authorName: profile.username };
+          }
           if (!next.authorAvatar && profile.profilePicture) {
             next = { ...next, authorAvatar: profile.profilePicture };
           }
@@ -517,6 +522,8 @@ export default function PostDetailScreen() {
       if (String(item.authorId) === myId) {
         next = {
           ...next,
+          authorName:
+            backendUser?.fullname || backendUser?.name || next.authorName || "",
           authorAvatar:
             next.authorAvatar ||
             backendUser?.profilePicture ||
@@ -611,7 +618,7 @@ export default function PostDetailScreen() {
     const parentId = replyTo?._id ? String(replyTo._id) : null;
     const tempId = `temp_${Date.now()}`;
     const myName =
-      backendUser?.username || backendUser?.fullname || backendUser?.name || "";
+      backendUser?.fullname || backendUser?.name || backendUser?.username || "";
     const optimisticComment = {
       _id: tempId,
       postId,
@@ -698,7 +705,7 @@ export default function PostDetailScreen() {
 
     try {
       const actorName =
-        backendUser?.username || backendUser?.fullname || backendUser?.name || "";
+        backendUser?.fullname || backendUser?.name || backendUser?.username || "";
       const res = await toggleCommunityPostLikeAPI(
         post._id,
         actorName ? { actorName } : {},

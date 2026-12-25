@@ -31,6 +31,15 @@ import { useRefresh } from "@/hooks/useRefresh";
 import useKeyboardInset from "@/hooks/useKeyboardInset";
 import * as ImagePicker from "expo-image-picker";
 import { ensurePhotoLibraryAccess } from "@/lib/photoLibraryAccess";
+import { buildProfileImagePayload, PRESET_PROFILE_IMAGES } from "@/lib/profileImageUpload";
+import {
+  ageFromDateOfBirth,
+  formatDateOfBirth,
+  genderLabel,
+  goalLabels,
+  ONBOARDING_PROFILE_FIELDS,
+  sportLabels,
+} from "@/lib/profileDetails";
 import { Asset } from "expo-asset";
 import * as FileSystem from "expo-file-system/legacy";
 import {
@@ -95,30 +104,7 @@ function Text({ style, ...props }) {
 
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
 
-// Static preset avatar images (flat vector circular characters)
-const PRESET_IMAGES = [
-  { key: "preset01", source: require("../assets/profile-images/preset-01.jpg") },
-  { key: "preset02", source: require("../assets/profile-images/preset-02.jpg") },
-  { key: "preset03", source: require("../assets/profile-images/preset-03.jpg") },
-  { key: "preset04", source: require("../assets/profile-images/preset-04.jpg") },
-  { key: "preset05", source: require("../assets/profile-images/preset-05.jpg") },
-  { key: "preset06", source: require("../assets/profile-images/preset-06.jpg") },
-  { key: "preset07", source: require("../assets/profile-images/preset-07.jpg") },
-  { key: "preset08", source: require("../assets/profile-images/preset-08.jpg") },
-  { key: "preset09", source: require("../assets/profile-images/preset-09.jpg") },
-  { key: "preset10", source: require("../assets/profile-images/preset-10.jpg") },
-  { key: "preset11", source: require("../assets/profile-images/preset-11.jpg") },
-  { key: "preset12", source: require("../assets/profile-images/preset-12.jpg") },
-  { key: "preset13", source: require("../assets/profile-images/preset-13.jpg") },
-  { key: "preset14", source: require("../assets/profile-images/preset-14.jpg") },
-  { key: "preset15", source: require("../assets/profile-images/preset-15.jpg") },
-  { key: "preset16", source: require("../assets/profile-images/preset-16.jpg") },
-  { key: "preset17", source: require("../assets/profile-images/preset-17.jpg") },
-  { key: "preset18", source: require("../assets/profile-images/preset-18.jpg") },
-  { key: "preset19", source: require("../assets/profile-images/preset-19.jpg") },
-  { key: "preset20", source: require("../assets/profile-images/preset-20.jpg") },
-  { key: "preset21", source: require("../assets/profile-images/preset-21.jpg") },
-];
+const PRESET_IMAGES = PRESET_PROFILE_IMAGES;
 
 const AVATAR_PLACEHOLDER_COLORS = [
   "#86EFAC", // green
@@ -269,89 +255,6 @@ function ProfileAvatarPlaceholder({ size, name, isDark }) {
   );
 }
 
-/** Resolve gallery, camera, or bundled preset URIs to a file:// path FileSystem can read. */
-const resolveReadableImageUri = async ({ uri, assetModule }) => {
-  if (uri?.startsWith("file://") || uri?.startsWith("content://")) {
-    return uri;
-  }
-
-  const cachePath = `${FileSystem.cacheDirectory}profile-upload-${Date.now()}.jpg`;
-
-  if (assetModule) {
-    const resolved = Image.resolveAssetSource(assetModule);
-    if (resolved?.uri?.startsWith("file://") || resolved?.uri?.startsWith("content://")) {
-      return resolved.uri;
-    }
-    if (resolved?.uri?.startsWith("http://") || resolved?.uri?.startsWith("https://")) {
-      const { uri: downloaded } = await FileSystem.downloadAsync(
-        resolved.uri,
-        cachePath,
-      );
-      return downloaded;
-    }
-
-    const asset = Asset.fromModule(assetModule);
-    await asset.downloadAsync();
-
-    const candidates = [asset.localUri, asset.uri, uri].filter(Boolean);
-    for (const candidate of candidates) {
-      if (
-        candidate.startsWith("file://") ||
-        candidate.startsWith("content://")
-      ) {
-        return candidate;
-      }
-      if (candidate.startsWith("http://") || candidate.startsWith("https://")) {
-        const { uri: downloaded } = await FileSystem.downloadAsync(
-          candidate,
-          cachePath,
-        );
-        return downloaded;
-      }
-    }
-
-    if (Platform.OS === "android") {
-      for (const candidate of candidates) {
-        try {
-          await FileSystem.copyAsync({ from: candidate, to: cachePath });
-          return cachePath;
-        } catch {
-          // try next candidate
-        }
-      }
-      if (resolved?.uri) {
-        try {
-          await FileSystem.copyAsync({ from: resolved.uri, to: cachePath });
-          return cachePath;
-        } catch {
-          // fall through
-        }
-      }
-    }
-  }
-
-  if (uri?.startsWith("http://") || uri?.startsWith("https://")) {
-    const { uri: downloaded } = await FileSystem.downloadAsync(uri, cachePath);
-    return downloaded;
-  }
-
-  throw new Error("Could not read image file for upload.");
-};
-
-/** Base64 JSON upload — reliable on EAS/Android release (multipart fetch often fails). */
-const buildProfileImagePayload = async ({ uri, mimeType, assetModule }) => {
-  const readableUri = await resolveReadableImageUri({ uri, assetModule });
-
-  const file = await FileSystem.readAsStringAsync(readableUri, {
-    encoding: FileSystem.EncodingType.Base64,
-  });
-
-  return {
-    file,
-    mimetype: mimeType || "image/jpeg",
-  };
-};
-
 const EditableRow = ({
   label,
   field,
@@ -471,9 +374,15 @@ const Profile = () => {
       const current = backendUserRef.current;
       if (!profile || !current) return;
       const patch = {};
-      CONTACT_FIELDS.forEach((key) => {
-        if (profile[key] !== undefined && profile[key] !== current[key]) patch[key] = profile[key];
+      [...CONTACT_FIELDS, ...ONBOARDING_PROFILE_FIELDS].forEach((key) => {
+        if (profile[key] !== undefined && JSON.stringify(profile[key]) !== JSON.stringify(current[key])) {
+          patch[key] = profile[key];
+        }
       });
+      if (profile.profilePicture !== undefined && profile.profilePicture !== current.profilePicture) {
+        patch.profilePicture = profile.profilePicture;
+        patch.profileImage = profile.profilePicture;
+      }
       if (Object.keys(patch).length) await updateBackendUser({ ...current, ...patch });
     },
     [updateBackendUser],
@@ -862,8 +771,8 @@ const Profile = () => {
 
   const displayName =
     (savedValues.username !== undefined ? String(savedValues.username) : null) ||
-    backendUser?.username ||
     backendUser?.fullname ||
+    backendUser?.username ||
     contactEmail ||
     "User";
   const profileImage =
@@ -872,11 +781,23 @@ const Profile = () => {
   const getDisplayValue = (field) => {
     if (savedValues[field] !== undefined) return String(savedValues[field]);
     if (field === "username") {
-      return backendUser?.username || backendUser?.fullname || "Not set";
+      return backendUser?.fullname || backendUser?.username || "Not set";
+    }
+    if (field === "age" && !backendUser?.age) {
+      const age = ageFromDateOfBirth(backendUser?.dateOfBirth);
+      if (age != null) return String(age);
     }
     if (backendUser?.[field]) return String(backendUser[field]);
     return "Not set";
   };
+
+  const birthdayText = formatDateOfBirth(backendUser?.dateOfBirth);
+  const aboutRows = [
+    { icon: "person-outline", label: "Gender", value: genderLabel(backendUser?.gender) },
+    { icon: "calendar-outline", label: "Date of birth", value: birthdayText },
+  ];
+  const sportChips = sportLabels(backendUser?.sportsPlayed);
+  const goalChips = goalLabels(backendUser?.onboardingGoals);
 
 
   return (
@@ -1791,6 +1712,119 @@ const Profile = () => {
               <EditableRow label="Name" field="username" editingField={editingField} fieldValues={fieldValues} savingField={savingField} setFieldValues={setFieldValues} saveField={saveField} cancelEditing={cancelEditing} startEditing={startEditing} getDisplayValue={getDisplayValue} colors={T} />
               <EditableRow label="Location" field="location" editingField={editingField} fieldValues={fieldValues} savingField={savingField} setFieldValues={setFieldValues} saveField={saveField} cancelEditing={cancelEditing} startEditing={startEditing} getDisplayValue={getDisplayValue} colors={T} />
               <EditableRow label="Age" field="age" keyboardType="numeric" editingField={editingField} fieldValues={fieldValues} savingField={savingField} setFieldValues={setFieldValues} saveField={saveField} cancelEditing={cancelEditing} startEditing={startEditing} getDisplayValue={getDisplayValue} colors={T} />
+            </View>
+
+            <Text
+              style={{
+                color: T.textDim,
+                fontSize: 12,
+                fontWeight: "700",
+                letterSpacing: 0.6,
+                marginTop: 24,
+                marginBottom: 8,
+                marginLeft: 4,
+              }}
+            >
+              ABOUT YOU
+            </Text>
+            <View
+              style={{
+                backgroundColor: T.surface,
+                borderRadius: 12,
+                paddingHorizontal: 16,
+                borderWidth: isDark ? 1 : 0,
+                borderColor: T.border,
+              }}
+            >
+              {aboutRows.map((row) => (
+                <View
+                  key={row.label}
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    paddingVertical: 14,
+                    borderBottomWidth: 1,
+                    borderBottomColor: T.borderSubtle,
+                  }}
+                >
+                  <View
+                    style={{
+                      width: 34,
+                      height: 34,
+                      borderRadius: 17,
+                      alignItems: "center",
+                      justifyContent: "center",
+                      backgroundColor: T.surfaceAlt || "rgba(0,0,0,0.05)",
+                      marginRight: 12,
+                    }}
+                  >
+                    <Ionicons name={row.icon} size={17} color={T.text} />
+                  </View>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={{ color: T.textDim, fontWeight: "500", fontSize: 12 }}>{row.label}</Text>
+                    <Text
+                      style={{ color: row.value ? T.text : T.textDim, fontWeight: row.value ? "600" : "400", fontSize: 14, marginTop: 2 }}
+                      numberOfLines={1}
+                    >
+                      {row.value || "Not added"}
+                    </Text>
+                  </View>
+                </View>
+              ))}
+              {[
+                { icon: "football-outline", label: "Sports you play", chips: sportChips },
+                { icon: "flag-outline", label: "Here for", chips: goalChips },
+              ].map((group, index) => (
+                <View
+                  key={group.label}
+                  style={{
+                    flexDirection: "row",
+                    paddingVertical: 14,
+                    borderBottomWidth: index === 0 ? 1 : 0,
+                    borderBottomColor: T.borderSubtle,
+                  }}
+                >
+                  <View
+                    style={{
+                      width: 34,
+                      height: 34,
+                      borderRadius: 17,
+                      alignItems: "center",
+                      justifyContent: "center",
+                      backgroundColor: T.surfaceAlt || "rgba(0,0,0,0.05)",
+                      marginRight: 12,
+                    }}
+                  >
+                    <Ionicons name={group.icon} size={17} color={T.text} />
+                  </View>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={{ color: T.textDim, fontWeight: "500", fontSize: 12 }}>{group.label}</Text>
+                    {group.chips.length ? (
+                      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
+                        {group.chips.map((label) => (
+                          <View
+                            key={label}
+                            style={{
+                              paddingHorizontal: 10,
+                              paddingVertical: 5,
+                              borderRadius: 999,
+                              backgroundColor: isDark ? "rgba(154,234,98,0.12)" : "#EDF9E7",
+                              borderWidth: 1,
+                              borderColor: isDark ? "rgba(154,234,98,0.35)" : "#CFE8C2",
+                            }}
+                          >
+                            <Text style={{ color: isDark ? "#D8FBB8" : "#2F5A1F", fontWeight: "600", fontSize: 12 }}>
+                              {label}
+                            </Text>
+                          </View>
+                        ))}
+                      </View>
+                    ) : (
+                      <Text style={{ color: T.textDim, fontSize: 14, marginTop: 2 }}>Not added</Text>
+                    )}
+                  </View>
+                </View>
+              ))}
             </View>
 
             {/* Login & contact — verified email / mobile number */}

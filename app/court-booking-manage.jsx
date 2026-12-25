@@ -34,6 +34,7 @@ import { formatRequestAgo } from "@/lib/courtGameJoinRequests";
 import useKeyboardInset from "@/hooks/useKeyboardInset";
 import { IosSpinner } from "@/components/posts/CourtGameJoinSheet";
 import { showToast } from "@/context/ToastContext";
+import { userDisplayName } from "@/lib/userDisplayName";
 
 const toPlayerRow = (r) => ({
   id: r.id,
@@ -84,11 +85,7 @@ export default function CourtBookingManageScreen() {
   const courtName = String(params.courtName || "Court");
   const ticketCode = String(params.ticketCode || "");
 
-  const hostName =
-    backendUser?.name ||
-    backendUser?.username ||
-    backendUser?.email?.split("@")[0] ||
-    "You";
+  const hostName = userDisplayName(backendUser, "You");
   const hostAvatarUri =
     backendUser?.profileImage ||
     backendUser?.profilePicture ||

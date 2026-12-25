@@ -96,9 +96,9 @@ export default function UserProfileScreen() {
 
       const profile = profileMap?.[userId] || profileMap?.[String(userId)] || {};
       setDisplayName(
-        profile.username ||
-          profile.fullname ||
+        profile.fullname ||
           profile.name ||
+          profile.username ||
           seedName ||
           "Player",
       );

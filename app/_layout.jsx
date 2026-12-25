@@ -234,13 +234,16 @@ function AuthGate() {
         })
         .catch(() => {
           if (!alive) return;
-          router.replace("/(tabs)");
+          router.replace({
+            pathname: "/onboarding-setup",
+            params: redirectParam ? { redirect: redirectParam } : undefined,
+          });
         });
       return () => {
         alive = false;
       };
-    } else if (!isSignedIn && !inAuthGroup && !inOnboarding && !isPublicRoute) {
-      const redirect = buildRedirectParam(pathname, globalSearchParams);
+    } else if (!isSignedIn && !inAuthGroup && !isPublicRoute) {
+      const redirect = inOnboarding ? redirectParam : buildRedirectParam(pathname, globalSearchParams);
       if (redirect) {
         router.replace({
           pathname: "/(auth)/welcome",
@@ -288,6 +291,7 @@ function AuthGate() {
       }}
     >
       <Stack.Screen name="(auth)" options={{ animation: "fade" }} />
+      <Stack.Screen name="onboarding-setup" options={{ gestureEnabled: false }} />
       <Stack.Screen name="(tabs)" />
       <Stack.Screen name="courts" />
       <Stack.Screen name="events/index" />

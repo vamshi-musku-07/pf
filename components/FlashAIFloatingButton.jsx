@@ -120,7 +120,8 @@ export default function FlashAIFloatingButton() {
 
   const onTabs = segments[0] === "(tabs)";
   const hidden =
-    !isSignedIn || segments[0] === "(auth)" || pathname?.startsWith("/flash-ai") || (!live && onTabs);
+    !isSignedIn || segments[0] === "(auth)" || pathname?.startsWith("/flash-ai") ||
+    (!live && (onTabs || segments[0] === "onboarding-setup" || segments[0] === "find-match"));
   if (hidden) return null;
 
   const open = () => {

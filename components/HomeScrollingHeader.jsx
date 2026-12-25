@@ -20,6 +20,7 @@ import AvatarRoleBadge from "@/components/AvatarRoleBadge";
 import HomeSearchOverlay from "@/components/HomeSearchOverlay";
 import { fonts } from "@/constants/typography";
 import { BACK_TO_HOME } from "@/lib/navigationBack";
+import { userDisplayName } from "@/lib/userDisplayName";
 
 const HOME_RECENT_SEARCH_KEY = "home_search_recent_v1";
 
@@ -230,11 +231,7 @@ export default function HomeScrollingHeader() {
     [pushRecent, router],
   );
 
-  const displayName =
-    backendUser?.username ||
-    backendUser?.fullname ||
-    backendUser?.email ||
-    "Player";
+  const displayName = userDisplayName(backendUser);
   const hour = new Date().getHours();
   const greeting =
     hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";

@@ -20,6 +20,7 @@ import { useBackendAuth } from '@/context/BackendAuthContext';
 import { BACK_TO_PROFILE } from '@/lib/navigationBack';
 import { updateProfileAPI } from '@/services/ProfileApi';
 import useKeyboardInset from '@/hooks/useKeyboardInset';
+import { userDisplayName } from "@/lib/userDisplayName";
 
 const Field = ({ icon, label, value, onChangeText, placeholder, keyboardType }) => (
   <View style={{ marginBottom: 14 }}>
@@ -57,10 +58,7 @@ const Profile = () => {
   const [savingProfile, setSavingProfile] = useState(false);
 
   const displayName =
-    backendUser?.username ||
-    backendUser?.fullname ||
-    backendUser?.name ||
-    'User';
+    userDisplayName(backendUser, 'User');
   const profilePic = backendUser?.profilePicture;
 
   const openEditName = () => {

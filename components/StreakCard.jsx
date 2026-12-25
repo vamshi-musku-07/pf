@@ -7,15 +7,15 @@ import {
   TouchableOpacity,
   useWindowDimensions,
   View,
-  Image,
 } from "react-native";
+import { Image } from "expo-image";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { fonts } from "@/constants/typography";
 import { useStreak } from "@/hooks/useStreak";
 
 const WEEKDAYS = ["M", "T", "W", "T", "F", "S", "S"];
-const FLAME_COLOR = require("../assets/images/streak-flame-v3.png");
+const FLAME_ACTIVE_GIF = require("../assets/videos/streakfire.gif");
 const FLAME_MUTED = require("../assets/images/streak-flame-muted-v3.png");
 
 /** Exact sizes tuned to Strava-style reference */
@@ -556,12 +556,12 @@ export default function StreakCard({ isDark }) {
             }}
           >
             <Image
-              source={dayStreak > 0 ? FLAME_COLOR : FLAME_MUTED}
+              source={dayStreak > 0 ? FLAME_ACTIVE_GIF : FLAME_MUTED}
               style={{
                 width: S.flame,
                 height: S.flame,
               }}
-              resizeMode="contain"
+              contentFit="contain"
             />
             <View
               style={{

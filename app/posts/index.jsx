@@ -27,6 +27,7 @@ import * as ImagePicker from "expo-image-picker";
 import { ensurePhotoLibraryAccess } from "@/lib/photoLibraryAccess";
 import {
   COURT_GAME_STATUS,
+  filterJoinableGames,
   filterVisibleCourtGamePosts,
   getCourtGamePostStatus,
   isCourtGamePostClosed,
@@ -39,6 +40,7 @@ import {
   stripCourtGameMetaLines,
 } from "@/lib/courtGamePostFormat";
 import OpponentWantedPostCard from "@/components/opponents/OpponentWantedPostCard";
+import FindMatchView from "@/components/findMatch/FindMatchView";
 import { loadSentChallengeMap, markOpponentPostMatched } from "@/lib/opponentPosts";
 import EditRequirementPostModal, {
   parseRequirementPost,
@@ -1087,9 +1089,11 @@ export default function PostsScreen() {
   const [sentChallenges, setSentChallenges] = useState(() => new Map());
   const [clockNow, setClockNow] = useState(() => Date.now());
 
+  const myId = String(backendUser?._id || backendUser?.id || backendUser?.userId || "");
+  const gamesOnly = params.gamesOnly === "1" && feedTab === "discover";
   const visiblePosts = useMemo(
-    () => filterVisibleCourtGamePosts(posts, clockNow),
-    [posts, clockNow],
+    () => gamesOnly ? filterJoinableGames(posts, myId, clockNow) : filterVisibleCourtGamePosts(posts, clockNow),
+    [posts, clockNow, gamesOnly, myId],
   );
 
   useEffect(() => {
@@ -1187,7 +1191,7 @@ export default function PostsScreen() {
       try {
         if (!(await verifyGameStillOpen(post))) return;
         const myName =
-          backendUser?.name || backendUser?.username || backendUser?.email?.split("@")[0] || "Player";
+          backendUser?.fullname || backendUser?.name || backendUser?.username || backendUser?.email?.split("@")[0] || "Player";
         const myAvatar =
           backendUser?.profileImage || backendUser?.profilePicture || backendUser?.avatar || "";
         await createCommunityCommentAPI(postId, {
@@ -1230,7 +1234,7 @@ export default function PostsScreen() {
       try {
         if (!(await verifyGameStillOpen(post))) return;
         const myName =
-          backendUser?.name || backendUser?.username || backendUser?.email?.split("@")[0] || "Player";
+          backendUser?.fullname || backendUser?.name || backendUser?.username || backendUser?.email?.split("@")[0] || "Player";
         const myAvatar =
           backendUser?.profileImage || backendUser?.profilePicture || backendUser?.avatar || "";
         const hostUserId = String(post.authorId || post.userId || "");
@@ -1275,7 +1279,6 @@ export default function PostsScreen() {
   const loadSeqRef = useRef(0);
   const lastDiscoverLoadRef = useRef(0);
 
-  const myId = String(backendUser?._id || backendUser?.id || backendUser?.userId || "");
   const { followedCount, ready: scopeReady, refreshScope } =
     useFeedAuthorScope(isSignedIn);
 
@@ -1309,6 +1312,7 @@ export default function PostsScreen() {
       }
 
       const params = { page: 1, limit: 30, feed: tab };
+      if (gamesOnly) params.gamesOnly = true;
 
       const res = await listCommunityPostsAPI(params);
       if (seq !== loadSeqRef.current) return;
@@ -1346,9 +1350,12 @@ export default function PostsScreen() {
       items = items.map((p) => ({
         ...p,
         authorName:
+          profileMap[String(p.authorId)]?.fullname ||
+          (String(p.authorId) === myIdLocal
+            ? backendUser?.fullname || backendUser?.name || ""
+            : "") ||
           p.authorName ||
           profileMap[String(p.authorId)]?.username ||
-          profileMap[String(p.authorId)]?.fullname ||
           "Player",
         authorAvatar: resolveAuthorAvatar(p, profileMap, backendUser),
         authorRole: resolveAuthorRole(p, profileMap, backendUser),
@@ -1396,7 +1403,15 @@ export default function PostsScreen() {
         setRefreshing(false);
       }
     }
-  }, [backendUser, feedTab, followedCount]);
+  }, [backendUser, feedTab, followedCount, gamesOnly]);
+
+  // Reset before the focus loader runs. A mode change must bypass its short
+  // refocus throttle, even when the user immediately taps "Show all posts".
+  useEffect(() => {
+    lastDiscoverLoadRef.current = 0;
+    setPosts([]);
+    setLoading(true);
+  }, [feedTab, gamesOnly]);
 
   // Discover / default: load once per tab focus — do not wait on follow-scope
   useFocusEffect(
@@ -1425,15 +1440,6 @@ export default function PostsScreen() {
     setPosts([]);
     loadPosts({ tab: "following" });
   }, [isSignedIn, feedTab, scopeReady, followedCount, loadPosts]);
-
-  // Clear previous tab bleed when switching feeds
-  useEffect(() => {
-    setPosts([]);
-    setLoading(true);
-    if (feedTab === "discover" && isSignedIn) {
-      loadPosts({ tab: "discover" });
-    }
-  }, [feedTab]); // eslint-disable-line react-hooks/exhaustive-deps — intentional tab-switch reset
 
   useEffect(() => {
     if (feedTab !== "following") followingKeyRef.current = "";
@@ -1503,7 +1509,7 @@ export default function PostsScreen() {
 
     try {
       const actorName =
-        backendUser?.username || backendUser?.fullname || backendUser?.name || "";
+        backendUser?.fullname || backendUser?.name || backendUser?.username || "";
       const res = await toggleCommunityPostLikeAPI(
         id,
         actorName ? { actorName } : {},
@@ -1832,8 +1838,39 @@ export default function PostsScreen() {
     backendUser?.avatar ||
     "";
 
+  const showFindMatch = gamesOnly && isSignedIn;
+
   return (
-    <View style={{ flex: 1, backgroundColor: BG, paddingTop: inTabs ? 0 : insets.top }}>
+    <View style={{ flex: 1, backgroundColor: BG, paddingTop: inTabs || showFindMatch ? 0 : insets.top }}>
+      {showFindMatch ? (
+        <FindMatchView
+          games={visiblePosts}
+          loading={loading}
+          refreshing={refreshing}
+          onRefresh={onRefresh}
+          requestedPostIds={requestedPostIds}
+          myAvatar={myAvatar}
+          topInset={insets.top}
+          bottomPad={tabBarPad + 24}
+          onBack={() => {
+            router.setParams({ gamesOnly: undefined });
+            goBackTo(router, backTo, BACK_TO_HOME);
+          }}
+          onOpenProfile={() => router.navigate("/(tabs)/settings")}
+          onShowAllPosts={() => router.setParams({ gamesOnly: undefined })}
+          onBrowseEvents={() => router.push("/events")}
+          onOpenGame={(post) =>
+            router.push({
+              pathname: `/post/${String(post._id)}`,
+              params: { backTo: "/(tabs)/posts" },
+            })
+          }
+          onJoinGame={async (post, courtGame) => {
+            if (await verifyGameStillOpen(post)) setJoinTarget({ post, courtGame });
+          }}
+        />
+      ) : (
+      <>
       <View
         style={{
           flexDirection: "row",
@@ -1916,7 +1953,17 @@ export default function PostsScreen() {
         </View>
       ) : (
         <>
-          <FeedTabBar activeTab={feedTab} onChange={setFeedTab} />
+          {gamesOnly ? (
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16 }}>
+              <Text style={{ fontFamily: fonts.oswaldBold, fontSize: 22, color: TEXT }}>Open games</Text>
+              <TouchableOpacity
+                accessibilityRole="button" onPress={() => router.setParams({ gamesOnly: undefined })}
+                style={{ paddingVertical: 14 }}
+              >
+                <Text style={{ fontFamily: fonts.semiBold, color: TEXT }}>Show all posts</Text>
+              </TouchableOpacity>
+            </View>
+          ) : <FeedTabBar activeTab={feedTab} onChange={setFeedTab} />}
           {loading ? (
             <FeedSkeleton />
           ) : (
@@ -1958,7 +2005,7 @@ export default function PostsScreen() {
                   letterSpacing: 0.2,
                 }}
               >
-                {feedTab === "discover" ? "No posts yet" : "Your feed is quiet"}
+                {gamesOnly ? "No open games right now" : feedTab === "discover" ? "No posts yet" : "Your feed is quiet"}
               </Text>
               <Text
                 style={{
@@ -1968,10 +2015,16 @@ export default function PostsScreen() {
                   lineHeight: 20,
                 }}
               >
-                {feedTab === "discover"
+                {gamesOnly ? "Pull down to refresh or find an upcoming event."
+                  : feedTab === "discover"
                   ? "Be the first to share something — tap + to create a post."
                   : "Follow players and coaches to see their posts here. Tap + to share your own."}
               </Text>
+              {gamesOnly && (
+                <TouchableOpacity accessibilityRole="button" onPress={() => router.push("/events")} style={{ padding: 16 }}>
+                  <Text style={{ color: TEXT, fontFamily: fonts.bold }}>Browse events</Text>
+                </TouchableOpacity>
+              )}
             </View>
           }
           renderItem={({ item }) => {
@@ -2026,6 +2079,8 @@ export default function PostsScreen() {
         />
           )}
         </>
+      )}
+      </>
       )}
 
       <EditRequirementPostModal

@@ -51,6 +51,7 @@ import ChatImageAttachment from "@/components/messages/ChatImageAttachment";
 import VoiceMessagePlayer from "@/components/messages/VoiceMessagePlayer";
 import AttachmentPreviewThumb from "@/components/messages/AttachmentPreviewThumb";
 import { ImageViewerModal, VideoPlayerModal } from "@/components/messages/ChatMediaViewer";
+import { userDisplayName } from "@/lib/userDisplayName";
 
 const HEADER_BG = "#1E333E";
 const ACCENT_GREEN = "#00B665";
@@ -186,11 +187,7 @@ export default function CourtBookingChatScreen() {
   const chatId = courtChatIdFor(bookingId);
 
   const selfId = String(backendUser?.id || backendUser?._id || backendUser?.userId || "");
-  const selfName =
-    backendUser?.name ||
-    backendUser?.username ||
-    backendUser?.email?.split("@")[0] ||
-    "You";
+  const selfName = userDisplayName(backendUser, "You");
   const selfAvatar =
     backendUser?.profileImage ||
     backendUser?.profilePicture ||

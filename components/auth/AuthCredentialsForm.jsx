@@ -17,6 +17,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import KeyboardAwareScreen from "@/components/KeyboardAwareScreen";
 import { fonts } from "@/constants/typography";
 import { AuthErrorBanner, GoogleMark } from "@/components/auth/AuthScreenLayout";
+import PrimaryButton from "@/components/auth/PrimaryButton";
 import { IosSpinner } from "@/components/posts/CourtGameJoinSheet";
 import { onboardingKeyForUser } from "@/app/onboarding-setup";
 import { useBackendAuth } from "@/context/BackendAuthContext";
@@ -29,7 +30,6 @@ import {
 import { showToast } from "@/context/ToastContext";
 
 const BRAND_GREEN = "#00B665";
-const APP_GREEN = "#9AEA62";
 const TEXT_DARK = "#081126";
 const LINK_GREEN = "#00B665";
 
@@ -72,23 +72,6 @@ function Field({ right, style, ...inputProps }) {
       <TextInput placeholderTextColor="#9CA3AF" style={S.fieldInput} {...inputProps} />
       {right}
     </View>
-  );
-}
-
-function PrimaryButton({ label, onPress, disabled, loading }) {
-  return (
-    <TouchableOpacity
-      onPress={onPress}
-      disabled={disabled || loading}
-      activeOpacity={0.88}
-      style={[S.primaryBtn, disabled && { opacity: 0.55 }]}
-    >
-      {loading ? (
-        <IosSpinner size={20} color="#081126" />
-      ) : (
-        <Text style={S.primaryText}>{label}</Text>
-      )}
-    </TouchableOpacity>
   );
 }
 
@@ -649,29 +632,6 @@ const S = StyleSheet.create({
     fontSize: 15,
     color: TEXT_DARK,
     fontWeight: "500",
-  },
-  primaryBtn: {
-    height: 60,
-    borderRadius: 16,
-    backgroundColor: APP_GREEN,
-    alignItems: "center",
-    justifyContent: "center",
-    ...Platform.select({
-      ios: {
-        shadowColor: BRAND_GREEN,
-        shadowOffset: { width: 0, height: 8 },
-        shadowOpacity: 0.25,
-        shadowRadius: 14,
-      },
-      android: { elevation: 4 },
-      default: {},
-    }),
-  },
-  primaryText: {
-    color: "#081126",
-    fontSize: 17,
-    fontFamily: fonts.oswaldBold,
-    letterSpacing: 0.5,
   },
   dividerRow: {
     flexDirection: "row",

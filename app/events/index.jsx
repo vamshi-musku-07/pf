@@ -114,6 +114,7 @@ import {
   selectHomeFilterEvents,
   uniqueEventsById,
 } from "@/lib/eventHomeFilters";
+import { userDisplayName } from "@/lib/userDisplayName";
 
 
 export default function EventsPage() {
@@ -127,7 +128,7 @@ export default function EventsPage() {
   const styles = getEventStyles(T);
   // Prefer canonical auth userId first (matches createdBy/userId fields in APIs).
   const userId = backendUser?.userId || backendUser?.id || backendUser?._id || "";
-  const userName = backendUser?.username || backendUser?.name || backendUser?.email || "User";
+  const userName = userDisplayName(backendUser, "User");
   const rawShareId = Array.isArray(params.shareId) ? params.shareId[0] : params.shareId;
   const shareIdParam = typeof rawShareId === "string" ? rawShareId.trim() : "";
   const rawEventId = Array.isArray(params.eventId) ? params.eventId[0] : params.eventId;

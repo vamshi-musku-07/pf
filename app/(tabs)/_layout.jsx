@@ -27,6 +27,7 @@ import { Image as ExpoImage } from "expo-image";
 import FlashAINudgeBubble from "@/components/FlashAINudgeBubble";
 import { useFlashAIState } from "@/lib/flashAISession";
 import { useBackendAuth } from "@/context/BackendAuthContext";
+import { userFirstName } from "@/lib/userDisplayName";
 
 const tabBar = components.tabBar;
 /** Pill taller than the lime circle so ends stay dark (circle never fills the capsule tips). */
@@ -789,11 +790,7 @@ const TabsLayoutInner = () => {
   const flashAICallLive = useFlashAIState((s) => s.live);
   const { width: screenW } = useWindowDimensions();
   const { backendUser } = useBackendAuth();
-  const nudgeName = useMemo(() => {
-    const raw = backendUser?.firstName || backendUser?.fullName || backendUser?.name || backendUser?.username || "";
-    const first = String(raw).includes("@") ? "" : String(raw).trim().split(/\s+/)[0];
-    return first ? first.charAt(0).toUpperCase() + first.slice(1) : "";
-  }, [backendUser]);
+  const nudgeName = useMemo(() => userFirstName(backendUser), [backendUser]);
   const tabBarBottom = Math.max(insets.bottom, tabBar.horizontalInset);
   const createMenuBottomOffset = tabBarBottom + TAB_PILL_HEIGHT + 18;
   const nudgeRight = Math.max(0, (screenW - 480) / 2) + TAB_SIDE_INSET;

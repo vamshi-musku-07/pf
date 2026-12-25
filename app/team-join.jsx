@@ -28,6 +28,7 @@ import { FOOTBALL_PLAYER_POSITIONS } from "@/components/game/footballFormations"
 
 const splitDisplayName = (user) => {
   const raw =
+    user?.fullname ||
     user?.firstName ||
     user?.name ||
     user?.username ||

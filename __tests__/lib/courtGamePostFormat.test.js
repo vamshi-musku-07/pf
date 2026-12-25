@@ -4,6 +4,7 @@ import {
   buildCourtGamePostContent,
   courtGameStatusFor,
   filterExpiredCourtGamePosts,
+  filterJoinableGames,
   filterVisibleCourtGamePosts,
   getCourtGamePostStatus,
   isCourtGamePostClosed,
@@ -20,6 +21,22 @@ import {
 } from "@/lib/courtGamePostFormat";
 
 const MIN = 60 * 1000;
+
+test("first match shows only open, unexpired games hosted by someone else", () => {
+  const now = Date.now();
+  const open = { ...courtPost({ endsAtMs: now + MIN }), authorId: "host" };
+  const feed = [
+    { content: "Other community post" },
+    open,
+    { ...open, authorId: "me" },
+    courtPost({ endsAtMs: now }),
+    { content: setCourtGamePostStatus(open.content, COURT_GAME_STATUS.PRIVATE) },
+    { content: setCourtGamePostStatus(open.content, COURT_GAME_STATUS.FULL) },
+    { content: setCourtGamePostGoing(open.content, 6).content },
+  ];
+  expect(filterJoinableGames(feed, "me", now)).toEqual([open]);
+  expect(filterJoinableGames(feed, "me", now + MIN)).toEqual([]);
+});
 
 function courtPost({ endsAtMs, when = "18th Dec, Fri · 7:30 PM - 8:30 PM", createdAt } = {}) {
   const [dateDisplay, timeRange] = when.split(" · ");

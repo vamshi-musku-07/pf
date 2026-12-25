@@ -52,6 +52,7 @@ import {
 } from "@/lib/courtBookingPostStore";
 import { buildCourtGamePostContent } from "@/lib/courtGamePostFormat";
 import { createCommunityPostAPI } from "@/services/CommunityPostApi";
+import { userDisplayName } from "@/lib/userDisplayName";
 
 const HEADER_BG = "#1E333E";
 const COURT_FALLBACK_IMAGE = require("../assets/play/venue-rooftop-court.png");
@@ -171,11 +172,7 @@ function CourtBookingBody() {
     refreshBooking();
   }, [refreshBooking]);
 
-  const myDisplayName =
-    backendUser?.name ||
-    backendUser?.username ||
-    backendUser?.email?.split("@")[0] ||
-    "You";
+  const myDisplayName = userDisplayName(backendUser, "You");
   const hostName = isJoinedGuest && guestHostName ? guestHostName : myDisplayName;
   const hostAvatarUri =
     backendUser?.profileImage ||

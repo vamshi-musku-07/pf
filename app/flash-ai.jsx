@@ -91,6 +91,7 @@ import {
   transcribeFlashAIAudioAPI,
   updateFlashAIContextAPI,
 } from "@/services/FlashAIApi";
+import { userFirstName } from "@/lib/userDisplayName";
 
 const INK = "#111111";
 const MUTED = "#8A8A86";
@@ -105,11 +106,7 @@ const SUGGESTIONS = [
   { label: "Team name ideas", prompt: "Suggest some cool team names" },
 ];
 
-const firstNameOf = (user) => {
-  const raw = user?.firstName || user?.fullName || user?.name || user?.username || "";
-  const first = String(raw).trim().split(/\s+/)[0];
-  return first ? first.charAt(0).toUpperCase() + first.slice(1) : "";
-};
+const firstNameOf = (user) => userFirstName(user);
 
 const pickOne = (list) => list[Math.floor(Math.random() * list.length)];
 

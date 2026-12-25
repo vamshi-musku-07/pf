@@ -22,8 +22,6 @@ import {
 } from "react-native";
 import { Image as ExpoImage } from "expo-image";
 import { Asset } from "expo-asset";
-import { BlurView } from "expo-blur";
-import { LinearGradient } from "expo-linear-gradient";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect } from "expo-router";
 import { useInvitations } from "@/hooks/useInvitations";
@@ -35,11 +33,11 @@ import HomeUpcomingGamesSection from "@/components/HomeUpcomingGamesSection";
 import HomeActivityCard from "@/components/HomeActivityCard";
 import HomeTournamentsSection from "@/components/HomeTournamentsSection";
 import HomePopularCourtsSection from "@/components/HomePopularCourtsSection";
-import HomeGameDayPromo from "@/components/HomeGameDayPromo";
-import HomeFooterArt from "@/components/HomeFooterArt";
 import HomeHeroCardStack from "@/components/HomeHeroCardStack";
 import HomeScrollingHeader from "@/components/HomeScrollingHeader";
+import HomeQuickActions from "@/components/HomeQuickActions";
 import HomeHeroTopGradient from "@/components/HomeHeroTopGradient";
+import HomeHeroAccentCycle from "@/components/HomeHeroAccentCycle";
 import { HERO_ACCENTS } from "@/constants/homeHeroAccents";
 import { BACK_TO_HOME } from "@/lib/navigationBack";
 import { useAppearance } from "@/context/AppearanceContext";
@@ -149,27 +147,33 @@ const HOME_GLASS_CHIPS = [
     pathname: "/courts",
   },
   {
+    key: "findMatch",
+    label: "Find a Match",
+    icon3d: require("../../assets/videos/findmatch.webp"),
+    pathname: "/find-match",
+  },
+  {
     key: "events",
     label: "Events",
-    icon3d: require("../../assets/images/home-chips/events-3d.png"),
+    icon3d: require("../../assets/images/home-chips/events-cinematic.webp"),
     pathname: "/events",
   },
   {
     key: "splitBill",
     label: "Split Bill",
-    icon3d: require("../../assets/images/home-chips/split-3d.png"),
+    icon3d: require("../../assets/images/home-chips/split-cinematic.webp"),
     pathname: "/tricount",
   },
   {
     key: "tournament",
     label: "Tournament",
-    icon3d: require("../../assets/images/home-chips/tournament-3d.png"),
+    icon3d: require("../../assets/images/home-chips/tournament-cinematic.webp"),
     pathname: "/tournament",
   },
   {
     key: "teams",
     label: "Teams",
-    icon3d: require("../../assets/images/home-chips/teams-3d.png"),
+    icon3d: require("../../assets/images/home-chips/teams-cinematic.webp"),
     pathname: "/(tabs)/teams",
   },
 ];
@@ -202,7 +206,7 @@ Asset.loadAsync([
   ...sportsLight.map((s) => s.icon),
   ...sportsDark.map((s) => s.icon),
   ...EXPLORE_ACTIONS.map((c) => c.image),
-  ...HOME_GLASS_CHIPS.map((c) => c.icon3d),
+  ...HOME_GLASS_CHIPS.map((c) => c.icon3d).filter(Boolean),
   ...Object.values(HEADING_ACCENTS),
   ...HERO_CARDS.flatMap((card) => (card.image ? [card.image] : [])),
   INVITES_EMPTY_ICON,
@@ -736,117 +740,6 @@ const S = StyleSheet.create({
     borderColor: "rgba(255,255,255,0.36)",
   },
 
-  // Glass category chips (Hotels / Flight style)
-  glassChipRow: {
-    paddingHorizontal: 16,
-    paddingTop: 10,
-    paddingBottom: 8,
-    gap: 12,
-    paddingRight: 28,
-  },
-  glassChipShadow: {
-    borderRadius: 999,
-    shadowColor: "#0B1220",
-    shadowOpacity: Platform.OS === "ios" ? 0.16 : 0,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 5 },
-    elevation: 0,
-  },
-  glassChip: {
-    flexDirection: "row",
-    alignItems: "center",
-    height: 48,
-    paddingLeft: 5,
-    paddingRight: 16,
-    borderRadius: 999,
-    overflow: "hidden",
-    gap: 9,
-  },
-  glassChipActive: {
-    backgroundColor: "rgba(17,17,17,0.94)",
-  },
-  glassChipActiveDark: {
-    backgroundColor: "rgba(245,245,247,0.96)",
-  },
-  /** Clear crystal glass — tint comes from the hero wash behind, not gray fill */
-  glassChipIdle: {
-    backgroundColor: "rgba(255,255,255,0.18)",
-  },
-  glassChipIdleDark: {
-    backgroundColor: "rgba(255,255,255,0.10)",
-  },
-  glassChipDepth: {
-    ...StyleSheet.absoluteFillObject,
-  },
-  glassChipSheen: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    height: "58%",
-  },
-  glassChipRim: {
-    ...StyleSheet.absoluteFillObject,
-    borderRadius: 999,
-    borderWidth: 1.5,
-    borderColor: "rgba(255,255,255,0.78)",
-  },
-  glassChipRimDark: {
-    borderColor: "rgba(255,255,255,0.42)",
-  },
-  glassChipRimInner: {
-    ...StyleSheet.absoluteFillObject,
-    margin: 1.5,
-    borderRadius: 999,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: "rgba(255,255,255,0.35)",
-  },
-  glassChipRimInnerDark: {
-    borderColor: "rgba(255,255,255,0.16)",
-  },
-  /** Frosted white icon well (idle) */
-  glassChipIconWrap: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    alignItems: "center",
-    justifyContent: "center",
-    overflow: "hidden",
-    backgroundColor: "rgba(255,255,255,0.88)",
-  },
-  glassChipIconWrapDark: {
-    backgroundColor: "rgba(255,255,255,0.22)",
-  },
-  /** Active pill — solid white well */
-  glassChipIconWrapSolid: {
-    backgroundColor: "#FFFFFF",
-  },
-  glassChipIconSheen: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    height: "55%",
-  },
-  glassChipIconRim: {
-    ...StyleSheet.absoluteFillObject,
-    borderRadius: 19,
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.95)",
-  },
-  glassChipIconRimDark: {
-    borderColor: "rgba(255,255,255,0.4)",
-  },
-  glassChipIconImage: {
-    width: 28,
-    height: 28,
-    zIndex: 1,
-  },
-  glassChipLabel: {
-    fontFamily: FONT.bodySemi,
-    fontSize: 14,
-    letterSpacing: -0.2,
-  },
 });
 
 const SCOREBOARD_TILE_H = 28;
@@ -1068,145 +961,6 @@ function ScoreboardHeading({ text = "PICK A SPORT", isDark = false }) {
   );
 }
 
-function GlassSportChip({ chip, active, isDark, onPress }) {
-  const labelColor = active
-    ? isDark
-      ? "#111111"
-      : "#FFFFFF"
-    : isDark
-      ? "#FFFFFF"
-      : "#111827";
-
-  return (
-    <View style={S.glassChipShadow}>
-      <TouchableOpacity
-        onPress={onPress}
-        activeOpacity={0.85}
-        accessibilityRole="button"
-        accessibilityState={{ selected: active }}
-        accessibilityLabel={chip.label}
-        style={[
-          S.glassChip,
-          active
-            ? [S.glassChipActive, isDark && S.glassChipActiveDark]
-            : [S.glassChipIdle, isDark && S.glassChipIdleDark],
-        ]}
-      >
-        {!active ? (
-          <>
-            {/* Real frost on iOS only — Android stays clear translucent (no BlurView lag) */}
-            {Platform.OS === "ios" ? (
-              <BlurView
-                pointerEvents="none"
-                intensity={42}
-                tint="default"
-                style={StyleSheet.absoluteFillObject}
-              />
-            ) : null}
-            <LinearGradient
-              pointerEvents="none"
-              colors={
-                isDark
-                  ? [
-                      "rgba(255,255,255,0.16)",
-                      "rgba(255,255,255,0.05)",
-                      "rgba(255,255,255,0.02)",
-                    ]
-                  : [
-                      "rgba(255,255,255,0.42)",
-                      "rgba(255,255,255,0.12)",
-                      "rgba(255,255,255,0.04)",
-                    ]
-              }
-              locations={[0, 0.55, 1]}
-              style={S.glassChipDepth}
-            />
-            <LinearGradient
-              pointerEvents="none"
-              colors={[
-                "rgba(255,255,255,0.72)",
-                "rgba(255,255,255,0.18)",
-                "rgba(255,255,255,0)",
-              ]}
-              locations={[0, 0.45, 1]}
-              style={S.glassChipSheen}
-            />
-            <View
-              pointerEvents="none"
-              style={[S.glassChipRim, isDark && S.glassChipRimDark]}
-            />
-            <View
-              pointerEvents="none"
-              style={[S.glassChipRimInner, isDark && S.glassChipRimInnerDark]}
-            />
-          </>
-        ) : (
-          <>
-            <LinearGradient
-              pointerEvents="none"
-              colors={
-                isDark
-                  ? ["rgba(255,255,255,0.4)", "rgba(255,255,255,0)"]
-                  : ["rgba(255,255,255,0.2)", "rgba(255,255,255,0)"]
-              }
-              style={S.glassChipSheen}
-            />
-            <View
-              pointerEvents="none"
-              style={[
-                S.glassChipRim,
-                {
-                  borderColor: isDark
-                    ? "rgba(0,0,0,0.08)"
-                    : "rgba(255,255,255,0.2)",
-                },
-              ]}
-            />
-          </>
-        )}
-        <View
-          style={[
-            S.glassChipIconWrap,
-            !active && isDark && S.glassChipIconWrapDark,
-            active && S.glassChipIconWrapSolid,
-          ]}
-        >
-          {!active ? (
-            <>
-              <LinearGradient
-                pointerEvents="none"
-                colors={[
-                  "rgba(255,255,255,0.65)",
-                  "rgba(255,255,255,0.15)",
-                  "rgba(255,255,255,0)",
-                ]}
-                locations={[0, 0.5, 1]}
-                style={S.glassChipIconSheen}
-              />
-              <View
-                pointerEvents="none"
-                style={[
-                  S.glassChipIconRim,
-                  isDark && S.glassChipIconRimDark,
-                ]}
-              />
-            </>
-          ) : null}
-          <ExpoImage
-            source={chip.icon3d}
-            style={S.glassChipIconImage}
-            contentFit="contain"
-            cachePolicy="memory-disk"
-            recyclingKey={`home-chip-${chip.key}`}
-            transition={0}
-          />
-        </View>
-        <Text style={[S.glassChipLabel, { color: labelColor }]}>{chip.label}</Text>
-      </TouchableOpacity>
-    </View>
-  );
-}
-
 /**
  * Home section title — left stack + optional right action (same rhythm as Invitations).
  */
@@ -1349,29 +1103,6 @@ const Index = () => {
     useCallback(() => {
       if (isSignedIn) fetchInvitations();
     }, [isSignedIn, fetchInvitations]),
-  );
-
-  // Coming back from a pill page → glide the pill row back to the start
-  const chipScrollRef = useRef(null);
-  const chipScrollX = useRef(0);
-  const chipLeftHome = useRef(false);
-  useFocusEffect(
-    useCallback(() => {
-      if (chipLeftHome.current && chipScrollX.current > 4) {
-        const t = setTimeout(() => {
-          chipScrollRef.current?.scrollTo({ x: 0, y: 0, animated: true });
-        }, 120);
-        chipLeftHome.current = false;
-        return () => {
-          clearTimeout(t);
-          chipLeftHome.current = true;
-        };
-      }
-      chipLeftHome.current = false;
-      return () => {
-        chipLeftHome.current = true;
-      };
-    }, []),
   );
 
   const invitationCards = useMemo(
@@ -1645,33 +1376,19 @@ const Index = () => {
           <HomeHeroTopGradient accents={HERO_ACCENTS} isDark={isDark} />
           <HomeScrollingHeader />
 
-          <ScrollView
-            ref={chipScrollRef}
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={S.glassChipRow}
-            scrollEventThrottle={32}
-            onScroll={(e) => {
-              chipScrollX.current = e.nativeEvent.contentOffset.x;
-            }}
-          >
-            {HOME_GLASS_CHIPS.map((chip) => (
-              <GlassSportChip
-                key={chip.key}
-                chip={chip}
-                active={chip.key === "courts"}
-                isDark={isDark}
-                onPress={() => {
-                  router.push({
-                    pathname: chip.pathname,
-                    params: { backTo: BACK_TO_HOME },
-                  });
-                }}
-              />
-            ))}
-          </ScrollView>
+          <HomeQuickActions
+            chips={HOME_GLASS_CHIPS}
+            isDark={isDark}
+            onPress={(chip) =>
+              router.push({
+                pathname: chip.pathname,
+                params: { backTo: BACK_TO_HOME, ...(chip.params || {}) },
+              })
+            }
+          />
 
-          {/* Hero sits on the accent wash — no opaque page bg behind it */}
+          {/* Hero card carousel — temporarily hidden; keep for restore.
+              While hidden, HomeHeroAccentCycle keeps the top wash colours cycling.
           <View style={S.heroWrap}>
             <HomeHeroCardStack
               cards={HERO_CARDS}
@@ -1682,6 +1399,8 @@ const Index = () => {
               onFrontPress={goToCreateTeam}
             />
           </View>
+          */}
+          <HomeHeroAccentCycle count={HERO_ACCENTS.length} />
 
           <View style={S.upperSections}>
           {/* Explore — temporarily hidden; keep for restore
@@ -1771,7 +1490,6 @@ const Index = () => {
           </View>
 
           <HomePopularCourtsSection isDark={isDark} />
-          <HomeGameDayPromo isDark={isDark} />
           </View>
 
           <View style={[S.container, { backgroundColor: T.bg }]}>
@@ -1861,7 +1579,6 @@ const Index = () => {
               </View>
             )}
           </View>
-          <HomeFooterArt />
           </View>
         </View>
       </Animated.ScrollView>

@@ -375,7 +375,7 @@ export default function CreatePostScreen() {
 
       await createCommunityPostAPI({
         content: content.trim(),
-        authorName: backendUser?.username || backendUser?.fullname || backendUser?.name || "",
+        authorName: backendUser?.fullname || backendUser?.name || backendUser?.username || "",
         authorAvatar:
           backendUser?.profilePicture ||
           backendUser?.profileImage ||
